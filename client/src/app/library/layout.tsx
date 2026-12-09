@@ -91,7 +91,7 @@ import {
   sortHasDirection,
   type SortOption,
 } from "@/lib/sorting";
-import { isOfflineModeAtom } from "@/lib/store/downloads";
+import { isOfflineModeAtom } from "@/lib/store/offline";
 
 const tabs = [
   { href: "/library/albums", icon: Disc, label: "Albums" },
@@ -313,12 +313,8 @@ export default function LibraryLayout({
             </div>
             <h2 className="text-lg font-semibold">Library is offline</h2>
             <p className="mt-2 text-sm text-muted-foreground">
-              Server-backed library browsing is hidden while offline. Use
-              downloaded music until the server is reachable.
+              Library browsing is unavailable until the server is reachable.
             </p>
-            <Button asChild className="mt-4">
-              <Link to="/settings/downloads">View downloads</Link>
-            </Button>
           </div>
         </div>
       </div>

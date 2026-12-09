@@ -8,15 +8,12 @@ import { useEffect } from "react";
 import { useAtomValue } from "jotai";
 import { playbackStateAtom } from "@/lib/store/player";
 import { isRemoteControllingAtom } from "@/lib/store/session";
-import { nativePause } from "@/lib/audio/native-engine";
-import { hasNativeAudio } from "@/lib/tauri";
 import {
   audioElements,
   activeIndex,
   getActiveAudio,
 } from "@/lib/audio/web-audio";
 import {
-  usingNativeAudio,
   setIsEndingQueue,
   setIsIntentionalStop,
 } from "@/lib/audio/engine-state";
@@ -24,7 +21,6 @@ import {
 export function usePlaybackStateEffects() {
   const playbackState = useAtomValue(playbackStateAtom);
   const isRemoteControlling = useAtomValue(isRemoteControllingAtom);
-  const isNativePlatform = hasNativeAudio() || usingNativeAudio;
 
   // Pause audio when playback state becomes "ended" (e.g., when queue ends via goToNext)
   useEffect(() => {
@@ -45,17 +41,13 @@ export function usePlaybackStateEffects() {
   // uses atom-based values (driven by SSE) instead of audio element state.
   useEffect(() => {
     if (!isRemoteControlling) return;
-    if (isNativePlatform) {
-      nativePause().catch(console.error);
-    } else {
-      const audio = getActiveAudio();
-      if (audio && !audio.paused) {
-        setIsIntentionalStop(true);
-        audio.pause();
-        setTimeout(() => {
-          setIsIntentionalStop(false);
-        }, 200);
-      }
+    const audio = getActiveAudio();
+    if (audio && !audio.paused) {
+      setIsIntentionalStop(true);
+      audio.pause();
+      setTimeout(() => {
+        setIsIntentionalStop(false);
+      }, 200);
     }
-  }, [isNativePlatform, isRemoteControlling]);
+  }, [isRemoteControlling]);
 }

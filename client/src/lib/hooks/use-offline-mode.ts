@@ -1,20 +1,17 @@
 import { useEffect, useRef } from "react";
 import { useAtom, useAtomValue } from "jotai";
-import { isOfflineModeAtom } from "@/lib/store/downloads";
+import { isOfflineModeAtom } from "@/lib/store/offline";
 import {
   getClient,
   initializeClient,
   setNetworkErrorToastsSuppressedForOfflineMode,
 } from "@/lib/api/client";
 import { serverConnectionAtom } from "@/lib/store/auth";
-import { isTauriMobile } from "@/lib/tauri";
-import { nativeAppResumeEvent } from "@/lib/utils/app-resume-repaint";
 
 const PING_INTERVAL_ONLINE_MS = 60_000;
 const PING_INTERVAL_WHEN_OFFLINE_MS = 15_000;
 const OFFLINE_RECOVERY_DELAYS_MS = [1_000, 2_000, 4_000] as const;
 const PING_PROBE_TIMEOUT_MS = 5_000;
-const INITIAL_PING_PROBE_TIMEOUT_MS = 1_500;
 /**
  * Number of consecutive ping failures required before we flip offline while
  * `navigator.onLine` still reports true. Avoids transient single-ping blips
@@ -79,28 +76,25 @@ export function useOfflineMode(): void {
       }, delay);
     }
 
-    function probeNow(options: { fast?: boolean } = {}) {
+    function probeNow() {
       if (timer) {
         clearTimeout(timer);
         timer = null;
       }
-      void probe(options).finally(scheduleNextProbe);
+      void probe().finally(scheduleNextProbe);
     }
 
-    async function probe(options: { fast?: boolean } = {}): Promise<void> {
+    async function probe(): Promise<void> {
       if (cancelled || probingRef.current) return;
       probingRef.current = true;
       const controller = new AbortController();
-      const fastMobileProbe = options.fast && isTauriMobile();
       try {
         const client =
           getClient() ?? (connection ? initializeClient(connection) : null);
         if (!client) return;
         const result = await withTimeout(
           client.ping({ signal: controller.signal, silent: true }),
-          fastMobileProbe
-            ? INITIAL_PING_PROBE_TIMEOUT_MS
-            : PING_PROBE_TIMEOUT_MS,
+          PING_PROBE_TIMEOUT_MS,
           controller,
         );
         if (cancelled) return;
@@ -109,10 +103,9 @@ export function useOfflineMode(): void {
           if (isOfflineRef.current) setOfflineMode(false);
         } else {
           consecutiveFailuresRef.current += 1;
-          const threshold = fastMobileProbe ? 1 : PING_FAILURE_THRESHOLD;
           if (
             !isOfflineRef.current &&
-            consecutiveFailuresRef.current >= threshold
+            consecutiveFailuresRef.current >= PING_FAILURE_THRESHOLD
           ) {
             setOfflineMode(true);
           }
@@ -120,10 +113,9 @@ export function useOfflineMode(): void {
       } catch (err) {
         if (cancelled) return;
         consecutiveFailuresRef.current += 1;
-        const threshold = fastMobileProbe ? 1 : PING_FAILURE_THRESHOLD;
         if (
           !isOfflineRef.current &&
-          consecutiveFailuresRef.current >= threshold
+          consecutiveFailuresRef.current >= PING_FAILURE_THRESHOLD
         ) {
           setOfflineMode(true);
         }
@@ -153,13 +145,6 @@ export function useOfflineMode(): void {
       probeNow();
     }
 
-    function handleNativeResume() {
-      if (document.visibilityState === "hidden") return;
-      // A failed fast probe should enter offline mode before resumed UI work
-      // can fan out into network requests.
-      probeNow({ fast: true });
-    }
-
     setNetworkErrorToastsSuppressedForOfflineMode(isOfflineRef.current);
 
     if (
@@ -170,12 +155,11 @@ export function useOfflineMode(): void {
       handleOffline();
     }
 
-    probeNow({ fast: true });
+    probeNow();
 
     window.addEventListener("offline", handleOffline);
     window.addEventListener("online", handleOnline);
     window.addEventListener("focus", handleVisibilityOrFocus);
-    window.addEventListener(nativeAppResumeEvent, handleNativeResume);
     document.addEventListener("visibilitychange", handleVisibilityOrFocus);
 
     return () => {
@@ -183,7 +167,6 @@ export function useOfflineMode(): void {
       window.removeEventListener("offline", handleOffline);
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("focus", handleVisibilityOrFocus);
-      window.removeEventListener(nativeAppResumeEvent, handleNativeResume);
       document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
       if (timer) clearTimeout(timer);
     };

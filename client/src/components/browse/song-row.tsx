@@ -30,8 +30,7 @@ import {
 } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { NowPlayingBars } from "@/components/shared/now-playing-bars";
-import { OfflineStatusIcon } from "@/components/shared/offline-status-icon";
-import { useOfflineUnavailableSong } from "@/lib/store/downloads";
+import { isOfflineModeAtom } from "@/lib/store/offline";
 import { useHasFinePointer } from "@/lib/hooks/use-media-query";
 import { SongContextMenu, SongDropdownMenu } from "./song-context-menu";
 import { hapticConfirm, hapticSelection } from "@/lib/utils/haptic";
@@ -286,8 +285,8 @@ export function SongRow({
   const isPlaying = isCurrentTrack && playbackState === "playing";
   const isExcludedFromShuffle = shuffleExcludes.has(song.id);
   const isDisabled = disabledSongs.has(song.id);
-  // Gray out when offline and not downloaded — the song can't be played.
-  const isOfflineUnavailable = useOfflineUnavailableSong(song.id);
+  // Gray out when offline — the song can't be streamed.
+  const isOfflineUnavailable = useAtomValue(isOfflineModeAtom);
 
   // Use inline thumbnail if available, otherwise construct URL for fetching
   // If inline images were already requested, don't fetch separately (server chose not to include it)
@@ -476,7 +475,6 @@ export function SongRow({
           }
           rightContent={
             <div className="flex items-center gap-4 text-sm text-muted-foreground tabular-nums shrink-0">
-              <OfflineStatusIcon songId={song.id} />
               {isDisabled && (
                 <Tooltip>
                   <TooltipTrigger asChild>

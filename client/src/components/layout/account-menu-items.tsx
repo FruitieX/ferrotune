@@ -44,7 +44,6 @@ import {
   getClientName,
 } from "@/lib/api/client";
 import { useHasFinePointer } from "@/lib/hooks/use-media-query";
-import { hasNativeAudio } from "@/lib/tauri";
 import { isCastClientName } from "@/lib/cast/constants";
 
 interface AccountMenuItemsProps {
@@ -153,7 +152,7 @@ export function ConnectedClientsMenuItems({
             <div className="flex-1 min-w-0">
               <span className="truncate block text-sm">
                 {client.displayName}
-                {isMe && (hasNativeAudio() ? " (this app)" : " (this tab)")}
+                {isMe && " (this tab)"}
               </span>
               {isOwner && (
                 <span className="truncate block text-xs text-muted-foreground">

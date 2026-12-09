@@ -2,7 +2,7 @@
  * Shared type interfaces for audio engine callbacks and handlers.
  *
  * These define the shapes of the state/setter refs that are passed
- * into factory functions (createNativeCallbacks, createWebAudioHandlers, etc.)
+ * into factory functions (createWebAudioHandlers, etc.)
  * to avoid stale closures in event handlers and callbacks.
  */
 
@@ -15,7 +15,6 @@ import type { Song } from "@/lib/api/types";
 import type { ServerQueueState } from "@/lib/store/server-queue";
 import type { QueueWindow } from "@/lib/api/generated/QueueWindow";
 import type { ServerConnection } from "@/lib/api/types";
-import type { NativeStreamOptions } from "@/lib/audio/native-engine";
 import type { StarType } from "@/lib/store/starred";
 
 /** Snapshot of reactive state, kept in sync via ref for use in callbacks. */
@@ -72,19 +71,4 @@ export interface EngineSetters {
       | ((prev: Map<string, boolean>) => Map<string, boolean>),
   ) => void;
   invalidateFavoritesQueries: (type: StarType) => void;
-}
-
-/** Build NativeStreamOptions from the current state snapshot. */
-export function getNativeStreamOptions(state: {
-  transcodingEnabled: boolean;
-  transcodingBitrate: number;
-  replayGainMode: ReplayGainMode;
-  replayGainOffset: number;
-}): NativeStreamOptions {
-  return {
-    transcodingEnabled: state.transcodingEnabled,
-    transcodingBitrate: state.transcodingBitrate,
-    replayGainMode: state.replayGainMode,
-    replayGainOffset: state.replayGainOffset,
-  };
 }

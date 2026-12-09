@@ -315,8 +315,8 @@ export function MobileQueueSheet() {
       setIsClosingViaGesture(true);
       setKeepGestureCloseRendered(true);
       setIsOpen(false);
-      // Release pointer capture on the drag target. On Android Tauri
-      // (WebView), the browser's pointer-capture model can leak: after a
+      // Release pointer capture on the drag target. On Android browsers,
+      // the pointer-capture model can leak: after a
       // fast swipe, the next tap is dispatched to whatever element
       // captured the pointer during the drag. Explicitly releasing the
       // capture on the drag container drops the ghost tap.

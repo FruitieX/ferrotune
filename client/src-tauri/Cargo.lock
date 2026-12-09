@@ -2026,7 +2026,6 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-log",
- "tauri-plugin-native-audio",
  "tokio",
  "tower",
 ]
@@ -6542,18 +6541,6 @@ dependencies = [
  "tauri-plugin",
  "thiserror 2.0.21",
  "time",
-]
-
-[[package]]
-name = "tauri-plugin-native-audio"
-version = "0.1.0"
-dependencies = [
- "log",
- "serde",
- "serde_json",
- "tauri",
- "tauri-plugin",
- "thiserror 2.0.21",
 ]
 
 [[package]]

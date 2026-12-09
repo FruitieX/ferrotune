@@ -291,9 +291,6 @@
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
   }
-  html[data-app-resume-repaint] body {
-    opacity: 0.9999;
-  }
 }
 
 /* Custom scrollbar */

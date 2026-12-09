@@ -17,10 +17,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/lib/hooks/use-auth";
 import { useDebounce } from "@/lib/hooks/use-debounce";
 import { useTrackSelection } from "@/lib/hooks/use-track-selection";
-import {
-  usePlaylistSparsePagination,
-  type PlaylistMetadata,
-} from "@/lib/hooks/use-playlist-sparse-pagination";
+import { usePlaylistSparsePagination } from "@/lib/hooks/use-playlist-sparse-pagination";
 import {
   applySearchTermsToQueueAtom,
   playlistSortsAtom,
@@ -32,7 +29,7 @@ import {
   serverQueueStateAtom,
   currentSourceEntryIdAtom,
 } from "@/lib/store/server-queue";
-import { isOfflineModeAtom } from "@/lib/store/downloads";
+import { isOfflineModeAtom } from "@/lib/store/offline";
 import { getClient } from "@/lib/api/client";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -87,8 +84,6 @@ import {
 } from "@/lib/utils/format";
 import { cn } from "@/lib/utils";
 import { queueTextFilter } from "@/lib/queue/source-filters";
-import { getDownloadedSongs } from "@/lib/offline/download-manager";
-import { getOfflinePlaylistMembershipForPlaylist } from "@/lib/offline/playlist-membership";
 import type { Song } from "@/lib/api/types";
 import type { PlaylistSongEntry } from "@/lib/api/generated/PlaylistSongEntry";
 import type { MissingEntryDataResponse } from "@/lib/api/generated/MissingEntryDataResponse";
@@ -170,11 +165,6 @@ function PlaylistDetailContent() {
   >(null);
   const debouncedFilter = useDebounce(filter, 300);
   const isMounted = useIsMounted();
-  const [offlineEntries, setOfflineEntries] = useState<PlaylistSongEntry[]>([]);
-  const [offlinePlaylist, setOfflinePlaylist] =
-    useState<PlaylistMetadata | null>(null);
-  const [isLoadingOfflinePlaylist, setIsLoadingOfflinePlaylist] =
-    useState(false);
 
   // View settings
   const [sortConfig, setSortConfig] = useKeyedSort(
@@ -182,16 +172,7 @@ function PlaylistDetailContent() {
     playlistId,
     PLAYLIST_ORDER,
   );
-  const effectiveSortConfig = isOfflineMode ? PLAYLIST_ORDER : sortConfig;
-  const handleSortConfigChange = (nextSortConfig: typeof sortConfig) => {
-    if (isOfflineMode) {
-      toast.info(
-        "Offline playlists use custom order until the server is reachable.",
-      );
-      return;
-    }
-    setSortConfig(nextSortConfig);
-  };
+  const handleSortConfigChange = setSortConfig;
   const [columnVisibility, setColumnVisibility] = useAtom(
     playlistColumnVisibilityAtom,
   );
@@ -205,18 +186,18 @@ function PlaylistDetailContent() {
 
   // Fetch playlist songs with sparse pagination
   const {
-    entries: onlineEntries,
-    metadata: onlinePlaylist,
-    isLoading: isOnlineLoading,
-    ensureRange: onlineEnsureRange,
-    refresh: refreshOnlinePlaylistData,
+    entries: allEntries,
+    metadata: playlist,
+    isLoading,
+    ensureRange,
+    refresh: refreshPlaylistData,
     moveEntry: moveOnlineEntry,
   } = usePlaylistSparsePagination({
     queryKey: [
       "playlistSongs",
       playlistId,
-      effectiveSortConfig.field,
-      effectiveSortConfig.direction,
+      sortConfig.field,
+      sortConfig.direction,
       debouncedFilter,
     ],
     pageSize: PAGE_SIZE,
@@ -226,92 +207,14 @@ function PlaylistDetailContent() {
       return client.getPlaylistSongs(playlistId!, {
         offset,
         count: PAGE_SIZE,
-        sort: effectiveSortConfig.field,
-        sortDir: effectiveSortConfig.direction,
+        sort: sortConfig.field,
+        sortDir: sortConfig.direction,
         filter: debouncedFilter.trim() || undefined,
         inlineImages: "small",
       });
     },
     enabled: isReady && !!playlistId && !isOfflineMode,
   });
-
-  useEffect(() => {
-    if (!isOfflineMode || !playlistId) return;
-
-    let cancelled = false;
-    setIsLoadingOfflinePlaylist(true);
-
-    Promise.all([
-      getOfflinePlaylistMembershipForPlaylist(playlistId),
-      getDownloadedSongs(),
-    ])
-      .then(([playlistMembership, songsById]) => {
-        if (cancelled) return;
-        if (!playlistMembership) {
-          setOfflinePlaylist(null);
-          setOfflineEntries([]);
-          return;
-        }
-
-        const entries = playlistMembership.entries
-          .slice()
-          .sort((a, b) => a.position - b.position)
-          .map<PlaylistSongEntry>((entry, index) => ({
-            entryId: `${playlistMembership.id}:${entry.position}:${entry.songId}`,
-            position: entry.position,
-            entryType: "song",
-            addedToPlaylist: null,
-            songIndex: index,
-            song: songsById[entry.songId] ?? null,
-            missing: null,
-          }))
-          .filter((entry) => entry.song);
-
-        setOfflineEntries(entries);
-        setOfflinePlaylist({
-          id: playlistMembership.id,
-          name: playlistMembership.name,
-          comment: null,
-          owner: playlistMembership.owner ?? "",
-          public: false,
-          totalEntries: entries.length,
-          matchedCount: entries.length,
-          missingCount: 0,
-          duration: entries.reduce(
-            (sum, entry) => sum + (entry.song?.duration ?? 0),
-            0,
-          ),
-          filteredCount: entries.length,
-          created: playlistMembership.changed,
-          changed: playlistMembership.changed,
-          coverArt: playlistMembership.coverArt,
-          sharedWithMe: playlistMembership.sharedWithMe,
-          canEdit: false,
-        });
-      })
-      .catch((error) => {
-        console.warn("[playlist] failed to load offline playlist", error);
-        if (!cancelled) {
-          setOfflinePlaylist(null);
-          setOfflineEntries([]);
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setIsLoadingOfflinePlaylist(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [isOfflineMode, playlistId]);
-
-  const allEntries = isOfflineMode ? offlineEntries : onlineEntries;
-  const playlist = isOfflineMode ? offlinePlaylist : onlinePlaylist;
-  const isLoading = isOfflineMode ? isLoadingOfflinePlaylist : isOnlineLoading;
-  const ensureRange = isOfflineMode ? undefined : onlineEnsureRange;
-  const refreshPlaylistData = isOfflineMode
-    ? () => {}
-    : refreshOnlinePlaylistData;
 
   const syncPlaylistAfterMutation = async (includePlaylistLists = true) => {
     refreshPlaylistData();
@@ -646,9 +549,7 @@ function PlaylistDetailContent() {
           isSelectionMode={totalSelectedCount > 0}
           onSelect={handleMissingSelect}
           onRemove={canModify ? handleRemoveMissingEntry : undefined}
-          showMoveToPosition={
-            canModify && effectiveSortConfig.field === "custom"
-          }
+          showMoveToPosition={canModify && sortConfig.field === "custom"}
           onMoveToPosition={canModify ? handleMissingMoveToPosition : undefined}
           onMatched={canModify ? refreshPlaylistData : undefined}
         />
@@ -694,7 +595,7 @@ function PlaylistDetailContent() {
               )
             : undefined
         }
-        showMoveToPosition={canModify && effectiveSortConfig.field === "custom"}
+        showMoveToPosition={canModify && sortConfig.field === "custom"}
         onMoveToPosition={canModify ? handleSongMoveToPosition : undefined}
         showRefineMatch={canModify && !!songItem.missing}
         onRefineMatch={canModify ? handleRefineMatch : undefined}
@@ -707,9 +608,7 @@ function PlaylistDetailContent() {
   // Drag to reorder: only in custom order without a filter, where list
   // indexes are playlist positions.
   const canReorder =
-    canModify &&
-    effectiveSortConfig.field === "custom" &&
-    !debouncedFilter.trim();
+    canModify && sortConfig.field === "custom" && !debouncedFilter.trim();
   const reorder = useListReorder({
     count: displayItems.length,
     getScrollElement: () => document.getElementById("main-scroll-container"),
@@ -757,10 +656,10 @@ function PlaylistDetailContent() {
     name: playlist?.name ?? "Playlist",
     filters: queueFilter,
     sort:
-      effectiveSortConfig.field !== "custom"
+      sortConfig.field !== "custom"
         ? {
-            field: effectiveSortConfig.field,
-            direction: effectiveSortConfig.direction,
+            field: sortConfig.field,
+            direction: sortConfig.direction,
           }
         : undefined,
   };
@@ -805,10 +704,10 @@ function PlaylistDetailContent() {
 
       // Compare sort (only if not in custom order)
       const currentSort =
-        effectiveSortConfig.field !== "custom"
+        sortConfig.field !== "custom"
           ? {
-              field: effectiveSortConfig.field,
-              direction: effectiveSortConfig.direction,
+              field: sortConfig.field,
+              direction: sortConfig.direction,
             }
           : undefined;
       const sortMatch =
@@ -1039,13 +938,12 @@ function PlaylistDetailContent() {
         sourceId: playlistId ?? undefined,
         sourceName: displayName,
         shuffle: false,
-        offlineSongIds: displaySongs.map((s) => s.id),
         filters: queueFilter,
         sort:
-          effectiveSortConfig.field !== "custom"
+          sortConfig.field !== "custom"
             ? {
-                field: effectiveSortConfig.field,
-                direction: effectiveSortConfig.direction,
+                field: sortConfig.field,
+                direction: sortConfig.direction,
               }
             : undefined,
       });
@@ -1059,13 +957,12 @@ function PlaylistDetailContent() {
         sourceId: playlistId ?? undefined,
         sourceName: displayName,
         shuffle: true,
-        offlineSongIds: displaySongs.map((s) => s.id),
         filters: queueFilter,
         sort:
-          effectiveSortConfig.field !== "custom"
+          sortConfig.field !== "custom"
             ? {
-                field: effectiveSortConfig.field,
-                direction: effectiveSortConfig.direction,
+                field: sortConfig.field,
+                direction: sortConfig.direction,
               }
             : undefined,
       });
@@ -1198,7 +1095,7 @@ function PlaylistDetailContent() {
             filter={filter}
             onFilterChange={setFilter}
             filterPlaceholder="Filter playlist..."
-            sortConfig={effectiveSortConfig}
+            sortConfig={sortConfig}
             onSortChange={handleSortConfigChange}
             sortOptions={PLAYLIST_SONG_SORT_OPTIONS}
             defaultSort={PLAYLIST_ORDER}
@@ -1226,7 +1123,7 @@ function PlaylistDetailContent() {
             onDeletePlaylist={
               isOwner ? () => setDeleteDialogOpen(true) : undefined
             }
-            sortConfig={effectiveSortConfig}
+            sortConfig={sortConfig}
             onSortChange={handleSortConfigChange}
             sortOptions={PLAYLIST_SONG_SORT_OPTIONS}
             columnVisibility={columnVisibility}
@@ -1292,7 +1189,7 @@ function PlaylistDetailContent() {
             <SongListHeader
               columnVisibility={columnVisibility}
               showCover
-              sortConfig={effectiveSortConfig}
+              sortConfig={sortConfig}
               onSortChange={handleSortConfigChange}
             />
             <VirtualizedList

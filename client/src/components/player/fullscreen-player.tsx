@@ -67,7 +67,7 @@ import {
   toggleShuffleAtom,
   queueWindowAtom,
 } from "@/lib/store/server-queue";
-import { isOfflineModeAtom } from "@/lib/store/downloads";
+import { isOfflineModeAtom } from "@/lib/store/offline";
 import {
   effectivePlaybackStateAtom,
   currentTimeAtom,
@@ -80,7 +80,6 @@ import { useStarred } from "@/lib/store/starred";
 import { LikeButton } from "@/components/shared/like-button";
 import { useAudioEngine } from "@/lib/audio/hooks";
 import { formatDuration } from "@/lib/utils/format";
-import { appResumeRepaintEvent } from "@/lib/utils/app-resume-repaint";
 import {
   shouldShowVolumeAtom,
   followerSessionNameAtom,
@@ -959,20 +958,6 @@ export function FullscreenPlayer() {
     };
   }, [isOpen, setIsOpen]);
 
-  // Nudge the motion layer when the app-wide resume repaint runs so the
-  // fullscreen compositor follows the shared Android redraw path as well.
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const handleResumeRepaint = () => {
-      dragY.set(dragY.get());
-    };
-
-    window.addEventListener(appResumeRepaintEvent, handleResumeRepaint);
-    return () =>
-      window.removeEventListener(appResumeRepaintEvent, handleResumeRepaint);
-  }, [isOpen, dragY]);
-
   // Get cover art URL
   const coverArtUrl = currentTrack?.coverArt
     ? isOfflineMode
@@ -1077,7 +1062,7 @@ export function FullscreenPlayer() {
     if (shouldClose) {
       sheetDragStartedDuringOpenRef.current = false;
       hapticConfirm();
-      // On Android Tauri, the WebView's pointer capture can leak after a
+      // On Android, the browser's pointer capture can leak after a
       // fast swipe, causing the next tap to be routed to the sheet
       // instead of the element under the finger. Release the capture on
       // the drag container explicitly.

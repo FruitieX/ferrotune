@@ -37,9 +37,6 @@ export function ArtistContextMenu({
     artistSongIds,
     detailsOpen,
     setDetailsOpen,
-    handleDownload,
-    handleRemoveDownload,
-    isDownloaded,
   } = useArtistActions(artist);
 
   const coverArtUrl = artist.coverArt
@@ -57,10 +54,8 @@ export function ArtistContextMenu({
         handleAddToPlaylist,
         toggleStar,
         setDetailsOpen,
-        handleDownload,
-        handleRemoveDownload,
       }}
-      state={{ isStarred, isDownloaded }}
+      state={{ isStarred }}
     />
   );
 
@@ -116,9 +111,6 @@ export function ArtistDropdownMenu({
     artistSongIds,
     detailsOpen,
     setDetailsOpen,
-    handleDownload,
-    handleRemoveDownload,
-    isDownloaded,
   } = useArtistActions(artist);
 
   // Use custom callbacks if provided, otherwise use hook's handlers
@@ -154,10 +146,8 @@ export function ArtistDropdownMenu({
         handleAddToPlaylist,
         toggleStar,
         setDetailsOpen,
-        handleDownload,
-        handleRemoveDownload,
       }}
-      state={{ isStarred, isDownloaded }}
+      state={{ isStarred }}
     />
   );
 

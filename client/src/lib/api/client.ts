@@ -133,7 +133,6 @@ import type { SessionSuccessResponse } from "./generated/SessionSuccessResponse"
 import type { TaggerScriptData } from "./generated/TaggerScriptData";
 import type { SongPlaylistsResponse } from "./generated/SongPlaylistsResponse";
 import type { SourceSongIdsResponse } from "./generated/SourceSongIdsResponse";
-import type { DownloadManifestResponse } from "./generated/DownloadManifestResponse";
 import type { CollectionSongsParams } from "./generated/CollectionSongsParams";
 import type { CollectionSongsResponse } from "./generated/CollectionSongsResponse";
 import type { ArtistAlbumsParams } from "./generated/ArtistAlbumsParams";
@@ -179,15 +178,9 @@ export interface ImportFromFileOptions {
 const API_VERSION = "1.16.1";
 const CLIENT_NAME = "ferrotune-web";
 
-/**
- * Returns the appropriate client name based on the current platform.
- * "ferrotune-mobile" for Tauri mobile apps, "ferrotune-web" otherwise.
- */
+/** Returns the session client name reported by the web client. */
 export function getClientName(): string {
-  if (typeof window === "undefined") return CLIENT_NAME;
-
-  const usesNativeAudio = window.__FERROTUNE_NATIVE_AUDIO__ === true;
-  return usesNativeAudio ? "ferrotune-mobile" : CLIENT_NAME;
+  return CLIENT_NAME;
 }
 
 /**
@@ -1429,15 +1422,6 @@ export class FerrotuneClient {
     sources: Array<{ sourceType: string; sourceId?: string }>,
   ): Promise<SourceSongIdsResponse> {
     return this.request("/api/sources/song-ids", {
-      method: "POST",
-      body: JSON.stringify({ sources }),
-    });
-  }
-
-  async getDownloadManifest(
-    sources: Array<{ sourceType: string; sourceId?: string }>,
-  ): Promise<DownloadManifestResponse> {
-    return this.request("/api/downloads/manifest", {
       method: "POST",
       body: JSON.stringify({ sources }),
     });

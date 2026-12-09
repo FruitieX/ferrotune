@@ -25,18 +25,8 @@ import {
   getClientName,
   type FerrotuneClient,
 } from "@/lib/api/client";
-import { hasNativeAudio } from "@/lib/tauri";
 import { queueMoveResult } from "@/lib/queue/queue-move";
-import { materializeOfflineQueueIfPossible } from "@/lib/offline/queue-materializer";
-import {
-  nativeNextTrack,
-  nativePreviousTrack,
-  nativeToggleShuffle,
-  nativeSetRepeatMode,
-  nativePlayAtIndex,
-  nativeSoftInvalidateQueue,
-  nativeInvalidateQueue,
-} from "@/lib/audio/native-engine";
+import { isOfflineModeAtom } from "@/lib/store/offline";
 
 import {
   effectiveSessionIdAtom,
@@ -54,7 +44,6 @@ import {
   currentTimeAtom,
   durationAtom,
   playbackStateAtom,
-  type PlaybackState,
 } from "./player";
 
 // Module-level signal: position in milliseconds to seek to when starting
@@ -116,13 +105,6 @@ export interface ServerQueueState {
   isShuffled: boolean;
   repeatMode: RepeatMode;
   source: QueueSourceInfo;
-}
-
-export interface NativeResumeQueueState {
-  trackId?: string;
-  queueIndex: number;
-  positionMs: number;
-  playbackState: PlaybackState;
 }
 
 function getWindowSongIdAtPosition(
@@ -412,17 +394,11 @@ export const startQueueAtom = atom(
       songIds?: string[];
       /** Multiple collection sources to concatenate on the server. */
       sources?: QueueSourceReference[];
-      /** Client-known song IDs used only for offline queue materialization. */
-      offlineSongIds?: string[];
     },
   ) => {
-    // Offline bypass: if the device is offline, short-circuit the server-side
-    // materialization. `materializeOfflineQueueIfPossible` builds the queue
-    // from persisted downloaded-song metadata when the source is a known
-    // downloaded container (album/artist/playlist); otherwise it surfaces an
-    // offline-appropriate error toast and returns `true` so the caller doesn't
-    // attempt the network call.
-    if (await materializeOfflineQueueIfPossible(params, get, set)) {
+    // Queues are materialized on the server, which is unreachable offline.
+    if (get(isOfflineModeAtom)) {
+      toast.error("Playback is unavailable while offline");
       return;
     }
 
@@ -521,8 +497,6 @@ export const startQueueAtom = atom(
         });
         set(queueWindowAtom, response.window);
         // Don't increment trackChangeSignalAtom — keeps audio playing.
-        // On Android, the SSE QueueChanged handler will update
-        // the native queue without restarting the current track.
       } else {
         set(serverQueueStateAtom, {
           totalCount: response.totalCount,
@@ -536,27 +510,7 @@ export const startQueueAtom = atom(
 
         set(queueWindowAtom, response.window);
 
-        // When native audio is active, trigger a full queue reload on the
-        // native side instead of calling nativePlayAtIndex(). The previous
-        // playAtIndex() approach was buggy because it looked up the new
-        // queue's currentIndex in the OLD queue's exoIndexToServerPosition
-        // mapping; if a track existed at that position number in the old
-        // queue, it would seek to the wrong track (and often restart the
-        // currently playing song). invalidateQueue() does a proper full
-        // reload via handleQueueWindowResponse, which correctly loads the
-        // new queue and starts the selected song from position 0.
-        // The SSE QueueChanged event will also arrive and the handler will
-        // run, but invalidating here reduces latency.
-        if (hasNativeAudio() && shouldPlay) {
-          void nativeInvalidateQueue(true).catch((error) => {
-            console.error(
-              "Failed to invalidate native queue after startQueue:",
-              error,
-            );
-          });
-        } else {
-          set(trackChangeSignalAtom, get(trackChangeSignalAtom) + 1);
-        }
+        set(trackChangeSignalAtom, get(trackChangeSignalAtom) + 1);
       }
 
       // No explicit sendSessionCommand("queueChanged") needed here:
@@ -747,100 +701,6 @@ export const fetchQueueSilentAtom = atom(null, async (get, set) => {
 });
 
 /**
- * Reconcile Android native playback state with the server queue after the
- * WebView resumes. Native playback may have advanced while JS was suspended,
- * so never apply a stale server currentIndex that points at a different song.
- */
-export const syncQueueFromNativeResumeAtom = atom(
-  null,
-  async (get, set, nativeState: NativeResumeQueueState) => {
-    const client = getClient();
-    if (!client) return;
-
-    const sessionId = get(effectiveSessionIdAtom) ?? undefined;
-    if (!sessionId) return;
-    const stateBefore = get(serverQueueStateAtom);
-
-    try {
-      const response = await getQueueCurrentWindowCoalesced(client, sessionId);
-
-      if (get(effectiveSessionIdAtom) !== sessionId) {
-        console.debug(
-          "syncQueueFromNativeResumeAtom: discarding stale response (session changed during fetch)",
-        );
-        return;
-      }
-
-      if (get(serverQueueStateAtom) !== stateBefore) {
-        console.debug(
-          "syncQueueFromNativeResumeAtom: discarding stale response (state changed during fetch)",
-        );
-        return;
-      }
-
-      if (response.totalCount === 0) {
-        set(serverQueueStateAtom, null);
-        set(queueWindowAtom, null);
-        return;
-      }
-
-      let currentIndex = response.currentIndex;
-      let positionMs = Number(response.positionMs);
-
-      if (nativeState.playbackState !== "idle" && nativeState.trackId) {
-        const responseCurrentSongId = getWindowSongIdAtPosition(
-          response.window,
-          response.currentIndex,
-        );
-        const nativeEntry = response.window.songs.find(
-          (entry) => entry.song.id === nativeState.trackId,
-        );
-
-        if (responseCurrentSongId === nativeState.trackId) {
-          positionMs = nativeState.positionMs;
-        } else if (nativeEntry) {
-          console.warn(
-            "syncQueueFromNativeResumeAtom: using native track over stale server currentIndex",
-            {
-              nativeTrackId: nativeState.trackId,
-              nativeQueueIndex: nativeState.queueIndex,
-              serverCurrentIndex: response.currentIndex,
-              serverCurrentSongId: responseCurrentSongId,
-            },
-          );
-          currentIndex = nativeEntry.position;
-          positionMs = nativeState.positionMs;
-        } else {
-          console.warn(
-            "syncQueueFromNativeResumeAtom: ignoring server queue window that does not contain native track",
-            {
-              nativeTrackId: nativeState.trackId,
-              nativeQueueIndex: nativeState.queueIndex,
-              serverCurrentIndex: response.currentIndex,
-              serverCurrentSongId: responseCurrentSongId,
-            },
-          );
-          return;
-        }
-      }
-
-      set(serverQueueStateAtom, {
-        totalCount: response.totalCount,
-        upNextCount: response.upNextCount,
-        currentIndex,
-        positionMs,
-        isShuffled: response.isShuffled,
-        repeatMode: response.repeatMode as RepeatMode,
-        source: response.source,
-      });
-      set(queueWindowAtom, response.window);
-    } catch (error) {
-      console.error("Failed to reconcile native resume queue:", error);
-    }
-  },
-);
-
-/**
  * Fetch queue and trigger playback (for external queue changes via SSE).
  * Unlike fetchQueueAtom, this marks the queue as ready to play rather than
  * restoring, so the audio engine will auto-play the current track.
@@ -965,28 +825,6 @@ export const fetchQueueRangeAtom = atom(
 
 // Go to next track
 export const goToNextAtom = atom(null, async (get, set) => {
-  // When native audio owns playback, Kotlin handles skip + server sync + scrobble
-  if (hasNativeAudio() && get(isAudioOwnerAtom)) {
-    const sessionId = get(effectiveSessionIdAtom) ?? undefined;
-    const client = getClient();
-    if (!sessionId || !client) return;
-
-    const clientId = await ensureLocalPositionOwner(
-      get,
-      set,
-      client,
-      sessionId,
-    );
-    if (!clientId) return;
-
-    try {
-      await nativeNextTrack();
-    } catch (error) {
-      console.error("Failed to go to next track (native):", error);
-    }
-    return;
-  }
-
   const state = get(serverQueueStateAtom);
   if (!state) return;
 
@@ -1068,28 +906,6 @@ export const goToNextAtom = atom(null, async (get, set) => {
 
 // Go to previous track
 export const goToPreviousAtom = atom(null, async (get, set) => {
-  // When native audio owns playback, Kotlin handles skip + server sync
-  if (hasNativeAudio() && get(isAudioOwnerAtom)) {
-    const sessionId = get(effectiveSessionIdAtom) ?? undefined;
-    const client = getClient();
-    if (!sessionId || !client) return;
-
-    const clientId = await ensureLocalPositionOwner(
-      get,
-      set,
-      client,
-      sessionId,
-    );
-    if (!clientId) return;
-
-    try {
-      await nativePreviousTrack();
-    } catch (error) {
-      console.error("Failed to go to previous track (native):", error);
-    }
-    return;
-  }
-
   const state = get(serverQueueStateAtom);
   if (!state) return;
 
@@ -1162,25 +978,6 @@ export const playAtIndexAtom = atom(null, async (get, set, index: number) => {
   const state = get(serverQueueStateAtom);
   if (!state || index < 0 || index >= state.totalCount) return;
 
-  if (state.source?.filters?.offline === true && hasNativeAudio()) {
-    set(isQueueOperationPendingAtom, true);
-    set(isRestoringQueueAtom, false);
-    try {
-      set(serverQueueStateAtom, {
-        ...state,
-        currentIndex: index,
-        positionMs: 0,
-      });
-      await nativePlayAtIndex(index);
-    } catch (error) {
-      console.error("Failed to play offline queue index (native):", error);
-      toast.error("Couldn't start downloaded playback");
-    } finally {
-      set(isQueueOperationPendingAtom, false);
-    }
-    return;
-  }
-
   const client = getClient();
   if (!client) return;
 
@@ -1195,33 +992,6 @@ export const playAtIndexAtom = atom(null, async (get, set, index: number) => {
   if (!sessionId) {
     toast.error("Couldn't start playback — still connecting. Try again.");
     return;
-  }
-
-  // When native audio owns playback, delegate entirely to Kotlin which handles
-  // server position update + queue refetch + ExoPlayer rebuild atomically.
-  // Also handle the case where ownership was cleared (e.g. inactivity
-  // timeout while backgrounded) — claim ownership and use native path.
-  if (hasNativeAudio()) {
-    const isOwner = get(isAudioOwnerAtom);
-    const noOwner = !get(ownerClientIdAtom);
-
-    // Only use native path if we're the owner or there's no owner (we can claim)
-    if (isOwner || noOwner) {
-      const clientId = sessionId
-        ? await ensureLocalPositionOwner(get, set, client, sessionId)
-        : null;
-      if (!sessionId || !clientId) return;
-
-      set(isQueueOperationPendingAtom, true);
-      try {
-        await nativePlayAtIndex(index);
-      } catch (error) {
-        console.error("Failed to play at index (native):", error);
-      } finally {
-        set(isQueueOperationPendingAtom, false);
-      }
-      return;
-    }
   }
 
   if (get(isRemoteControllingAtom) && sessionId) {
@@ -1312,45 +1082,6 @@ export const toggleShuffleAtom = atom(null, async (get, set) => {
   const newShuffleState = !state.isShuffled;
   const sessionId = get(effectiveSessionIdAtom) ?? undefined;
 
-  // Kotlin handles server API + ExoPlayer queue update.
-  // nativeToggleShuffle only resolves after Kotlin finishes the server toggle
-  // and ExoPlayer queue update, so the queue window fetch returns consistent data.
-  if (hasNativeAudio() && get(isAudioOwnerAtom)) {
-    set(isQueueOperationPendingAtom, true);
-    try {
-      await nativeToggleShuffle(newShuffleState);
-      // Kotlin has finished: fetch updated queue window for the UI.
-      // Update both atoms atomically to avoid a transient mismatch where
-      // currentIndex points to a different song in the old/new window,
-      // which would cause the audio effect to restart playback.
-      const client = getClient();
-      if (client) {
-        const queueResponse = await client.getQueueCurrentWindow(
-          20,
-          "small",
-          sessionId,
-        );
-        if (!isCurrentSession(get, sessionId)) {
-          return;
-        }
-        set(serverQueueStateAtom, {
-          ...state,
-          isShuffled: queueResponse.isShuffled,
-          currentIndex: queueResponse.currentIndex,
-          totalCount: queueResponse.totalCount,
-          upNextCount: queueResponse.upNextCount,
-          repeatMode: queueResponse.repeatMode as "off" | "all" | "one",
-        });
-        set(queueWindowAtom, queueResponse.window);
-      }
-    } catch (error) {
-      console.error("Failed to toggle shuffle (native):", error);
-    } finally {
-      set(isQueueOperationPendingAtom, false);
-    }
-    return;
-  }
-
   const client = getClient();
   if (!client) return;
 
@@ -1398,20 +1129,6 @@ export const setRepeatModeAtom = atom(
     if (!state) return;
 
     const sessionId = get(effectiveSessionIdAtom) ?? undefined;
-
-    // Kotlin handles repeat mode + ExoPlayer update
-    if (hasNativeAudio() && get(isAudioOwnerAtom)) {
-      try {
-        await nativeSetRepeatMode(mode);
-        if (!isCurrentSession(get, sessionId)) {
-          return;
-        }
-        set(serverQueueStateAtom, { ...state, repeatMode: mode });
-      } catch (error) {
-        console.error("Failed to set repeat mode (native):", error);
-      }
-      return;
-    }
 
     const client = getClient();
     if (!client) return;
@@ -1534,17 +1251,6 @@ export const addToQueueAtom = atom(
         });
       }
 
-      if (
-        hasNativeAudio() &&
-        get(isAudioOwnerAtom) &&
-        response.totalCount !== undefined &&
-        response.totalCount !== null
-      ) {
-        void nativeSoftInvalidateQueue(response.totalCount).catch((error) => {
-          console.error("Failed to soft-invalidate native queue:", error);
-        });
-      }
-
       // Refresh window
       const queueResponse = await client.getQueueCurrentWindow(
         20,
@@ -1568,9 +1274,6 @@ export const addToQueueAtom = atom(
         source: queueResponse.source,
       });
       set(queueWindowAtom, queueResponse.window);
-
-      // The native soft-invalidate above is a fetch-only backstop for missed
-      // SSE; avoid a full local invalidate that can restart playback.
 
       return { success: true, addedCount: response.addedCount ?? 0 };
     } catch (error) {
@@ -1636,19 +1339,6 @@ export const removeFromQueueAtom = atom(
       }
       set(queueWindowAtom, queueResponse.window);
       set(serverQueueStateAtom, queueStateFromResponse(queueResponse, state));
-
-      // Invalidate the native queue as a backstop in case the SSE
-      // QueueUpdated event was missed or processed incorrectly.
-      // The native player uses queue version tracking to skip redundant
-      // invalidations when both SSE and this explicit call arrive.
-      if (hasNativeAudio() && get(isAudioOwnerAtom)) {
-        void nativeInvalidateQueue().catch((error) => {
-          console.error(
-            "Failed to invalidate native queue after remove:",
-            error,
-          );
-        });
-      }
     } catch (error) {
       console.error("Failed to remove from queue:", error);
       try {
@@ -1765,16 +1455,6 @@ export const moveInQueueAtom = atom(
         serverQueueStateAtom,
         queueStateFromResponse(queueResponse, currentState),
       );
-
-      // Invalidate the native queue as a backstop in case the SSE
-      // QueueUpdated event was missed or processed incorrectly.
-      // The native player uses queue version tracking to skip redundant
-      // invalidations when both SSE and this explicit call arrive.
-      if (hasNativeAudio() && get(isAudioOwnerAtom)) {
-        void nativeInvalidateQueue().catch((error) => {
-          console.error("Failed to invalidate native queue after move:", error);
-        });
-      }
     } catch (error) {
       console.error("Failed to move in queue:", error);
       // A rejected move must roll the optimistic row/currentIndex back.

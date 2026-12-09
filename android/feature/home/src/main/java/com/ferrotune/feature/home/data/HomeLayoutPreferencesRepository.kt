@@ -9,7 +9,7 @@ import kotlinx.serialization.json.JsonArray
 
 /**
  * Dashboard layout: quick tiles and sections, read from [ServerPreferences]
- * under the web/Tauri client's `home-tiles-v1` and `home-sections-v1` keys so
+ * under the web client's `home-tiles-v1` and `home-sections-v1` keys so
  * both clients stay in sync.
  */
 @Singleton

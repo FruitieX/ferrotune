@@ -25,8 +25,7 @@ import {
   clearSearchHistoryAtom,
 } from "@/lib/store/ui";
 import { getClient } from "@/lib/api/client";
-import { isOfflineModeAtom } from "@/lib/store/downloads";
-import { getSortedDownloadedSongs } from "@/lib/offline/downloaded-songs";
+import { isOfflineModeAtom } from "@/lib/store/offline";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -287,25 +286,12 @@ export function SearchPageContent() {
     staleTime: 60000,
   });
 
-  const { data: downloadedSongs = [], isLoading: isLoadingDownloadedSongs } =
-    useQuery({
-      queryKey: ["offline-search-downloaded-songs"],
-      queryFn: getSortedDownloadedSongs,
-      enabled: isReady && isOfflineMode,
-      staleTime: 30_000,
-    });
-
   const artistTotal =
     searchResults?.artistTotal ?? searchResults?.artist?.length ?? 0;
   const albumTotal =
     searchResults?.albumTotal ?? searchResults?.album?.length ?? 0;
   const songTotal =
     searchResults?.songTotal ?? searchResults?.song?.length ?? 0;
-
-  const offlineResults = isOfflineMode
-    ? filterDownloadedSongs(downloadedSongs, debouncedQuery)
-    : [];
-  const offlineSearchActive = debouncedQuery.length >= 2;
 
   const handlePlayAlbum = (album: Album) => {
     startQueue({
@@ -426,38 +412,7 @@ export function SearchPageContent() {
       {/* Content */}
       <div className="p-4 lg:p-6">
         {isOfflineMode ? (
-          !offlineSearchActive ? (
-            query.length > 0 ? (
-              <div className="py-20 text-center text-muted-foreground">
-                Type at least 2 characters to search downloaded songs
-              </div>
-            ) : searchHistory.length > 0 ? (
-              <SearchHistory
-                history={searchHistory}
-                onSelect={(q) => {
-                  setQuery(q);
-                  inputRef.current?.focus();
-                }}
-                onClear={clearSearchHistory}
-              />
-            ) : (
-              <OfflineSearchEmpty />
-            )
-          ) : isLoadingDownloadedSongs ? (
-            <div className="space-y-1">
-              {Array.from({ length: 8 }).map((_, index) => (
-                <SongRowSkeleton key={index} showCover showIndex />
-              ))}
-            </div>
-          ) : offlineResults.length > 0 ? (
-            <OfflineSongResults
-              songs={offlineResults}
-              query={debouncedQuery}
-              allDownloadedSongs={downloadedSongs}
-            />
-          ) : (
-            <NoResults query={debouncedQuery} />
-          )
+          <OfflineSearchUnavailable />
         ) : !isSearchActive && !debouncedQuery ? (
           searchHistory.length > 0 ? (
             <SearchHistory
@@ -703,61 +658,6 @@ export function SearchPageContent() {
   );
 }
 
-function filterDownloadedSongs(songs: Song[], query: string): Song[] {
-  const normalized = query.trim().toLowerCase();
-  if (normalized.length < 2) return [];
-
-  return songs.filter((song) =>
-    [song.title, song.artist, song.album]
-      .filter((value): value is string => !!value)
-      .some((value) => value.toLowerCase().includes(normalized)),
-  );
-}
-
-function OfflineSongResults({
-  songs,
-  query,
-  allDownloadedSongs,
-}: {
-  songs: Song[];
-  query: string;
-  allDownloadedSongs: Song[];
-}) {
-  const searchQueueSource = {
-    type: "other" as QueueSourceType,
-    name: `Downloaded Search: ${query}`,
-  };
-
-  return (
-    <section>
-      <div className="mb-4 flex items-center gap-2 text-sm text-muted-foreground">
-        <WifiOff className="h-4 w-4" />
-        <span>
-          Searching {allDownloadedSongs.length} downloaded song
-          {allDownloadedSongs.length === 1 ? "" : "s"}
-        </span>
-      </div>
-      <VirtualizedList
-        items={songs}
-        renderItem={(song, index) => (
-          <SongRow
-            song={song}
-            index={index}
-            showCover
-            inlineImagesRequested
-            queueSongs={songs}
-            queueSource={searchQueueSource}
-            disableLibraryLinks
-          />
-        )}
-        renderSkeleton={() => <SongRowSkeleton showCover showIndex />}
-        getItemKey={(song) => song.id}
-        estimateItemHeight={56}
-      />
-    </section>
-  );
-}
-
 function SearchHistory({
   history,
   onSelect,
@@ -836,7 +736,7 @@ function NoResults({ query }: { query: string }) {
   );
 }
 
-function OfflineSearchEmpty() {
+function OfflineSearchUnavailable() {
   return (
     <div className="py-20 text-center">
       <motion.div
@@ -847,9 +747,9 @@ function OfflineSearchEmpty() {
       >
         <WifiOff className="w-10 h-10 text-amber-600 dark:text-amber-400" />
       </motion.div>
-      <h2 className="text-xl font-semibold mb-2">Search downloaded songs</h2>
+      <h2 className="text-xl font-semibold mb-2">Search is unavailable</h2>
       <p className="text-muted-foreground">
-        Offline search matches downloaded song title, artist, and album.
+        Search works again once the server is reachable.
       </p>
     </div>
   );

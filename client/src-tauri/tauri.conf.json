@@ -21,8 +21,7 @@
     ],
     "security": {
       "capabilities": [
-        "default",
-        "mobile"
+        "default"
       ],
       "csp": null
     }

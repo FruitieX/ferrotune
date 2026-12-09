@@ -13,7 +13,7 @@ const projects: PlaywrightProject[] = [
       ...ciChromeChannel,
       viewport: { width: 1440, height: 900 },
     },
-    testIgnore: [/mobile\.spec\.ts/, /android-emulator\.spec\.ts/],
+    testIgnore: [/mobile\.spec\.ts/],
   },
   {
     name: "mobile-chrome",
@@ -24,13 +24,6 @@ const projects: PlaywrightProject[] = [
     testMatch: /mobile\.spec\.ts/,
   },
 ];
-
-if (process.env.FERROTUNE_ANDROID_E2E === "true") {
-  projects.push({
-    name: "android-emulator",
-    testMatch: /android-emulator\.spec\.ts/,
-  });
-}
 
 /**
  * Playwright configuration for Ferrotune client E2E tests.
@@ -98,6 +91,6 @@ export default defineConfig({
     navigationTimeout: 15_000,
   },
 
-  /* Configure projects for major browsers and optional Android emulator */
+  /* Configure projects for major browsers */
   projects,
 });

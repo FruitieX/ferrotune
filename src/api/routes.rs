@@ -200,7 +200,6 @@ pub fn create_router(state: Arc<AppState>) -> Router {
         // Song ID query endpoint (for bulk selection)
         .route("/songs/ids", get(media::get_song_ids))
         .route("/sources/song-ids", post(media::get_source_song_ids))
-        .route("/downloads/manifest", post(media::get_download_manifest))
         // Song match list endpoint (for client-side matching)
         .route("/songs/match-list", get(songs::get_song_match_list))
         // Server-side fuzzy matching endpoint

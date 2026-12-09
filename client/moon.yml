@@ -18,10 +18,6 @@ fileGroups:
     - "vite.config.ts"
     - "tsconfig.json"
     - "package.json"
-  plugin-guest-js:
-    - "tauri-plugin-native-audio/guest-js/src/**/*"
-    - "tauri-plugin-native-audio/guest-js/tsconfig.json"
-    - "tauri-plugin-native-audio/guest-js/package.json"
   e2e:
     - "e2e/**/*"
     - "playwright.config.ts"
@@ -49,15 +45,6 @@ tasks:
     options:
       cache: false
 
-  build-native-audio-api:
-    command: "pnpm exec tsc -p tauri-plugin-native-audio/guest-js/tsconfig.json"
-    inputs:
-      - "@group(plugin-guest-js)"
-    outputs:
-      - "tauri-plugin-native-audio/guest-js/dist"
-    deps:
-      - "install"
-
   # ============================================================================
   # DEVELOPMENT
   # ============================================================================
@@ -68,7 +55,6 @@ tasks:
       - "@group(sources)"
     deps:
       - "install"
-      - "build-native-audio-api"
       - "ferrotune:generate-bindings"
     options:
       persistent: true
@@ -87,7 +73,6 @@ tasks:
       - "out"
     deps:
       - "install"
-      - "build-native-audio-api"
       - "ferrotune:generate-bindings"
 
   build-export:
@@ -99,7 +84,6 @@ tasks:
       - "out"
     deps:
       - "install"
-      - "build-native-audio-api"
       - "ferrotune:generate-bindings"
 
   # ============================================================================
@@ -114,7 +98,6 @@ tasks:
       - "@group(e2e)"
     deps:
       - "install"
-      - "build-native-audio-api"
 
   typecheck:
     command: "pnpm exec tsc --noEmit"
@@ -123,7 +106,6 @@ tasks:
       - "@group(e2e)"
     deps:
       - "install"
-      - "build-native-audio-api"
       - "ferrotune:generate-bindings"
 
   fmt:
@@ -223,28 +205,6 @@ tasks:
       runInCI: false
       persistent: true
 
-  test-android-emulator:
-    command: "pnpm exec playwright test e2e/android-emulator.spec.ts --project android-emulator"
-    inputs:
-      - "e2e/android-emulator.spec.ts"
-      - "e2e/app-helpers.ts"
-      - "e2e/queue-helpers.ts"
-      - "e2e/fixtures.ts"
-      - "playwright.config.ts"
-    deps:
-      - "install"
-      - "playwright-install"
-      - "tauri-android-deploy-debug"
-      - "ferrotune:build"
-      - "ferrotune:generate-fixtures"
-    env:
-      FERROTUNE_ANDROID_E2E: "true"
-    options:
-      runInCI: false
-      timeout: 900
-      cache: false
-
-  # Individual test spec files
   test-auth:
     command: "pnpm exec playwright test auth.spec.ts"
     inputs:
@@ -381,7 +341,6 @@ tasks:
     script: "cd src-tauri && cargo check"
     inputs:
       - "src-tauri/**/*"
-      - "tauri-plugin-native-audio/src/**/*"
     deps:
       - "install"
     options:
@@ -391,7 +350,6 @@ tasks:
     command: "pnpm exec tauri dev"
     deps:
       - "install"
-      - "build-native-audio-api"
       - "ferrotune:generate-bindings"
     options:
       persistent: true
@@ -402,11 +360,9 @@ tasks:
     inputs:
       - "@group(sources)"
       - "src-tauri/**/*"
-      - "tauri-plugin-native-audio/**/*"
     deps:
       - "install"
       - "build-export"
-      - "build-native-audio-api"
       - "ferrotune:generate-bindings"
     options:
       runInCI: false
@@ -416,11 +372,9 @@ tasks:
     inputs:
       - "@group(sources)"
       - "src-tauri/**/*"
-      - "tauri-plugin-native-audio/**/*"
     deps:
       - "install"
       - "build-export"
-      - "build-native-audio-api"
       - "ferrotune:generate-bindings"
     options:
       runInCI: false
@@ -430,11 +384,9 @@ tasks:
     inputs:
       - "@group(sources)"
       - "src-tauri/**/*"
-      - "tauri-plugin-native-audio/**/*"
     deps:
       - "install"
       - "build-export"
-      - "build-native-audio-api"
       - "ferrotune:generate-bindings"
     options:
       runInCI: false
@@ -444,177 +396,12 @@ tasks:
     inputs:
       - "@group(sources)"
       - "src-tauri/**/*"
-      - "tauri-plugin-native-audio/**/*"
     deps:
       - "install"
       - "build-export"
-      - "build-native-audio-api"
       - "ferrotune:generate-bindings"
     options:
       runInCI: true
-      cache: false
-
-  # ============================================================================
-  # TAURI (Android App)
-  # ============================================================================
-
-  tauri-android-sync-icons:
-    command: "bash scripts/sync-android-icons.sh"
-    inputs:
-      - "scripts/sync-android-icons.sh"
-      - "src-tauri/icons/**/*"
-      - "src-tauri/android-icons/**/*"
-    deps:
-      - "install"
-      - "tauri-android-init"
-    options:
-      cache: false
-      runInCI: true
-
-  tauri-android-init:
-    script: "pnpm exec tauri android init && bash scripts/sync-android-icons.sh"
-    deps:
-      - "install"
-    options:
-      cache: false
-      runInCI: true
-
-  tauri-android-dev:
-    command: "bash -c 'pnpm exec tauri android init && bash scripts/sync-android-icons.sh && pnpm exec tauri android dev'"
-    deps:
-      - "install"
-      - "build-native-audio-api"
-      - "ferrotune:generate-bindings"
-    options:
-      persistent: true
-      runInCI: false
-
-  tauri-android-build:
-    command: "bash -c 'pnpm exec tauri android init && bash scripts/sync-android-icons.sh && pnpm exec tauri android build'"
-    inputs:
-      - "@group(sources)"
-      - "src-tauri/**/*"
-      - "tauri-plugin-native-audio/**/*"
-    deps:
-      - "install"
-      - "build-export"
-      - "build-native-audio-api"
-      - "ferrotune:generate-bindings"
-    options:
-      runInCI: false
-
-  tauri-android-build-ci:
-    command: "bash -c 'pnpm exec tauri android init --config tauri.android-ci.conf.json && pnpm exec moon run client:tauri-android-sync-icons && pnpm exec tauri android build --config tauri.android-ci.conf.json'"
-    inputs:
-      - "@group(sources)"
-      - "src-tauri/**/*"
-      - "tauri-plugin-native-audio/**/*"
-    deps:
-      - "install"
-      - "build-export"
-      - "build-native-audio-api"
-      - "ferrotune:generate-bindings"
-    env:
-      JAVA_HOME: "${JAVA_HOME}"
-      ANDROID_HOME: "${ANDROID_HOME}"
-      ANDROID_SDK_ROOT: "${ANDROID_SDK_ROOT}"
-      NDK_HOME: "${NDK_HOME}"
-    options:
-      runInCI: true
-      cache: false
-
-  tauri-android-build-debug:
-    command: "bash -c 'pnpm exec tauri android init && bash scripts/sync-android-icons.sh && pnpm exec tauri android build --debug'"
-    inputs:
-      - "@group(sources)"
-      - "src-tauri/**/*"
-      - "tauri-plugin-native-audio/**/*"
-    deps:
-      - "install"
-      - "build-export"
-      - "build-native-audio-api"
-      - "ferrotune:generate-bindings"
-    options:
-      runInCI: false
-
-  tauri-android-deploy:
-    script: "bash -c 'pnpm exec tauri android init && bash scripts/sync-android-icons.sh && pnpm exec tauri android build --target aarch64 --config tauri.android-deploy.conf.json && APKSIGNER=$(find $ANDROID_HOME/build-tools -name apksigner | sort -V | tail -1) && $APKSIGNER sign --ks $HOME/.android/debug.keystore --ks-pass pass:android --ks-key-alias androiddebugkey --key-pass pass:android src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk && adb install -r src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk && adb shell am start -S -n com.ferrotune.music/.MainActivity'"
-    inputs:
-      - "@group(sources)"
-      - "src-tauri/**/*"
-      - "tauri-plugin-native-audio/**/*"
-    deps:
-      - "install"
-      - "build-export"
-      - "build-native-audio-api"
-      - "ferrotune:generate-bindings"
-    env:
-      JAVA_HOME: "${JAVA_HOME}"
-      ANDROID_HOME: "${ANDROID_HOME}"
-      ANDROID_SDK_ROOT: "${ANDROID_SDK_ROOT}"
-      NDK_HOME: "${NDK_HOME}"
-    options:
-      runInCI: false
-      cache: false
-
-  tauri-android-deploy-release:
-    script: >
-      pnpm exec tauri android init &&
-      bash scripts/sync-android-icons.sh &&
-      pnpm exec tauri android build --target aarch64 --config tauri.android-deploy.conf.json &&
-      APKSIGNER=$(find $ANDROID_HOME/build-tools -name apksigner | sort -V | tail -1) &&
-      "$APKSIGNER" sign --ks "${FERROTUNE_RELEASE_KEYSTORE:?Set FERROTUNE_RELEASE_KEYSTORE to the keystore file path}" --ks-pass "pass:${FERROTUNE_RELEASE_KEYSTORE_PASSWORD:?Set FERROTUNE_RELEASE_KEYSTORE_PASSWORD}" --ks-key-alias "${FERROTUNE_RELEASE_KEY_ALIAS:?Set FERROTUNE_RELEASE_KEY_ALIAS}" --key-pass "pass:${FERROTUNE_RELEASE_KEY_PASSWORD:?Set FERROTUNE_RELEASE_KEY_PASSWORD}" src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk &&
-      adb install -r src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk &&
-      adb shell am start -S -n com.ferrotune.music/.MainActivity
-    inputs:
-      - "@group(sources)"
-      - "src-tauri/**/*"
-      - "tauri-plugin-native-audio/**/*"
-    deps:
-      - "install"
-      - "build-export"
-      - "build-native-audio-api"
-      - "ferrotune:generate-bindings"
-    env:
-      JAVA_HOME: "${JAVA_HOME}"
-      ANDROID_HOME: "${ANDROID_HOME}"
-      ANDROID_SDK_ROOT: "${ANDROID_SDK_ROOT}"
-      NDK_HOME: "${NDK_HOME}"
-      FERROTUNE_RELEASE_KEYSTORE: "${FERROTUNE_RELEASE_KEYSTORE}"
-      FERROTUNE_RELEASE_KEYSTORE_PASSWORD: "${FERROTUNE_RELEASE_KEYSTORE_PASSWORD}"
-      FERROTUNE_RELEASE_KEY_ALIAS: "${FERROTUNE_RELEASE_KEY_ALIAS}"
-      FERROTUNE_RELEASE_KEY_PASSWORD: "${FERROTUNE_RELEASE_KEY_PASSWORD}"
-    options:
-      runInCI: false
-      cache: false
-
-  tauri-android-deploy-debug:
-    script: "bash -c 'pnpm exec tauri android init && bash scripts/sync-android-icons.sh && pnpm exec tauri android build --debug --target aarch64 --config tauri.android-deploy.conf.json && adb install -r src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk && adb shell am start -S -n com.ferrotune.music/.MainActivity'"
-    inputs:
-      - "@group(sources)"
-      - "src-tauri/**/*"
-      - "tauri-plugin-native-audio/**/*"
-    deps:
-      - "install"
-      - "build-export"
-      - "build-native-audio-api"
-      - "ferrotune:generate-bindings"
-    env:
-      JAVA_HOME: "${JAVA_HOME}"
-      ANDROID_HOME: "${ANDROID_HOME}"
-      ANDROID_SDK_ROOT: "${ANDROID_SDK_ROOT}"
-      NDK_HOME: "${NDK_HOME}"
-    options:
-      runInCI: false
-      cache: false
-
-  tauri-android-clean-daemons:
-    command: "bash"
-    args: "scripts/clean-android-daemons.sh"
-    env:
-      JAVA_HOME: "${JAVA_HOME}"
-    options:
-      runInCI: false
       cache: false
 
   # ============================================================================

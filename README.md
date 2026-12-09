@@ -1,6 +1,6 @@
 # ![Ferrotune logo](/docs/logo.png)
 
-A self-hosted music server written in Rust with a React web client and Tauri Android client.
+A self-hosted music server written in Rust with a React web client, a Tauri desktop app and a native Android client.
 
 AI tools were used during development. You have been warned.
 
@@ -99,7 +99,7 @@ Then run:
 ```bash
 nix develop .#android
 
-moon run client:tauri-android-deploy
+moon run android:install-debug
 ```
 
 ## License

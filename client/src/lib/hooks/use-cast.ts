@@ -46,36 +46,11 @@ import {
 } from "@/lib/cast/constants";
 import { accentColorRgbAtom } from "@/lib/store/ui";
 import type { SessionEvent } from "@/lib/hooks/use-session-events";
-import { isTauriMobile } from "@/lib/tauri";
-import { appResumeRepaintEvent } from "@/lib/utils/app-resume-repaint";
-import type {
-  CastConnectionState,
-  CastMediaStatus,
-  CastStateSnapshot,
-  LoadCastMediaQueueItemParams,
-} from "tauri-plugin-native-audio-api";
 
 const CAST_HEARTBEAT_INTERVAL_MS = 5_000;
-const NATIVE_CAST_STATUS_INTERVAL_MS = 1_000;
-const NATIVE_AUDIO_EVENT = "ferrotune:native-audio-event";
-const NATIVE_CAST_STATE_EVENT = "cast-state-changed";
-const NATIVE_CAST_MEDIA_STATUS_EVENT = "cast-media-status";
 
 /** The receiver's plays; separate from the tab's own audio (see ListeningTracker). */
 const castListening = new ListeningTracker();
-
-let nativeCastApi: typeof import("tauri-plugin-native-audio-api") | null = null;
-
-interface NativeCastStatusSnapshot extends CastMediaStatus {
-  receivedAtMs: number;
-}
-
-async function getNativeCastApi() {
-  if (!nativeCastApi) {
-    nativeCastApi = await import("tauri-plugin-native-audio-api");
-  }
-  return nativeCastApi;
-}
 
 function getCastClientId(clientId: string): string | null {
   return clientId ? `${CAST_CLIENT_NAME}:${clientId}` : null;
@@ -114,21 +89,6 @@ function getQueueEntryAtPosition(
   return window.songs.find((entry) => entry.position === position) ?? null;
 }
 
-function getQueueEntryForCastStatus(
-  window: QueueWindow | null,
-  status: CastMediaStatus,
-): QueueSongEntry | null {
-  if (!window) return null;
-
-  if (status.queuePosition !== undefined) {
-    const entry = getQueueEntryAtPosition(window, status.queuePosition);
-    if (entry) return entry;
-  }
-
-  if (!status.songId) return null;
-  return window.songs.find((entry) => entry.song.id === status.songId) ?? null;
-}
-
 function getCurrentCastSession(): cast.framework.CastSession | null {
   return cast.framework.CastContext.getInstance().getCurrentSession();
 }
@@ -144,11 +104,7 @@ function getWebCastPositionMs(): number {
 }
 
 /** The song the receiver has loaded, from its own status. */
-function getActiveCastSongId(
-  useNativeCast: boolean,
-  nativeStatus: NativeCastStatusSnapshot | null,
-): string | null {
-  if (useNativeCast) return nativeStatus?.songId ?? null;
+function getActiveCastSongId(): string | null {
   return getCastMediaSongId(getCurrentCastMedia());
 }
 
@@ -160,29 +116,7 @@ function getCastMediaSongId(
   return stringField(customData, "songId") ?? null;
 }
 
-function getActiveCastPositionMs(
-  useNativeCast: boolean,
-  nativeStatus: NativeCastStatusSnapshot | null,
-): number {
-  if (useNativeCast) {
-    if (!nativeStatus) return 0;
-    if (!nativeStatus.isPlaying) return nativeStatus.positionMs;
-    const elapsedMs = Date.now() - nativeStatus.receivedAtMs;
-    const durationMs =
-      nativeStatus.durationMs > 0 ? nativeStatus.durationMs : Infinity;
-    return Math.max(
-      0,
-      Math.min(durationMs, nativeStatus.positionMs + elapsedMs),
-    );
-  }
-  return getWebCastPositionMs();
-}
-
-function isActiveCastMediaPlaying(
-  useNativeCast: boolean,
-  nativeStatus: NativeCastStatusSnapshot | null,
-): boolean {
-  if (useNativeCast) return nativeStatus?.isPlaying ?? false;
+function isActiveCastMediaPlaying(): boolean {
   return isCastMediaPlaying(getCurrentCastMedia());
 }
 
@@ -201,32 +135,9 @@ function isFinishedCastMedia(media: chrome.cast.media.Media): boolean {
 }
 
 /** Whether the receiver played its current track to the end. */
-function isActiveCastMediaFinished(
-  useNativeCast: boolean,
-  nativeStatus: CastMediaStatus | null,
-): boolean {
-  if (useNativeCast) {
-    return nativeStatus !== null && isFinishedNativeCastMedia(nativeStatus);
-  }
+function isActiveCastMediaFinished(): boolean {
   const media = getCurrentCastMedia();
   return media !== null && isFinishedCastMedia(media);
-}
-
-function isFinishedNativeCastMedia(status: CastMediaStatus): boolean {
-  return status.playerState === "idle" && status.idleReason === "finished";
-}
-
-function hasActiveNativeCastMedia(
-  status: CastMediaStatus | null | undefined,
-): boolean {
-  if (!status) return false;
-  return (
-    Boolean(status.songId) ||
-    status.playerState === "playing" ||
-    status.playerState === "buffering" ||
-    status.playerState === "paused" ||
-    status.durationMs > 0
-  );
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -239,88 +150,6 @@ function stringField(
 ): string | undefined {
   const value = record[key];
   return typeof value === "string" ? value : undefined;
-}
-
-function numberField(record: Record<string, unknown>, key: string): number {
-  const value = record[key];
-  return typeof value === "number" && Number.isFinite(value) ? value : 0;
-}
-
-function optionalNumberField(
-  record: Record<string, unknown>,
-  key: string,
-): number | undefined {
-  const value = record[key];
-  return typeof value === "number" && Number.isFinite(value)
-    ? value
-    : undefined;
-}
-
-function booleanField(record: Record<string, unknown>, key: string): boolean {
-  return record[key] === true;
-}
-
-function toCastConnectionState(value: string | undefined): CastConnectionState {
-  if (
-    value === "available" ||
-    value === "connecting" ||
-    value === "connected"
-  ) {
-    return value;
-  }
-  return "unavailable";
-}
-
-function toCastMediaStatus(value: unknown): CastMediaStatus | null {
-  if (!isRecord(value)) return null;
-  const playerState = stringField(value, "playerState");
-  const idleReason = stringField(value, "idleReason");
-
-  return {
-    positionMs: numberField(value, "positionMs"),
-    durationMs: numberField(value, "durationMs"),
-    isPlaying: booleanField(value, "isPlaying"),
-    playerState:
-      playerState === "idle" ||
-      playerState === "playing" ||
-      playerState === "paused" ||
-      playerState === "buffering"
-        ? playerState
-        : "unknown",
-    idleReason:
-      idleReason === "finished" ||
-      idleReason === "canceled" ||
-      idleReason === "interrupted" ||
-      idleReason === "error"
-        ? idleReason
-        : undefined,
-    songId: stringField(value, "songId") ?? null,
-    queuePosition: optionalNumberField(value, "queuePosition"),
-    title: stringField(value, "title") ?? null,
-    artist: stringField(value, "artist") ?? null,
-    volume: optionalNumberField(value, "volume"),
-    isMuted: typeof value.isMuted === "boolean" ? value.isMuted : undefined,
-  };
-}
-
-function toCastStateSnapshot(value: unknown): CastStateSnapshot | null {
-  if (!isRecord(value)) return null;
-  return {
-    state: toCastConnectionState(stringField(value, "state")),
-    deviceName: stringField(value, "deviceName") ?? null,
-    mediaStatus: toCastMediaStatus(value["mediaStatus"]) ?? undefined,
-  };
-}
-
-function nativeAudioEventDetail(event: Event): {
-  event: string;
-  data: unknown;
-} | null {
-  if (!(event instanceof CustomEvent)) return null;
-  if (!isRecord(event.detail)) return null;
-  const eventName = stringField(event.detail, "event");
-  if (!eventName) return null;
-  return { event: eventName, data: event.detail.data };
 }
 
 function runCastMediaCommand(
@@ -354,93 +183,14 @@ function buildCastCoverArtUrl(coverArtId: string | undefined): string | null {
   return client.getCoverArtUrl(coverArtId, "large");
 }
 
-function buildNativeCastQueueItem(
-  entry: QueueSongEntry,
-): LoadCastMediaQueueItemParams | null {
-  const song = entry.song;
-  const streamUrl = buildCastStreamUrl(song.id);
-  if (!streamUrl) return null;
-
-  return {
-    url: streamUrl,
-    contentType: song.contentType || "audio/mpeg",
-    songId: song.id,
-    title: song.title,
-    artist: song.artist,
-    album: song.album,
-    coverArtUrl: buildCastCoverArtUrl(
-      song.coverArt ?? song.albumId ?? undefined,
-    ),
-    durationMs: Math.max(0, Math.round((song.duration ?? 0) * 1000)),
-    position: entry.position,
-  };
-}
-
-function isNativeCastQueueItem(
-  item: LoadCastMediaQueueItemParams | null,
-): item is LoadCastMediaQueueItemParams {
-  return item !== null;
-}
-
-function buildNativeCastQueueItems(
-  queueWindow: QueueWindow | null,
-): LoadCastMediaQueueItemParams[] | undefined {
-  if (!queueWindow) return undefined;
-  const items = [...queueWindow.songs]
-    .sort((left, right) => left.position - right.position)
-    .map(buildNativeCastQueueItem)
-    .filter(isNativeCastQueueItem);
-
-  return items.length > 0 ? items : undefined;
-}
-
-function nativeFinishedKey(status: CastMediaStatus, song: Song | null): string {
-  return `${status.queuePosition ?? "unknown"}:${status.songId ?? song?.id ?? "unknown"}`;
-}
-
 /**
  * Load a song onto the Chromecast.
  */
 async function loadMediaOnCast(
   song: Song,
   startTime = 0,
-  useNativeCast = false,
-  queueWindow: QueueWindow | null = null,
-  queueState: ServerQueueState | null = null,
   accentColor?: string,
 ): Promise<boolean> {
-  if (useNativeCast) {
-    const streamUrl = buildCastStreamUrl(song.id);
-    if (!streamUrl) return false;
-
-    const coverArtUrl = buildCastCoverArtUrl(
-      song.coverArt ?? song.albumId ?? undefined,
-    );
-
-    try {
-      const api = await getNativeCastApi();
-      await api.loadCastMedia({
-        url: streamUrl,
-        contentType: song.contentType || "audio/mpeg",
-        songId: song.id,
-        title: song.title,
-        artist: song.artist,
-        album: song.album,
-        coverArtUrl,
-        durationMs: Math.max(0, Math.round((song.duration ?? 0) * 1000)),
-        startTimeMs: Math.max(0, Math.round(startTime * 1000)),
-        currentIndex: queueState?.currentIndex,
-        repeatMode: queueState?.repeatMode,
-        queueItems: buildNativeCastQueueItems(queueWindow),
-      });
-      console.debug("[Cast] Native media loaded successfully");
-      return true;
-    } catch (error) {
-      console.error("[Cast] Error loading native media:", error);
-      return false;
-    }
-  }
-
   const castSession = getCurrentCastSession();
   if (!castSession) return false;
 
@@ -496,12 +246,6 @@ async function loadMediaOnCast(
 }
 
 async function playCastMedia(): Promise<void> {
-  if (isTauriMobile()) {
-    const api = await getNativeCastApi();
-    await api.playCastMedia();
-    return;
-  }
-
   const media = getCurrentCastMedia();
   if (!media) return;
   await runCastMediaCommand((resolve, reject) => {
@@ -510,12 +254,6 @@ async function playCastMedia(): Promise<void> {
 }
 
 async function pauseCastMedia(): Promise<void> {
-  if (isTauriMobile()) {
-    const api = await getNativeCastApi();
-    await api.pauseCastMedia();
-    return;
-  }
-
   const media = getCurrentCastMedia();
   if (!media) return;
   await runCastMediaCommand((resolve, reject) => {
@@ -524,12 +262,6 @@ async function pauseCastMedia(): Promise<void> {
 }
 
 async function stopCastMedia(): Promise<void> {
-  if (isTauriMobile()) {
-    const api = await getNativeCastApi();
-    await api.stopCastMedia();
-    return;
-  }
-
   const media = getCurrentCastMedia();
   if (!media) return;
   await runCastMediaCommand((resolve, reject) => {
@@ -538,12 +270,6 @@ async function stopCastMedia(): Promise<void> {
 }
 
 async function seekCastMedia(positionMs: number): Promise<void> {
-  if (isTauriMobile()) {
-    const api = await getNativeCastApi();
-    await api.seekCastMedia(positionMs);
-    return;
-  }
-
   const media = getCurrentCastMedia();
   if (!media) return;
   const request = new chrome.cast.media.SeekRequest();
@@ -559,12 +285,6 @@ async function setCastMediaVolume(
   volume: number | undefined,
   isMuted: boolean | undefined,
 ): Promise<void> {
-  if (isTauriMobile()) {
-    const api = await getNativeCastApi();
-    await api.setCastVolume(volume ?? 1, isMuted ?? false);
-    return;
-  }
-
   const castSession = getCurrentCastSession();
   if (!castSession) return;
 
@@ -585,7 +305,6 @@ async function setCastMediaVolume(
  * Should be called once at the app root level.
  */
 export function useCastInit() {
-  const useNativeCast = isTauriMobile();
   const castState = useAtomValue(castStateAtom);
   const setCastState = useSetAtom(castStateAtom);
   const setCastDeviceName = useSetAtom(castDeviceNameAtom);
@@ -607,8 +326,8 @@ export function useCastInit() {
   const setCurrentTime = useSetAtom(currentTimeAtom);
   const setDuration = useSetAtom(durationAtom);
   const setBuffered = useSetAtom(bufferedAtom);
-  const [volume, setVolume] = useAtom(volumeAtom);
-  const [isMuted, setIsMuted] = useAtom(isMutedAtom);
+  const volume = useAtomValue(volumeAtom);
+  const isMuted = useAtomValue(isMutedAtom);
   const setServerQueueState = useSetAtom(serverQueueStateAtom);
   const setQueueWindow = useSetAtom(queueWindowAtom);
   const scrobbleThreshold = useAtomValue(scrobbleThresholdAtom);
@@ -627,14 +346,11 @@ export function useCastInit() {
   const isAudioOwnerRef = useRef(isAudioOwner);
   const eventSourceRef = useRef<EventSource | null>(null);
   const mediaRef = useRef<chrome.cast.media.Media | null>(null);
-  const nativeCastStatusRef = useRef<NativeCastStatusSnapshot | null>(null);
   const mediaUpdateListenerRef = useRef<((isAlive: boolean) => void) | null>(
     null,
   );
   const loadedSongIdRef = useRef<string | null>(null);
   const lastFinishedMediaSessionIdRef = useRef<number | null>(null);
-  const lastFinishedNativeKeyRef = useRef<string | null>(null);
-  const syncingNativeReceiverKeyRef = useRef<string | null>(null);
   const claimedCastClientIdRef = useRef<string | null>(null);
   const ignoreNextSelfTakeOverLoadRef = useRef(false);
   const sendCastHeartbeatRef = useRef<(isPlaying?: boolean) => Promise<void>>(
@@ -647,12 +363,6 @@ export function useCastInit() {
     ) => Promise<void>
   >(async () => {});
   const claimCastAndLoadRef = useRef<() => Promise<void>>(async () => {});
-  const claimCastAndAdoptRef = useRef<
-    (status?: CastMediaStatus | null) => Promise<void>
-  >(async () => {});
-  const refreshNativeCastSnapshotRef = useRef<() => Promise<void>>(
-    async () => {},
-  );
   const loadCurrentCastSongRef = useRef<
     (positionMs?: number) => Promise<boolean>
   >(async () => false);
@@ -680,17 +390,11 @@ export function useCastInit() {
   const finishCastPlayRef = useRef<(skipped: boolean) => void>(() => {});
   /** The Cast session ended: records the receiver's play in progress. */
   const endCastPlayRef = useRef<() => void>(() => {});
-  const syncNativeReceiverQueueRef = useRef<
-    (status: NativeCastStatusSnapshot) => Promise<void>
-  >(async () => {});
   const handleCastSessionEventRef = useRef<
     (event: SessionEvent) => Promise<void>
   >(async () => {});
   const handleCastMediaUpdateRef = useRef<
     (media: chrome.cast.media.Media) => void
-  >(() => {});
-  const handleNativeCastMediaStatusRef = useRef<
-    (status: CastMediaStatus) => void
   >(() => {});
   const detachCastMediaListenerRef = useRef<() => void>(() => {});
   const attachCastMediaListenerRef = useRef<
@@ -767,15 +471,12 @@ export function useCastInit() {
 
     finishCastPlayRef.current = (skipped) => {
       // Count up to now: the last sample may be a few seconds old.
-      const receiverSongId = getActiveCastSongId(
-        useNativeCast,
-        nativeCastStatusRef.current,
-      );
+      const receiverSongId = getActiveCastSongId();
       if (receiverSongId) {
         observeCastPlaybackRef.current(
           receiverSongId,
-          getActiveCastPositionMs(useNativeCast, nativeCastStatusRef.current),
-          isActiveCastMediaPlaying(useNativeCast, nativeCastStatusRef.current),
+          getWebCastPositionMs(),
+          isActiveCastMediaPlaying(),
           durationRef.current,
         );
       }
@@ -799,22 +500,14 @@ export function useCastInit() {
 
       const song = currentSongRef.current;
       const state = queueStateRef.current;
-      const isPlaying =
-        isPlayingOverride ??
-        isActiveCastMediaPlaying(useNativeCast, nativeCastStatusRef.current);
-      const positionMs = getActiveCastPositionMs(
-        useNativeCast,
-        nativeCastStatusRef.current,
-      );
-      const receiverSongId = getActiveCastSongId(
-        useNativeCast,
-        nativeCastStatusRef.current,
-      );
+      const isPlaying = isPlayingOverride ?? isActiveCastMediaPlaying();
+      const positionMs = getWebCastPositionMs();
+      const receiverSongId = getActiveCastSongId();
       if (receiverSongId) {
         observeCastPlaybackRef.current(
           receiverSongId,
           positionMs,
-          isActiveCastMediaPlaying(useNativeCast, nativeCastStatusRef.current),
+          isActiveCastMediaPlaying(),
           receiverSongId === song?.id
             ? (song?.duration ?? durationRef.current)
             : durationRef.current,
@@ -893,42 +586,6 @@ export function useCastInit() {
       await loadCurrentCastSongRef.current();
     };
 
-    claimCastAndAdoptRef.current = async (status) => {
-      const sid = sessionIdRef.current;
-      const virtualClientId = castClientIdRef.current;
-      if (!sid || !virtualClientId) return;
-
-      if (status?.songId) {
-        const statusQueuePosition =
-          status.queuePosition ??
-          getQueueEntryForCastStatus(queueWindowRef.current, status)?.position;
-        const adoptedSnapshot: NativeCastStatusSnapshot = {
-          ...status,
-          receivedAtMs: Date.now(),
-        };
-        ignoreNextSelfTakeOverLoadRef.current = true;
-        await claimCastOwnershipRef.current(
-          status.positionMs,
-          statusQueuePosition,
-        );
-        claimedCastClientIdRef.current = virtualClientId;
-        loadedSongIdRef.current = status.songId;
-        nativeCastStatusRef.current = adoptedSnapshot;
-        setPlaybackState(status.isPlaying ? "playing" : "paused");
-        if (status.durationMs > 0) {
-          setDuration(status.durationMs / 1000);
-        }
-        setCurrentTime(status.positionMs / 1000);
-        await syncNativeReceiverQueueRef.current(adoptedSnapshot);
-        await sendCastHeartbeatRef.current(status.isPlaying);
-        return;
-      }
-
-      await claimCastOwnershipRef.current();
-      claimedCastClientIdRef.current = virtualClientId;
-      await loadCurrentCastSongRef.current();
-    };
-
     loadCurrentCastSongRef.current = async (positionMs?: number) => {
       const song = currentSongRef.current;
       if (!song) return false;
@@ -939,12 +596,7 @@ export function useCastInit() {
       // otherwise end the play from a sample seconds old. Unless the receiver
       // finished the track, it was skipped.
       if (loadedSongIdRef.current && loadedSongIdRef.current !== song.id) {
-        finishCastPlayRef.current(
-          !isActiveCastMediaFinished(
-            useNativeCast,
-            nativeCastStatusRef.current,
-          ),
-        );
+        finishCastPlayRef.current(!isActiveCastMediaFinished());
       }
 
       setPlaybackState("loading");
@@ -960,18 +612,12 @@ export function useCastInit() {
       const loaded = await loadMediaOnCast(
         song,
         startTime,
-        useNativeCast,
-        queueWindowRef.current,
-        queueStateRef.current,
         accentColorRef.current,
       );
       if (!loaded) return false;
 
       loadedSongIdRef.current = song.id;
-      lastFinishedNativeKeyRef.current = null;
-      if (!useNativeCast) {
-        attachCastMediaListenerRef.current(getCurrentCastMedia());
-      }
+      attachCastMediaListenerRef.current(getCurrentCastMedia());
       setPlaybackState("playing");
       await sendCastHeartbeatRef.current(true);
       return true;
@@ -1032,10 +678,7 @@ export function useCastInit() {
           shouldReshuffle = state.isShuffled;
         }
       } else {
-        const positionMs = getActiveCastPositionMs(
-          useNativeCast,
-          nativeCastStatusRef.current,
-        );
+        const positionMs = getWebCastPositionMs();
         if (positionMs > 3_000) {
           await seekCastMedia(0);
           await sendCastHeartbeatRef.current(true);
@@ -1083,107 +726,8 @@ export function useCastInit() {
         currentSongRef.current = nextSong;
         currentTimeRef.current = 0;
         lastFinishedMediaSessionIdRef.current = null;
-        lastFinishedNativeKeyRef.current = null;
         await loadCurrentCastSongRef.current(0);
       }
-    };
-
-    syncNativeReceiverQueueRef.current = async (status) => {
-      const syncKey = nativeFinishedKey(status, currentSongRef.current);
-      if (syncingNativeReceiverKeyRef.current === syncKey) return;
-      syncingNativeReceiverKeyRef.current = syncKey;
-
-      const sid = sessionIdRef.current;
-      const virtualClientId = castClientIdRef.current;
-      if (!sid || !virtualClientId) {
-        syncingNativeReceiverKeyRef.current = null;
-        return;
-      }
-
-      const client = getClient();
-      if (!client) {
-        syncingNativeReceiverKeyRef.current = null;
-        return;
-      }
-
-      let entry = getQueueEntryForCastStatus(queueWindowRef.current, status);
-
-      if (!entry) {
-        const fetchedResponse = await client.getQueueCurrentWindow(
-          20,
-          "small",
-          sid,
-        );
-        entry = getQueueEntryForCastStatus(fetchedResponse.window, status);
-      }
-
-      if (!entry && status.queuePosition !== undefined) {
-        await client.updateServerQueuePosition(
-          status.queuePosition,
-          status.positionMs,
-          false,
-          sid,
-          virtualClientId,
-          true,
-        );
-        const positionedResponse = await client.getQueueCurrentWindow(
-          20,
-          "small",
-          sid,
-        );
-        entry =
-          getQueueEntryForCastStatus(positionedResponse.window, status) ??
-          getQueueEntryAtPosition(
-            positionedResponse.window,
-            status.queuePosition,
-          );
-      }
-
-      if (!entry) {
-        syncingNativeReceiverKeyRef.current = null;
-        return;
-      }
-
-      await client.updateServerQueuePosition(
-        entry.position,
-        status.positionMs,
-        false,
-        sid,
-        virtualClientId,
-        true,
-      );
-
-      const syncedResponse = await client.getQueueCurrentWindow(
-        20,
-        "small",
-        sid,
-      );
-      const syncedEntry =
-        getQueueEntryAtPosition(syncedResponse.window, entry.position) ?? entry;
-      const nextQueueState = {
-        ...queueStateFromResponse(syncedResponse),
-        currentIndex: entry.position,
-        positionMs: status.positionMs,
-      };
-
-      queueStateRef.current = nextQueueState;
-      queueWindowRef.current = syncedResponse.window;
-      currentSongRef.current = syncedEntry.song;
-      currentTimeRef.current = Math.max(0, status.positionMs / 1000);
-      loadedSongIdRef.current = syncedEntry.song.id;
-      lastFinishedNativeKeyRef.current = null;
-
-      setServerQueueState(nextQueueState);
-      setQueueWindow(syncedResponse.window);
-      setCurrentTime(status.positionMs / 1000);
-      if (status.durationMs > 0) {
-        setDuration(status.durationMs / 1000);
-      } else if (syncedEntry.song.duration) {
-        setDuration(syncedEntry.song.duration);
-      }
-      setPlaybackState(status.isPlaying ? "playing" : "paused");
-      await sendCastHeartbeatRef.current(status.isPlaying);
-      syncingNativeReceiverKeyRef.current = null;
     };
 
     handleCastSessionEventRef.current = async (event) => {
@@ -1204,12 +748,7 @@ export function useCastInit() {
             }
           } else {
             await stopCastMedia().catch(console.error);
-            if (useNativeCast) {
-              const api = await getNativeCastApi();
-              await api.stopCastSession();
-            } else {
-              getCurrentCastSession()?.endSession(true);
-            }
+            getCurrentCastSession()?.endSession(true);
           }
           return;
         }
@@ -1306,172 +845,9 @@ export function useCastInit() {
         advanceCastQueueRef.current("next").catch(console.error);
       }
     };
-
-    handleNativeCastMediaStatusRef.current = (status) => {
-      const snapshot: NativeCastStatusSnapshot = {
-        ...status,
-        receivedAtMs: Date.now(),
-      };
-      nativeCastStatusRef.current = snapshot;
-      const positionMs = Math.max(0, Math.round(snapshot.positionMs));
-      const isPlaying = status.isPlaying;
-      const state = queueStateRef.current;
-      const song = currentSongRef.current;
-
-      if (snapshot.songId) {
-        loadedSongIdRef.current = snapshot.songId;
-      }
-      observeCastPlaybackRef.current(
-        snapshot.songId ?? null,
-        positionMs,
-        isPlaying,
-        snapshot.durationMs > 0
-          ? snapshot.durationMs / 1000
-          : (song?.duration ?? 0),
-      );
-
-      setRemotePlaybackState({
-        isPlaying,
-        currentIndex: state?.currentIndex ?? 0,
-        positionMs,
-        positionTimestamp: Date.now(),
-        currentSongId: song?.id,
-        currentSongTitle: song?.title,
-        currentSongArtist: song?.artist,
-      });
-      setPlaybackState(isPlaying ? "playing" : "paused");
-      setCurrentTime(positionMs / 1000);
-
-      if (status.durationMs > 0) {
-        setDuration(status.durationMs / 1000);
-      }
-
-      if (snapshot.volume !== undefined) {
-        const nextVolume = Math.max(0, Math.min(1, snapshot.volume));
-        if (Math.abs(nextVolume - volume) > 0.001) {
-          setVolume(nextVolume);
-        }
-      }
-
-      if (snapshot.isMuted !== undefined && snapshot.isMuted !== isMuted) {
-        setIsMuted(snapshot.isMuted);
-      }
-
-      const receiverQueuePositionChanged =
-        snapshot.queuePosition !== undefined &&
-        snapshot.queuePosition !== state?.currentIndex;
-      const receiverSongChanged = Boolean(
-        snapshot.songId && snapshot.songId !== song?.id,
-      );
-      if (
-        !isFinishedNativeCastMedia(snapshot) &&
-        (receiverQueuePositionChanged || receiverSongChanged)
-      ) {
-        syncNativeReceiverQueueRef.current(snapshot).catch((error) => {
-          syncingNativeReceiverKeyRef.current = null;
-          console.error(error);
-        });
-      }
-
-      const finishedKey = nativeFinishedKey(snapshot, song);
-      if (
-        isFinishedNativeCastMedia(snapshot) &&
-        lastFinishedNativeKeyRef.current !== finishedKey
-      ) {
-        lastFinishedNativeKeyRef.current = finishedKey;
-        advanceCastQueueRef.current("next").catch(console.error);
-      }
-    };
   });
 
   useEffect(() => {
-    if (useNativeCast) {
-      let disposed = false;
-
-      const applyNativeSnapshot = (snapshot: CastStateSnapshot) => {
-        if (disposed) return;
-        setCastSdkLoaded(true);
-        setCastState(snapshot.state);
-        setCastDeviceName(snapshot.deviceName ?? null);
-
-        if (snapshot.mediaStatus) {
-          handleNativeCastMediaStatusRef.current(snapshot.mediaStatus);
-        }
-
-        if (snapshot.state === "unavailable") {
-          endCastPlayRef.current();
-          loadedSongIdRef.current = null;
-          claimedCastClientIdRef.current = null;
-        } else if (snapshot.state === "available") {
-          endCastPlayRef.current();
-          loadedSongIdRef.current = null;
-          claimedCastClientIdRef.current = null;
-        } else if (snapshot.state === "connected") {
-          if (snapshot.mediaStatus?.songId) {
-            claimCastAndAdoptRef
-              .current(snapshot.mediaStatus)
-              .catch((error) => {
-                console.error("[Cast] Failed to transfer playback:", error);
-              });
-            return;
-          }
-
-          if (hasActiveNativeCastMedia(snapshot.mediaStatus)) return;
-          if (claimedCastClientIdRef.current || loadedSongIdRef.current) return;
-
-          const prepareCastSession = claimCastAndLoadRef.current();
-          prepareCastSession.catch((error) => {
-            console.error("[Cast] Failed to transfer playback:", error);
-          });
-        }
-      };
-
-      const handleNativeAudioEvent = (event: Event) => {
-        const detail = nativeAudioEventDetail(event);
-        if (!detail) return;
-
-        if (detail.event === NATIVE_CAST_STATE_EVENT) {
-          const snapshot = toCastStateSnapshot(detail.data);
-          if (snapshot) applyNativeSnapshot(snapshot);
-          return;
-        }
-
-        if (detail.event === NATIVE_CAST_MEDIA_STATUS_EVENT) {
-          const status = toCastMediaStatus(detail.data);
-          if (status) handleNativeCastMediaStatusRef.current(status);
-        }
-      };
-
-      refreshNativeCastSnapshotRef.current = async () => {
-        const api = await getNativeCastApi();
-        const snapshot = await api.getCastState();
-        applyNativeSnapshot(snapshot);
-      };
-
-      const handleNativeResume = () => {
-        refreshNativeCastSnapshotRef.current().catch((error) => {
-          console.warn("[Cast] Failed to refresh native Cast state:", error);
-        });
-      };
-
-      window.addEventListener(NATIVE_AUDIO_EVENT, handleNativeAudioEvent);
-      window.addEventListener(appResumeRepaintEvent, handleNativeResume);
-      getNativeCastApi()
-        .then((api) => api.getCastState())
-        .then(applyNativeSnapshot)
-        .catch((error) => {
-          console.warn("[Cast] Native Cast unavailable:", error);
-          applyNativeSnapshot({ state: "unavailable", deviceName: null });
-        });
-
-      return () => {
-        disposed = true;
-        window.removeEventListener(NATIVE_AUDIO_EVENT, handleNativeAudioEvent);
-        window.removeEventListener(appResumeRepaintEvent, handleNativeResume);
-        refreshNativeCastSnapshotRef.current = async () => {};
-      };
-    }
-
     // Set up the callback before the SDK script loads
     let context: cast.framework.CastContext | null = null;
     let handleCastStateChange:
@@ -1587,34 +963,17 @@ export function useCastInit() {
       }
       detachCastMediaListenerRef.current();
     };
-  }, [setCastState, setCastDeviceName, setCastSdkLoaded, useNativeCast]);
-
-  useEffect(() => {
-    if (!useNativeCast || castState !== "connected") return;
-
-    const refreshStatus = () => {
-      getNativeCastApi()
-        .then((api) => api.getCastMediaStatus())
-        .then((status) => handleNativeCastMediaStatusRef.current(status))
-        .catch(() => {});
-    };
-
-    refreshStatus();
-    const interval = setInterval(refreshStatus, NATIVE_CAST_STATUS_INTERVAL_MS);
-
-    return () => clearInterval(interval);
-  }, [castState, useNativeCast]);
+  }, [setCastState, setCastDeviceName, setCastSdkLoaded]);
 
   useEffect(() => {
     if (castState !== "connected" || !sessionId || !castClientId) return;
-    if (useNativeCast) return;
 
     const prepareCastSession = claimCastAndLoadRef.current();
 
     prepareCastSession.catch((error) => {
       console.error("[Cast] Failed to prepare cast session:", error);
     });
-  }, [castState, sessionId, castClientId, useNativeCast]);
+  }, [castState, sessionId, castClientId]);
 
   useEffect(() => {
     if (castState !== "connected" || !sessionId || !castClientId) return;
@@ -1678,23 +1037,16 @@ export function useCastInit() {
     if (castState !== "connected" || !currentSong) return;
     if (loadedSongIdRef.current === currentSong.id) return;
     if (isAudioOwnerRef.current) return;
-    if (
-      useNativeCast &&
-      hasActiveNativeCastMedia(nativeCastStatusRef.current)
-    ) {
-      return;
-    }
 
     const startPositionMs = loadedSongIdRef.current ? 0 : undefined;
     loadCurrentCastSongRef.current(startPositionMs).catch(console.error);
-  }, [castState, currentSong, useNativeCast]);
+  }, [castState, currentSong]);
 }
 
 /**
  * Hook for Cast playback controls.
  */
 export function useCast() {
-  const useNativeCast = isTauriMobile();
   const castState = useAtomValue(castStateAtom);
   const castDeviceName = useAtomValue(castDeviceNameAtom);
   const accentColor = useAtomValue(accentColorRgbAtom);
@@ -1705,15 +1057,6 @@ export function useCast() {
     castState === "connected";
 
   const requestCast = () => {
-    if (useNativeCast) {
-      getNativeCastApi()
-        .then((api) => api.requestCastSession())
-        .catch((error) => {
-          console.error("[Cast] Failed to request native session:", error);
-        });
-      return;
-    }
-
     try {
       cast.framework.CastContext.getInstance().requestSession();
     } catch (error) {
@@ -1722,15 +1065,6 @@ export function useCast() {
   };
 
   const stopCasting = () => {
-    if (useNativeCast) {
-      getNativeCastApi()
-        .then((api) => api.stopCastSession())
-        .catch((error) => {
-          console.error("[Cast] Failed to stop native session:", error);
-        });
-      return;
-    }
-
     try {
       const session =
         cast.framework.CastContext.getInstance().getCurrentSession();
@@ -1741,14 +1075,7 @@ export function useCast() {
   };
 
   const castCurrentTrack = (song: Song, startTime = 0) => {
-    loadMediaOnCast(
-      song,
-      startTime,
-      useNativeCast,
-      null,
-      null,
-      accentColor,
-    ).catch(console.error);
+    loadMediaOnCast(song, startTime, accentColor).catch(console.error);
   };
 
   return {

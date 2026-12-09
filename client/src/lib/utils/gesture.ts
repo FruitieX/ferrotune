@@ -3,8 +3,8 @@
  */
 
 /**
- * Release pointer capture after a drag gesture. On Android Tauri
- * (WebView), motion's drag handler doesn't always release pointer
+ * Release pointer capture after a drag gesture. On Android browsers,
+ * motion's drag handler doesn't always release pointer
  * capture on fast swipes, so the browser routes the next tap to the
  * drag-capturing element (the sheet), swallowing it. Explicitly
  * releasing the capture for any pointer IDs the drag element or event
@@ -247,11 +247,6 @@ export function watchNextTapAfterGesture(label: string, durationMs = 2500) {
     })}`;
 
     console.warn(message);
-    void import("@/lib/audio/native-engine")
-      .then(({ nativeDebugLog }) => nativeDebugLog(message))
-      .catch(() => {
-        // Native logging is only available in the mobile app.
-      });
   };
 
   const cleanup = () => {

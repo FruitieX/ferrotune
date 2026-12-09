@@ -134,18 +134,6 @@ moon run client:playwright-install  # Install Playwright browsers
 moon run client:playwright-report   # View Playwright test report
 ```
 
-### Android Environment
-
-Android Tauri build and deploy commands must be run inside the Android nix shell.
-If `moon run client:tauri-android-build*` or `moon run client:tauri-android-deploy` fails with missing `JAVA_HOME`, `ANDROID_HOME`, or Android SDK tooling, enter the nix shell first and run the Moon task from there.
-
-Example:
-
-```bash
-nix develop .#android
-moon run client:tauri-android-deploy
-```
-
 ### Native Android Client (`android/`)
 
 The native Kotlin/Compose Android client lives in `android/` (moon project `android`). Build, test, and lint tasks must run inside the Android nix shell:
@@ -175,13 +163,11 @@ checks: debug builds run Compose without R8 and are noticeably slower. A
 release-signed install cannot be updated in place by a debug-signed APK (and
 vice versa); uninstall once when switching.
 
-The native app intentionally installs side by side with the legacy Tauri
-Android app during the transition: it uses `applicationId
-org.fruitiex.ferrotune` and label "Ferrotune Native", and any
-`ContentProvider` authority must be derived from the application id (see
-`ArtworkContentProvider.authority(context)`) instead of a hardcoded package
-name. The Tauri Android path stays until the native app has been verified on a
-device.
+The native app is the only Android client (the Tauri Android app has been
+removed). It uses `applicationId org.fruitiex.ferrotune` and label "Ferrotune
+Native", and any `ContentProvider` authority must be derived from the
+application id (see `ArtworkContentProvider.authority(context)`) instead of a
+hardcoded package name.
 
 ### Kotlin DTOs (`android/core/network/.../generated/`)
 
@@ -305,7 +291,7 @@ let songs: Vec<Song> = crate::db::raw::query_all(
 | `src/lib.rs` | Canonical standalone/embedded server bootstrap and owned maintenance-task lifecycle | `ServerRuntime::bootstrap()`, `ServerRuntime::bootstrap_with_database()`, `ServerRuntimeOptions`, `CorsPolicy` |
 | `src/api/queue.rs` | Server-side materialization of one or more collection descriptors with stable first-occurrence deduplication; each source may carry the view's `filters`/`sort` like a queue start, so "add to queue" matches "play". The queue reads history · current · up next · rest of the source list. Up next (`play_queue_up_next`) holds only songs that haven't played, always right after the current track: `next` prepends, `end` appends, and a song that starts playing moves into the source list (`play_queue_entries`, the snapshot `queue/start` made; library playlists are never touched) as ordinary history. Moves take the row's index after the move and place it by where it lands (`drop_target`): right below the current track or the last up-next song joins up next, anywhere else is a source row; moving the playing track takes up next along. Edits to a live queue's list store it as ids first (`ensure_materialized`). Clearing up next leaves the source list playing. Up next takes whole sources by id (`materialize_queue_source_ids()`). | `QueueSourceRequest`, `materialize_queue_sources()`, `materialize_queue_source_ids()`, `resolve_queue()`, `UpNextLayout`, `drop_target()`, `queries::apply_queue_edit()`, `clear_up_next`, `QueueSongEntry.origin` (`source`/`upNext`), `GetQueueResponse.upNextCount` |
 | `src/api/queue_live.rs` | Live queue lists: queues started from a playlist (any sort/filter), the library, a search, a genre or a folder store no rows; each request reads a count and the entries it needs through id-only queries (`repo::playlists::playlist_queue_entries()`, `search::live_search_song_ids()`, `queries::directory_queue_song_ids()`), then loads full songs only for the window. The queue follows its playing entry by key (`current_entry_key`) when the list shifts, shuffles by a seeded hash (`shuffle_order()`, anchored at `shuffle_anchor_key`), leaves out disabled songs, and is stored as ids once its list is edited. See `docs/DESIGN_NOTES.md` | `LiveSource` (`for_source()`, `for_queue()`, `count()`, `entries()`), `LiveEntry`, `shuffle_order()`, `queue::LiveList`, `queue::resolve_queue()`, `queue::notify_live_playlist_queues()` |
-| `src/api/media.rs` | IDs-only and native-download snapshots for collection commands | `POST /api/sources/song-ids`, `POST /api/downloads/manifest` |
+| `src/api/media.rs` | IDs-only snapshots for collection commands | `POST /api/sources/song-ids` |
 | `src/push.rs` + `src/api/push_devices.rs` + `db/repo/push_devices.rs` | Push wake-ups (FCM, `FERROTUNE_FCM_SERVICE_ACCOUNT`) for idle native apps, whose session event stream is closed: devices register their token, `GET /api/sessions/clients` lists unconnected ones with `isIdle`, a `takeOver` with `wakeTarget` pushes to the target (never set when a client claims playback for itself), player commands (play, pause, seek, next, …) to an owner without a stream are pushed to it, and diagnostics pulls are pushed when the app's stream is closed or silent. A push-reachable owner keeps ownership when its stream closes; the idle-owner sweep frees the session later. The sender signs the service-account JWT with `ring` and caches the OAuth token | `push::sender()`, `FcmSender::send_data()`, `PUT /api/push/device`, `DELETE /api/push/device/{clientId}`, `wake_for_take_over()`, `wake_for_command()`, `push_diagnostics_request()`, `is_push_reachable()`, `PingResponse.pushEnabled` |
 | `src/oidc.rs` + `src/api/oidc_routes.rs` + `db/repo/oidc_identities.rs` | Optional passkey sign-in through an OIDC provider (Pocket ID, `FERROTUNE_OIDC_*`, see `docs/ENVIRONMENT.md`). The server is the relying party: `GET /api/auth/oidc/start?redirect=&challenge=&prompt=` (allowlisted client redirect, browser-binding cookie; `prompt` only `select_account`/`login`, forwarded to the provider. Clients send `select_account` (`oidcPromptFor()`, `OidcLogin.promptFor()`) once accounts are saved, i.e. when adding an account: otherwise the provider's session silently signs the same person in again. Pocket ID then shows its user with "Use a different account"; `prompt=login` can't switch users, it only re-verifies the signed-in one) → provider → `GET /api/auth/oidc/callback` (ID token claim + group checks, link by issuer/subject, else username/`FERROTUNE_OIDC_USER_MAP`, else create a password-less user; admin flag from `FERROTUNE_OIDC_ADMIN_GROUP`) → client URI with a single-use code → `POST /api/auth/oidc/exchange` returns the normal `AuthLoginResponse`. Pending sign-ins and codes live in memory. Web: `client/src/lib/auth/oidc.ts` + `/login/callback`; Android: `feature/auth/OidcLogin.kt` (Custom Tab, `OidcRedirectActivity` trampoline for `ferrotune://oidc/callback`; the login screen prefills the last used server (`LastServerStore`, else the newest saved account) so the passkey probe runs right after sign-out). Tests: `tests/oidc.rs`, `client/e2e/oidc.spec.ts` (mock providers) | `Oidc::start()`, `take_pending()`, `finish()`, `issue_code()`, `redeem_code()`, `GET /api/auth/oidc/config`, `OIDC_ONLY_PASSWORD_HASH` |
 | `src/thumbnails.rs` (display tier) | `/api/cover-art` serves `size=display` and numeric sizes 257–1024 as the original scaled to `COVER_DISPLAY` (720 px JPEG), made on demand and cached under `<cache>/cover-display/<blake3>.jpg`; `small`/`medium` are the stored 80/256 px thumbnails and `large` (or > 1024) the original. Players and notifications ask for 1024 and get the display tier (a fraction of an original's size) | `display_cover()`, `COVER_DISPLAY` |
@@ -475,28 +461,10 @@ receiver only runs on Cast devices registered in the console.
 |--------|---------|---------------|
 | `current-position.ts` | Source-aware now-playing matching for virtualized collection views | `queueSourceMatchesView()`, `getCurrentQueuePositionMatch()` |
 
-### Frontend Offline Helpers (`client/src/lib/offline/`)
-
-| Module | Purpose | Key Functions |
-|--------|---------|---------------|
-| `download-manager.ts` | Native download state subscription plus persisted downloaded song/container metadata | `initDownloadManager()`, `getDownloadedSongs()`, `getDownloadedContainers()` |
-| `playlist-membership.ts` | Account-scoped IndexedDB cache for visible playlist membership of downloaded song IDs, used only for true offline playback/materialization | `syncOfflinePlaylistMembership()`, `getOfflinePlaylistMembershipForPlaylist()` |
-
-### Android Native Audio Lifecycle Helpers (`client/tauri-plugin-native-audio/android/`)
-
-| Helper | Purpose |
-|--------|---------|
-| `OwnedCallback.kt` | Owner-token callback slot for Activity/WebView bridges whose stale teardown must not clear a replacement binding. |
-| `SseConnectionGeneration.kt` | Generation guard that discards callbacks from superseded native SSE connections. |
-| `PlaybackStallMonitor.kt` | Pure watchdog state machine for playback progress, backward-seek re-baselining, recovery, and skip escalation. |
-| `PlaybackNotificationLifecycle.kt` | Foreground-service policy for playback intent during notification updates, buffering, and track transitions. |
-| `NativeListeningSessionLifecycle.kt` | Pure native listening-session state machine for periodic updates, pause snapshots, and per-track finalization while the WebView sleeps. |
-| `WebViewPlaybackEventPolicy.kt` | Drops stale playback snapshots while the Android WebView is backgrounded; the plugin emits one current snapshot on resume. |
-
 ### Native Android Modules (`android/`)
 
-The native client lives in `android/` and will replace the Tauri/WebView Android
-path (see `docs/NATIVE_ANDROID.md`). The playback engine moved to
+The native client lives in `android/` and replaced the Tauri/WebView Android
+app (see `docs/NATIVE_ANDROID.md`). The playback engine moved to
 `android/core/media` in M1 and drops the JSObject/WebView bridge in favour of
 typed flows.
 
@@ -512,7 +480,7 @@ typed flows.
 | `android/core/media/StreamCache.kt` | LRU stream-cache keys per song, format and bitrate (`audio:<id>:opus:192`), and `CacheableStreamDataSource`, which lets the cache keep full streams the server sends while still transcoding (no Content-Length; ExoPlayer flags them "don't cache"). Skips and previous-track then reuse downloaded songs; the server's transcodes are byte-identical, so partly cached ones resume with a range request | `fullStreamCacheKey()`, `StreamCacheKeyFactory`, `CacheableStreamDataSource` |
 | `android/app/.../push/` | FCM wake-ups for remote "play here" while idle: `PushConfig` initializes Firebase from BuildConfig fields read at build time from `google-services.json` (`FERROTUNE_GOOGLE_SERVICES_JSON` or the git-ignored `app/google-services.json`; without one push stays off), `PushRegistrar` registers the token when the server advertises `pushEnabled` and unregisters on sign-out, and `FerrotunePushService` restores the session and calls `PlaybackRepository.applyRemoteTakeOver()` (the `OwnerChanged` path) or `applyRemoteCommand()` (the `PlaybackCommand` path), or uploads diagnostics (`type=diagnostics`) without touching playback. `NativeAudioLogger.gzippedDiagnosticsPayload()` builds the upload for both the push and the session-stream path: manifest, `DiagnosticsDeviceState` (`device-state.json`) and the newest `maxBytes` of log lines | `PushConfig`, `PushRegistrar`, `FerrotunePushService` |
 | `android/core/media/WaveformRepository.kt` | App-scoped fetch/cache for `GET /api/songs/{id}/waveform` normalized bar heights; LRU-capped (24) with in-flight deduplication so player surfaces can render the waveform progress bar | `heights(songId): List<Float>`, `clear()` |
-| `android/core/media/cast/CastManager.kt` | Cast sender port of the legacy `NativeCastManager` with StateFlow state/status, queue loading, transport, and volume; no hidden route-button hack (UI owns `MediaRouteButton`) | `state: StateFlow<CastConnectionState>`, `status: StateFlow<CastMediaStatus>`, `initialize()`, `loadQueue()`, `play()`, `pause()`, `next()`, `previous()`, `seek()`, `setVolume()`, `endSession()` |
+| `android/core/media/cast/CastManager.kt` | Cast sender with StateFlow state/status, queue loading, transport, and volume; no hidden route-button hack (UI owns `MediaRouteButton`) | `state: StateFlow<CastConnectionState>`, `status: StateFlow<CastMediaStatus>`, `initialize()`, `loadQueue()`, `play()`, `pause()`, `next()`, `previous()`, `seek()`, `setVolume()`, `endSession()` |
 | `android/core/media/CastUrls.kt` | Pure helpers for external-player URLs: appends media URL tokens, maps Opus streams to an OGG content type | `appendUrlToken()`, `castContentType()`; `PlaybackService.castQueueRange()` / `castQueueAroundCurrent()` build receiver items from the server queue (stream + cover URLs with a freshly issued media URL token, since the receiver fetches each URL only when that track starts) |
 | `android/feature/player/PlaybackClients.kt` + `PlaybackClientsViewModel.kt` | Web `FollowerIndicator` + "Connected Clients" menu: while another client owns the shared session, a "Playing on <device>" strip sits above the mini player (the shell renders it); tapping it opens a sheet of connected clients (`GET /api/sessions/clients`) and moves audio with a `takeOver` command (`POST /api/sessions/{id}/command`). The engine's `OwnerChanged` handling does the actual pause/resume | `PlaybackOwnerStrip()`, `PlaybackClientsViewModel` (`refresh()`, `transferTo()`), `friendlyClientName()` |
 | `android/core/media/cast/CastPlaybackHandoff.kt` + `CastKeepAliveService.kt` | App-scoped Cast session handoff (web `use-cast`). It follows the Cast *session* (`CastConnectionState.sessionActive`), not the connection, so a suspended session doesn't bounce to the phone. While it lives, the phone speaks for the receiver's virtual client (`castClientId()`, `ferrotune-cast:<clientId>`): it claims the session, loads the receiver with a window of the server queue around the current entry (10 behind, 40 ahead) and appends 25 more when fewer than 10 are left (repeat all appends the start again); it holds a session event stream as that client, so the server counts the receiver as connected (a queue start on the phone doesn't take ownership) and `QueueChanged` (reload), `QueueUpdated` (replace everything around the playing item, `CastSessionPort.replaceAroundCurrent()`) and remote `PlaybackCommand`s reach the receiver; it reports track, play state and seeks on change, not on a timer (a failed report goes again on the next status change), reclaims the session when the server cleared it while the receiver plays, catches up after the phone was offline (on the stream's reconnect snapshot it reports where the receiver is, reclaiming the session if the server let it go, before syncing the receiver's queue; syncing first would rewind the receiver to the server's stale entry), renews queued items' media tokens after 3 h, nudges a receiver stuck buffering for 12 s with a seek to where it stands (the receiver never retries a dropped stream, e.g. across a server restart; after two failed seeks it reloads the queue), and holds `CastKeepAliveService` (foreground, "Casting to …") so Android doesn't freeze the app with the screen off. Another client taking over ends the Cast session; otherwise the end hands the session back to the phone, paused at the receiver's position. `CastRoute.isCasting` makes `PlaybackSessionStarter` start queues without local playback and send queue jumps as `playAtIndex` commands. Ports: `CastSessionPort` (`CastManager`), `CastHandoffPlayback` (`PlaybackSessionStarter`), `CastKeepAlive`; `FakeCastSession` in `core:testing` | `CastPlaybackHandoff.start()`, `castClientId()`, `CastRoute`, `CastQueueSlice`, `ReceiverStreamEvent`, `CAST_CLIENT_NAME` |
@@ -560,7 +528,7 @@ typed flows.
 | `android/feature/home/HomeRepository.kt` | Home dashboard per-section reads, stats, and listening review reads | `continueListening()`, `mostPlayedRecently()`, `forgottenFavorites()`, `albumList()`, `similarTracks()`, `playlistSongs()`, `smartPlaylistSongs()`, `stats()`, `listeningStats()`, `periodReview()` |
 | `android/feature/home/HomeSectionLoader.kt` | Loads one page of a dashboard section, honoring its configured filters: Home asks for a preview, the section page (`HomeSectionDetailViewModel.loadMore()`) pages through the whole section like the web's infinite scroll, passing the first page back so seeded shuffles and the similar-tracks seed song stay put | `load(section, size, sort, offset, first)`, `HomeSectionData` (`total`, `queueFilters`) |
 | `android/feature/home/ForgottenFavoritesSettingsRepository.kt` | Global forgotten-favorites thresholds under the shared `forgotten-favorites` key (edited in Settings → Home layout); the server applies them, so Home reloads on `saved` (emitted after the server stores a change) rather than on the optimistic `settings` flow | `settings`, `saved`, `set()`, `ForgottenFavoritesSettings` |
-| `android/feature/home/HomeLayoutPreferencesRepository.kt` | Server-synced dashboard layout stored under the web/Tauri client's `home-tiles-v1` / `home-sections-v1` keys so both clients stay in sync | `tiles`, `sections`, `ensureLoaded()`, `load()`, `setTiles()`, `setSections()` |
+| `android/feature/home/HomeLayoutPreferencesRepository.kt` | Server-synced dashboard layout stored under the web client's `home-tiles-v1` / `home-sections-v1` keys so both clients stay in sync | `tiles`, `sections`, `ensureLoaded()`, `load()`, `setTiles()`, `setSections()` |
 | `android/feature/home/HomeTilePresentation.kt` | Tile/section presentation and queue-source mapping matching the web client, plus `HomeLinkTarget` navigation targets | `homeTilePresentation()`, `homeSectionQueueSpec()`, `homeSectionLabel()`, `homeSectionIcon()` |
 | `android/feature/home/HomePlaylistChoicesRepository.kt` | Playlist + smart-playlist choices for the Home layout editors | `choices()`, `HomePlaylistChoice` |
 | `android/feature/home/HomeLayoutSettingsViewModel.kt` + `HomeLayoutSettingsScreen.kt` + `HomeLayoutSettingsPresentation.kt` | Settings → Home editor for tiles (add/edit/reorder/remove, playlist and account pickers) and sections (enable/edit/reorder/remove playlist sections, per-kind settings) | `HomeLayoutSettingsScreen`, `HomeLayoutSettingsViewModel`, `homeTileKindLabel()`, `homeSectionDescription()`, `homeSectionHasSettings()` |
@@ -700,7 +668,7 @@ Read these when working on specific areas:
 
 - **[docs/TESTING.md](docs/TESTING.md)** - Comprehensive testing guide with examples, including known e2e traps
 - **[docs/DESIGN_NOTES.md](docs/DESIGN_NOTES.md)** - Non-obvious session ownership, scanner/tagging and play-history behaviour
-- **[docs/ANDROID_EMULATOR.md](docs/ANDROID_EMULATOR.md)** - Android emulator interaction (ADB commands, nix shell, debugging)
+- **[docs/ANDROID_EMULATOR.md](docs/ANDROID_EMULATOR.md)** - Android emulator and device diagnostics (native regression checks, pulling diagnostics)
 
 ---
 

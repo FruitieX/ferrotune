@@ -3,8 +3,6 @@ import { useAtom } from "jotai";
 import { useTheme } from "next-themes";
 import { useQuery } from "@tanstack/react-query";
 import { LastfmCard } from "./lastfm-card";
-import { DownloadsSettingsCard } from "./downloads-card";
-import { isTauriMobile } from "@/lib/tauri";
 import { motion } from "motion/react";
 import {
   Settings as SettingsIcon,
@@ -34,7 +32,6 @@ import {
   ArrowUp,
   ArrowDown,
   Pencil,
-  Download as DownloadIcon,
   WifiOff,
 } from "lucide-react";
 import { useAuth } from "@/lib/hooks/use-auth";
@@ -57,7 +54,7 @@ import {
   type ReplayGainMode,
   type SeekMode,
 } from "@/lib/store/player";
-import { isOfflineModeAtom } from "@/lib/store/downloads";
+import { isOfflineModeAtom } from "@/lib/store/offline";
 
 import { getClient } from "@/lib/api/client";
 import {
@@ -587,7 +584,6 @@ export default function SettingsPage() {
               </CardDescription>
             </CardHeader>
           </Card>
-          <DownloadsSettingsCard />
         </div>
       </div>
     );
@@ -621,10 +617,6 @@ export default function SettingsPage() {
             { id: "library", label: "Library", icon: BarChart3 },
             { id: "home", label: "Home", icon: Rows3 },
             { id: "playback", label: "Playback", icon: Music2 },
-            // Mobile-only offline downloads settings tab.
-            ...(isTauriMobile()
-              ? [{ id: "downloads", label: "Downloads", icon: DownloadIcon }]
-              : []),
             { id: "appearance", label: "Appearance", icon: Palette },
             { id: "about", label: "About", icon: SettingsIcon },
           ].map((section) => (
@@ -1543,9 +1535,6 @@ export default function SettingsPage() {
             </CardContent>
           </Card>
         </motion.div>
-
-        {/* Offline Downloads (mobile-only; renders nothing on desktop) */}
-        <DownloadsSettingsCard />
 
         {/* Appearance */}
         <motion.div

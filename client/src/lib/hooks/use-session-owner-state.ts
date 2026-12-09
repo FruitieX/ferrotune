@@ -17,7 +17,7 @@ import {
   fetchQueueAndPlayAtom,
   fetchQueueAndRestoreAtom,
 } from "@/lib/store/server-queue";
-import { appResumeRepaintEvent } from "@/lib/utils/app-resume-repaint";
+import { appResumeEvent } from "@/lib/utils/app-resume";
 
 export interface SessionOwnerSnapshot {
   ownerClientId?: string | null;
@@ -189,7 +189,7 @@ export function useSessionOwnershipRecovery() {
     if (typeof window !== "undefined") {
       window.addEventListener("focus", recoverIfVisible);
       window.addEventListener("pageshow", recoverIfVisible);
-      window.addEventListener(appResumeRepaintEvent, recoverIfVisible);
+      window.addEventListener(appResumeEvent, recoverIfVisible);
     }
 
     return () => {
@@ -199,7 +199,7 @@ export function useSessionOwnershipRecovery() {
       if (typeof window !== "undefined") {
         window.removeEventListener("focus", recoverIfVisible);
         window.removeEventListener("pageshow", recoverIfVisible);
-        window.removeEventListener(appResumeRepaintEvent, recoverIfVisible);
+        window.removeEventListener(appResumeEvent, recoverIfVisible);
       }
     };
   }, [isClientInitialized, sessionId, setConnectedClients]);

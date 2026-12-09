@@ -26,16 +26,11 @@ import {
 } from "@/lib/store/server-queue";
 import { playbackStateAtom, currentTimeAtom } from "@/lib/store/player";
 import { currentLoadedTrackId } from "@/lib/audio/engine-state";
-import { hasNativeAudio } from "@/lib/tauri";
 
 const HEARTBEAT_INTERVAL_MS = 30_000;
 
 function shouldReportQueuePosition(songId: string | undefined): boolean {
-  return (
-    hasNativeAudio() ||
-    currentLoadedTrackId === null ||
-    songId === currentLoadedTrackId
-  );
+  return currentLoadedTrackId === null || songId === currentLoadedTrackId;
 }
 
 /**

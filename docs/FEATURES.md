@@ -84,7 +84,7 @@
 
 ## Android client
 
-- **Tauri Android app** that reuses the responsive web client UI
+- **Native Kotlin/Jetpack Compose app** that follows the web client's mobile design
 - **Native Android playback service** built on Media3 and ExoPlayer
 - **Background playback** when the app is minimized or the screen is off
 - **System media controls** in notifications and on the lock screen

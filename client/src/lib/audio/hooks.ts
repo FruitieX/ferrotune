@@ -38,7 +38,6 @@ import {
   currentSongAtom,
   nextSongAtom,
   isRestoringQueueAtom,
-  trackChangeSignalAtom,
   goToNextAtom,
   goToPreviousAtom,
   queueWindowAtom,
@@ -48,19 +47,10 @@ import { serverConnectionAtom } from "@/lib/store/auth";
 import { getClient, getClientName } from "@/lib/api/client";
 import { invalidatePlayCountQueries as invalidatePlayCounts } from "@/lib/api/cache-invalidation";
 import {
-  getStarredItemKey,
   invalidateFavoritesQueries as invalidateFavoriteQueriesForType,
   starredItemsAtom,
   type StarType,
 } from "@/lib/store/starred";
-import {
-  nativePlay,
-  nativePause,
-  nativeSeek,
-  nativeNextTrack,
-  nativePreviousTrack,
-  nativeUpdateStarredState,
-} from "@/lib/audio/native-engine";
 import {
   isAudioOwnerAtom,
   isRemoteControllingAtom,
@@ -72,7 +62,6 @@ import {
   markSelfTakeoverAtom,
   selfTakeoverPending,
 } from "@/lib/store/session";
-import { hasNativeAudio } from "@/lib/tauri";
 import { logListeningTimeAndReset } from "@/lib/audio/listening";
 import {
   resumeAudioContext,
@@ -80,7 +69,6 @@ import {
   invalidatePreBuffer,
 } from "@/lib/audio/web-audio";
 import {
-  usingNativeAudio,
   setCurrentLoadedTrackId,
   setIsGaplessHandoff,
   setGaplessHandoffExpectedTrackId,
@@ -91,7 +79,6 @@ import type { EngineStateSnapshot, EngineSetters } from "./engine-types";
 // Sub-hooks
 import { useAudioLifecycle } from "./use-audio-lifecycle";
 import { useAudioInit } from "./use-audio-init";
-import { useNativeSessionInit } from "./use-native-session-init";
 import { useSettingsSync } from "./use-settings-sync";
 import { usePlaybackStateEffects } from "./use-playback-state-effects";
 import { useTrackLoader } from "./use-track-loader";
@@ -241,24 +228,13 @@ export function useAudioEngineInit() {
     };
   });
 
-  useEffect(() => {
-    if (!usingNativeAudio || !currentSong?.id) return;
-
-    const isStarred =
-      starredItems.get(getStarredItemKey("song", currentSong.id)) ??
-      !!currentSong.starred;
-
-    nativeUpdateStarredState(isStarred).catch(console.error);
-  }, [currentSong?.id, currentSong?.starred, starredItems]);
-
   const lastProcessedSignalRef = useRef<number>(-1);
   const lastStreamUrlRef = useRef<string | null>(null);
 
   // --- Delegate to sub-hooks ---
 
-  useAudioLifecycle({ settersRef, lastProcessedSignalRef });
+  useAudioLifecycle({ lastProcessedSignalRef });
   useAudioInit({ stateRef, settersRef, lastStreamUrlRef });
-  useNativeSessionInit({ stateRef });
   useSettingsSync();
   usePlaybackStateEffects();
   useTrackLoader({
@@ -290,7 +266,6 @@ export function useAudioEngine() {
   const goToPreviousAction = useSetAtom(goToPreviousAtom);
   const playAtIndex = useSetAtom(playAtIndexAtom);
   const setIsRestoring = useSetAtom(isRestoringQueueAtom);
-  const setTrackChangeSignal = useSetAtom(trackChangeSignalAtom);
 
   // Remote control awareness
   const isRemoteControlling = useAtomValue(isRemoteControllingAtom);
@@ -305,7 +280,6 @@ export function useAudioEngine() {
   const effectiveSessionId = currentSessionId;
   const remotePlaybackState = useAtomValue(remotePlaybackStateAtom);
   const setRemotePlaybackState = useSetAtom(remotePlaybackStateAtom);
-  const isNativePlatform = hasNativeAudio() || usingNativeAudio;
 
   // Transcoding settings (needed for time-offset seeking)
   const transcodingEnabled = useAtomValue(transcodingEnabledAtom);
@@ -327,25 +301,21 @@ export function useAudioEngine() {
     setCurrentLoadedTrackId(null);
     invalidatePreBuffer();
 
-    if (isNativePlatform) {
-      setTrackChangeSignal((prev) => prev + 1);
-    } else {
-      const audio = getActiveAudio();
-      if (audio) {
-        const streamUrl = client.getStreamUrl(currentSong.id);
-        audio.src = streamUrl;
-        setCurrentStreamTimeOffset(0);
-        setIsLoadingNewTrack(true);
-        resumeAudioContext().then((contextRunning) => {
-          if (!contextRunning) {
-            console.error("[Audio] Cannot retry: AudioContext not running");
-          }
-          audio.play().catch((err) => {
-            console.error("[Audio] Retry playback failed:", err);
-            setPlaybackState("error");
-          });
+    const audio = getActiveAudio();
+    if (audio) {
+      const streamUrl = client.getStreamUrl(currentSong.id);
+      audio.src = streamUrl;
+      setCurrentStreamTimeOffset(0);
+      setIsLoadingNewTrack(true);
+      resumeAudioContext().then((contextRunning) => {
+        if (!contextRunning) {
+          console.error("[Audio] Cannot retry: AudioContext not running");
+        }
+        audio.play().catch((err) => {
+          console.error("[Audio] Retry playback failed:", err);
+          setPlaybackState("error");
         });
-      }
+      });
     }
   };
 
@@ -418,15 +388,11 @@ export function useAudioEngine() {
     await claimOwnershipIfNeeded();
 
     setIsRestoring(false);
-    if (isNativePlatform) {
-      nativePlay().catch(console.error);
-    } else {
-      const contextRunning = await resumeAudioContext();
-      if (!contextRunning) {
-        console.error("[Audio] Cannot play: AudioContext not running");
-      }
-      getActiveAudio()?.play().catch(console.error);
+    const contextRunning = await resumeAudioContext();
+    if (!contextRunning) {
+      console.error("[Audio] Cannot play: AudioContext not running");
     }
+    getActiveAudio()?.play().catch(console.error);
     broadcastPlaybackState({ isPlaying: true });
   };
 
@@ -438,11 +404,7 @@ export function useAudioEngine() {
       sendRemoteCommand("pause");
       return;
     }
-    if (isNativePlatform) {
-      nativePause().catch(console.error);
-    } else {
-      getActiveAudio()?.pause();
-    }
+    getActiveAudio()?.pause();
     broadcastPlaybackState({ isPlaying: false });
   };
 
@@ -470,7 +432,7 @@ export function useAudioEngine() {
     }
 
     if (playbackState === "loading") return;
-    if (!isNativePlatform && !getActiveAudio()) return;
+    if (!getActiveAudio()) return;
 
     if (playbackState === "playing") {
       pause();
@@ -494,11 +456,9 @@ export function useAudioEngine() {
     currentSessionId,
     clientId,
     isRemoteControlling,
-    usingNativeAudio: isNativePlatform,
     setCurrentTime,
     setBuffered,
     sendRemoteCommand,
-    nativeSeek,
   });
 
   const next = () => {
@@ -511,10 +471,6 @@ export function useAudioEngine() {
     invalidatePreBuffer();
     setIsGaplessHandoff(false);
     setGaplessHandoffExpectedTrackId(null);
-    if (isNativePlatform) {
-      nativeNextTrack().catch(console.error);
-      return;
-    }
     goToNextAction();
   };
 
@@ -524,18 +480,6 @@ export function useAudioEngine() {
       return;
     }
     setIsRestoring(false);
-
-    if (isNativePlatform) {
-      logListeningTimeAndReset(true);
-      if (force) {
-        nativeSeek(0)
-          .then(() => nativePreviousTrack())
-          .catch(console.error);
-      } else {
-        nativePreviousTrack().catch(console.error);
-      }
-      return;
-    }
 
     if (!force) {
       const audio = getActiveAudio();

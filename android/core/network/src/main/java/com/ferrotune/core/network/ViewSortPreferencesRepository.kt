@@ -17,7 +17,7 @@ data class ViewSortConfig(
 /**
  * Sortable native views that remember their sort order server-side.
  *
- * Keys carry the native-only `-native` suffix so the web/Tauri client's
+ * Keys carry the native-only `-native` suffix so the web client's
  * preferences of the same purpose are never clobbered.
  */
 enum class ViewSortKey(val preferenceKey: String) {

@@ -70,7 +70,7 @@ import {
   progressBarStyleAtom,
 } from "@/lib/store/ui";
 import { serverConnectionAtom } from "@/lib/store/auth";
-import { isOfflineModeAtom } from "@/lib/store/downloads";
+import { isOfflineModeAtom } from "@/lib/store/offline";
 import { useStarred } from "@/lib/store/starred";
 import { LikeButton } from "@/components/shared/like-button";
 import { getClient } from "@/lib/api/client";
@@ -1308,9 +1308,7 @@ function FollowerIndicator() {
       <div className="pointer-events-none relative z-110 flex w-full items-center justify-center bg-amber-500/10 pt-2 pb-0.5 text-amber-600 dark:text-amber-400 text-xs">
         <div className="flex max-w-full min-w-0 items-center justify-center gap-1.5 rounded-md px-2">
           <WifiOff className="w-3 h-3 shrink-0" />
-          <span className="truncate">
-            Offline mode: playing downloaded music
-          </span>
+          <span className="truncate">Offline mode: server unreachable</span>
         </div>
       </div>
     );

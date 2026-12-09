@@ -17,7 +17,7 @@ import {
   initializeClient,
   type FerrotuneClient,
 } from "@/lib/api/client";
-import { appResumeRepaintEvent } from "@/lib/utils/app-resume-repaint";
+import { appResumeEvent } from "@/lib/utils/app-resume";
 import { useOfflineModeState } from "@/lib/hooks/use-offline-mode";
 
 async function refreshPersistedAuthSession(
@@ -157,14 +157,14 @@ export function useAuth(options: { redirectToLogin?: boolean } = {}) {
     };
 
     window.addEventListener("focus", refreshWithoutBlocking);
-    window.addEventListener(appResumeRepaintEvent, refreshWithoutBlocking);
+    window.addEventListener(appResumeEvent, refreshWithoutBlocking);
     document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
       cancelled = true;
       client.setUrlTokenRefreshListener(undefined);
       window.removeEventListener("focus", refreshWithoutBlocking);
-      window.removeEventListener(appResumeRepaintEvent, refreshWithoutBlocking);
+      window.removeEventListener(appResumeEvent, refreshWithoutBlocking);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [

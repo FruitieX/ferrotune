@@ -20,7 +20,6 @@ import {
   playAtIndexAtom,
   serverQueueStateAtom,
 } from "@/lib/store/server-queue";
-import { hasNativeAudio } from "@/lib/tauri";
 import {
   playbackStateAtom,
   currentTimeAtom,
@@ -35,11 +34,7 @@ import { currentLoadedTrackId } from "@/lib/audio/engine-state";
 const CLIENT_LIST_CHANGE_DEBOUNCE_MS = 150;
 
 function shouldReportQueuePosition(songId: string | undefined): boolean {
-  return (
-    hasNativeAudio() ||
-    currentLoadedTrackId === null ||
-    songId === currentLoadedTrackId
-  );
+  return currentLoadedTrackId === null || songId === currentLoadedTrackId;
 }
 
 /**
@@ -143,7 +138,6 @@ export function SessionEventHandler() {
       if (
         !snapshot.isAudioOwner ||
         snapshot.isRemoteControlling ||
-        hasNativeAudio() ||
         !snapshot.sessionId ||
         !snapshot.currentSong ||
         !snapshot.queueState
@@ -240,11 +234,6 @@ export function SessionEventHandler() {
           return;
         }
 
-        // When native audio is active, Kotlin's PlaybackService has its own
-        // SSE connection and handles playback commands directly. Skip here
-        // to avoid double-processing (e.g. skipping two songs instead of one).
-        if (hasNativeAudio()) return;
-
         switch (event.action) {
           case "play":
             play();
@@ -283,15 +272,8 @@ export function SessionEventHandler() {
         break;
       case "queueChanged":
         if (isAudioOwner && !isRemoteControlling) {
-          if (hasNativeAudio()) {
-            // PlaybackService has its own SSE connection and will reload the
-            // queue natively. Only refresh the UI here to avoid restarting the
-            // same track a second time from JS.
-            fetchQueueSilent();
-          } else {
-            // Owner: refetch queue and play the new track
-            fetchQueueAndPlay();
-          }
+          // Owner: refetch queue and play the new track
+          fetchQueueAndPlay();
         } else {
           // Follower: silently refetch for UI without showing loading spinner
           fetchQueueSilent();

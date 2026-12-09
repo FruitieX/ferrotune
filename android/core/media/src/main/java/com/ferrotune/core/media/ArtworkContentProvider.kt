@@ -82,8 +82,7 @@ class ArtworkContentProvider : ContentProvider() {
     companion object {
         /**
          * Provider authority is derived from the installed application id so
-         * the native app can be installed side by side with the legacy
-         * Tauri app without authority collisions.
+         * builds with different application ids never collide.
          */
         fun authority(context: Context): String = "${context.packageName}.artwork"
 

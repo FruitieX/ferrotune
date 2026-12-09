@@ -32,57 +32,13 @@ export function isTauri(): boolean {
 }
 
 /**
- * Check if we're running on a desktop platform in Tauri.
- * Desktop platforms have the embedded server.
+ * Check if we're running in the Tauri desktop app.
+ * The desktop app is the only Tauri target and always has the embedded server.
  *
- * @returns true if running on desktop in Tauri
+ * @returns true if running in the Tauri desktop app
  */
 export function isTauriDesktop(): boolean {
-  if (!isTauri()) {
-    return false;
-  }
-
-  // Check user agent for mobile platforms
-  if (typeof navigator === "undefined") {
-    return false;
-  }
-
-  const userAgent = navigator.userAgent.toLowerCase();
-  const isMobileUA =
-    /android/.test(userAgent) || /iphone|ipad|ipod/.test(userAgent);
-
-  return !isMobileUA;
-}
-
-/**
- * Check if we're running on a mobile platform (Android/iOS) in Tauri.
- * On mobile, we use native audio playback instead of the web Audio API.
- *
- * @returns true if running on mobile in Tauri
- */
-export function isTauriMobile(): boolean {
-  if (!isTauri()) {
-    return false;
-  }
-
-  if (typeof window === "undefined") {
-    return false;
-  }
-
-  // The native shell publishes this authoritative capability before the web
-  // bundle runs. Viewport, touch, and user-agent heuristics are not reliable
-  // enough to choose which playback engine owns a session.
-  return window.__FERROTUNE_NATIVE_AUDIO__ === true;
-}
-
-/**
- * Check if native audio is available.
- * Native audio is only available on Tauri mobile platforms.
- *
- * @returns true if native audio should be used
- */
-export function hasNativeAudio(): boolean {
-  return isTauriMobile();
+  return isTauri();
 }
 
 /**
@@ -147,16 +103,13 @@ export function getApiBaseUrl(serverUrl?: string): string {
   // On Tauri desktop, use the custom protocol
   if (isTauriDesktop()) {
     // Platform-specific URL format:
-    // - macOS/iOS/Linux: ferrotune://localhost
-    // - Windows/Android: http://api.localhost
-    const isWindowsOrAndroid =
+    // - macOS/Linux: ferrotune://localhost
+    // - Windows: http://api.localhost
+    const isWindows =
       typeof navigator !== "undefined" &&
-      (navigator.userAgent.includes("Windows") ||
-        navigator.userAgent.includes("Android"));
+      navigator.userAgent.includes("Windows");
 
-    return isWindowsOrAndroid
-      ? "http://api.localhost"
-      : "ferrotune://localhost";
+    return isWindows ? "http://api.localhost" : "ferrotune://localhost";
   }
 
   // Default: use same origin (empty string)

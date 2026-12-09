@@ -60,7 +60,6 @@
     "react-router-dom": "7.18.7",
     "sonner": "2.0.8",
     "tailwind-merge": "3.7.3",
-    "tauri-plugin-native-audio-api": "link:./tauri-plugin-native-audio/guest-js",
     "vaul": "1.1.2"
   },
   "devDependencies": {

@@ -16,7 +16,6 @@
 /client/e2e/.env.test
 /client/.org.chromium.*
 /client/tauri.ci.conf.json
-/client/tauri.android-ci.conf.json
 
 /*TODO*.md
 *.py

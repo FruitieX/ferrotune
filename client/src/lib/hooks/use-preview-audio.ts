@@ -14,8 +14,6 @@ import {
   volumeAtom,
 } from "@/lib/store/player";
 import { linearToLogVolume } from "@/lib/audio/volume";
-import { nativePause } from "@/lib/audio/native-engine";
-import { hasNativeAudio } from "@/lib/tauri";
 
 let activePreviewAudio: HTMLAudioElement | null = null;
 
@@ -67,11 +65,7 @@ export function usePreviewAudio(): UsePreviewAudioReturn {
   );
 
   const pauseMainPlayer = async (): Promise<void> => {
-    if (hasNativeAudio()) {
-      await nativePause();
-    } else {
-      mainAudioElement?.pause();
-    }
+    mainAudioElement?.pause();
   };
 
   const startPreviewPlayback = (audio: HTMLAudioElement) => {
@@ -79,7 +73,7 @@ export function usePreviewAudio(): UsePreviewAudioReturn {
     void pauseMainPlayer()
       .then(() => {
         // A different hook instance may have claimed preview playback while
-        // the native pause command was in flight.
+        // the main player was pausing.
         if (activePreviewAudio === audio) {
           return audio.play();
         }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # GitHub's ubuntu-latest runners ship with large preinstalled SDKs that our
-# jobs never use (the Android jobs take their SDK and NDK from Nix). Without
-# removing them, the Nix NDK unpack and the Rust test linking can run out of
+# jobs never use (the Android jobs take their SDK from Nix). Without
+# removing them, the Nix SDK unpack and the Rust test linking can run out of
 # disk ("No space left on device", ld "Bus error").
 set -euo pipefail
 

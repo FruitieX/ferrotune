@@ -15,7 +15,6 @@ import {
 } from "@/lib/store/ui";
 import { useAudioEngine, getGlobalAudio } from "@/lib/audio/hooks";
 import { getCurrentStreamTimeOffset } from "@/lib/audio/seeking-control";
-import { hasNativeAudio } from "@/lib/tauri";
 import { useIsSmallScreen } from "@/lib/hooks/use-media-query";
 import { isRemoteControllingAtom } from "@/lib/store/session";
 import { ProgressTimeOverlay } from "@/components/player/progress-time-overlay";
@@ -90,7 +89,7 @@ export function SimpleProgressBar({
       const isPlaying = playbackState === "playing";
       let nextProgress = atomProgressRef.current;
 
-      if (isPlaying && !hasNativeAudio() && !remoteControllingRef.current) {
+      if (isPlaying && !remoteControllingRef.current) {
         const audio = getGlobalAudio();
         const audioTime = audio
           ? audio.currentTime + getCurrentStreamTimeOffset()

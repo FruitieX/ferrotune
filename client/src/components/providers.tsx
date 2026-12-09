@@ -25,9 +25,6 @@ import { useDocumentTitle } from "@/lib/hooks/use-document-title";
 import { usePreferencesSync } from "@/lib/hooks/use-preferences-sync";
 import { useClearSelectionOnNavigate } from "@/lib/hooks/use-clear-selection-on-navigate";
 import { useBackButtonClose } from "@/lib/hooks/use-back-button-close";
-import { useAppResumeRepaint } from "@/lib/hooks/use-app-resume-repaint";
-import { useAppResumeRefresh } from "@/lib/hooks/use-app-resume-refresh";
-import { useNativeOpenNowPlaying } from "@/lib/hooks/use-native-open-now-playing";
 import { useScanProgressStream } from "@/lib/hooks/use-scan-progress-stream";
 import { useSessionInit } from "@/lib/hooks/use-session-init";
 import { useSessionOwnershipRecovery } from "@/lib/hooks/use-session-owner-state";
@@ -68,7 +65,7 @@ import {
   useOfflineMode,
   useOnlineTransition,
 } from "@/lib/hooks/use-offline-mode";
-import { appResumeRepaintEvent } from "@/lib/utils/app-resume-repaint";
+import { appResumeEvent } from "@/lib/utils/app-resume";
 import { AppUpdateNotifier } from "@/components/shared/app-update-notifier";
 
 const NO_ACCOUNT_QUERY_KEY = "__no_account__";
@@ -108,9 +105,6 @@ function AudioEngineProvider({ children }: { children: React.ReactNode }) {
   useSessionInit(); // Initialize playback session + heartbeat
   useSessionOwnershipRecovery(); // Refresh stale tab ownership on foreground
   useBackButtonClose(); // Handle Android back button to close menus
-  useAppResumeRepaint(); // Force Android WebView redraws after resume
-  useAppResumeRefresh(); // Invalidate queries after Android resume
-  useNativeOpenNowPlaying(); // Open full-screen player from Android media notification
   useCastInit(); // Initialize Chromecast SDK
   useQueueCacheSync(isCacheRestored); // Sync queue state ↔ React Query cache
   return (
@@ -136,7 +130,7 @@ function useOfflineLifecycle() {
   useOnlineTransition(() => {
     // Dispatch the resume event so `useAuth` re-validates the session
     // (refreshPersistedAuthSession round-trips + URL-token refresh).
-    window.dispatchEvent(new Event(appResumeRepaintEvent));
+    window.dispatchEvent(new Event(appResumeEvent));
     // Only invalidate the queries that genuinely need a fresh server fetch
     // after an offline window. Avoids blanket invalidation that could
     // surface stale-while-revalidate races for unrelated UI during tests.
@@ -309,27 +303,6 @@ function AccountScopedQueryProvider({
   useEffect(() => {
     cacheInit(currentKey);
   }, [currentKey]);
-
-  // Initialize the offline download manager. On Tauri mobile it subscribes
-  // to native download-state-changed events and asks for an initial
-  // snapshot; on the web it's a no-op. Re-runs on account switch so the
-  // persisted IndexedDB metadata is re-read under the new account key.
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const { initDownloadManager } =
-          await import("@/lib/offline/download-manager");
-        if (cancelled) return;
-        await initDownloadManager(jotaiStore);
-      } catch (err) {
-        console.warn("[providers] download manager init failed", err);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [currentKey, jotaiStore]);
 
   // One-time cleanup of the legacy unified cache key
   useEffect(() => {

@@ -41,8 +41,7 @@ import {
 } from "@/lib/store/auth";
 import { FerrotuneClient, getClient, initializeClient } from "@/lib/api/client";
 import { homeSectionsAtom, homeTilesAtom } from "@/lib/store/ui";
-import { isOfflineModeAtom } from "@/lib/store/downloads";
-import { getSortedDownloadedSongs } from "@/lib/offline/downloaded-songs";
+import { isOfflineModeAtom } from "@/lib/store/offline";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -834,9 +833,6 @@ export default function HomePage() {
   const startQueue = useSetAtom(startQueueAtom);
   const isMounted = useIsMounted();
   const [searchQuery, setSearchQuery] = useState("");
-  const [offlineDownloadedSongs, setOfflineDownloadedSongs] = useState<Song[]>(
-    [],
-  );
   const isSmallScreen = useIsSmallScreen();
   const currentAccountKey = connection
     ? accountKey(connection)
@@ -892,25 +888,6 @@ export default function HomePage() {
       ? getPageSize(window.innerWidth, itemWidth, itemGap)
       : 15;
   const shouldFetchOnlineHome = isReady && !isOfflineMode;
-
-  useEffect(() => {
-    if (!isOfflineMode) return;
-
-    let cancelled = false;
-    getSortedDownloadedSongs()
-      .then((songs) => {
-        if (cancelled) return;
-        setOfflineDownloadedSongs(songs);
-      })
-      .catch((error) => {
-        console.warn("[home] failed to load downloaded songs", error);
-        if (!cancelled) setOfflineDownloadedSongs([]);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [isOfflineMode]);
 
   // Navigate to search when user starts typing
   const handleSearchFocus = () => {
@@ -2218,59 +2195,9 @@ export default function HomePage() {
                 Offline mode
               </div>
               <p className="mt-1 text-xs opacity-80">
-                Home is limited to songs saved on this device until the server
-                is reachable.
+                Home is unavailable until the server is reachable.
               </p>
             </div>
-            <SectionHeader
-              title="Downloaded Songs"
-              icon={ListMusic}
-              hasItems={offlineDownloadedSongs.length > 0}
-              isLoading={false}
-              onPlayAll={() =>
-                startQueue({
-                  sourceType: "other",
-                  sourceName: "Downloaded Songs",
-                  songIds: offlineDownloadedSongs.map((song) => song.id),
-                  startIndex: 0,
-                  shuffle: false,
-                })
-              }
-              onShuffleAll={() =>
-                startQueue({
-                  sourceType: "other",
-                  sourceName: "Downloaded Songs",
-                  songIds: offlineDownloadedSongs.map((song) => song.id),
-                  startIndex: 0,
-                  shuffle: true,
-                })
-              }
-              viewAllHref="/downloads/songs"
-            />
-            <VirtualizedHorizontalScroll<Song>
-              items={offlineDownloadedSongs}
-              totalCount={offlineDownloadedSongs.length}
-              isLoading={false}
-              itemWidth={itemWidth}
-              gap={itemGap}
-              paddingX={paddingX}
-              renderItem={(song, index) => (
-                <SongCard
-                  song={song}
-                  index={index}
-                  songIndex={index}
-                  queueSongs={offlineDownloadedSongs}
-                  queueSource={{ type: "other", name: "Downloaded Songs" }}
-                  href="/downloads/songs"
-                  artistHref="/downloads/songs"
-                  inlineImagesRequested
-                  className="ring-0"
-                />
-              )}
-              renderSkeleton={() => <SongCardSkeleton />}
-              getItemKey={(song) => song.id}
-              emptyMessage="No downloaded songs on this device"
-            />
           </section>
         ) : (
           <>

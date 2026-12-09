@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-APP_ID="${FERROTUNE_ANDROID_APP_ID:-com.ferrotune.music}"
+APP_ID="${FERROTUNE_ANDROID_APP_ID:-org.fruitiex.ferrotune}"
 ADB_BIN="${ADB:-adb}"
 OUTPUT_ROOT="${1:-test-results/android-diagnostics}"
 REMOTE_DIAGNOSTICS_DIR="/sdcard/Android/data/${APP_ID}/files/diagnostics/native-audio"

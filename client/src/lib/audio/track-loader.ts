@@ -1,5 +1,5 @@
 /**
- * Track loading logic for native (ExoPlayer) and web (HTMLAudioElement) paths.
+ * Track loading logic for the web (HTMLAudioElement) audio engine.
  *
  * Extracted from the massive track-load effect in hooks.ts. Each function
  * receives all needed dependencies as parameters rather than closing over
@@ -8,15 +8,6 @@
 
 import { toast } from "sonner";
 import { getClient } from "@/lib/api/client";
-import {
-  nativeStop,
-  nativeGetState,
-  nativeUpdateSettings,
-  nativeUpdateStarredState,
-  nativeStartPlayback,
-  nativeStartOfflinePlayback,
-  nativeInvalidateQueue,
-} from "@/lib/audio/native-engine";
 import { pendingPlaybackPositionMs } from "@/lib/store/server-queue";
 import { logListeningTimeAndReset } from "@/lib/audio/listening";
 import { resetClippingPeak } from "@/lib/audio/clipping-detector";
@@ -37,12 +28,6 @@ import {
 import {
   currentLoadedTrackId,
   setCurrentLoadedTrackId,
-  nativeAudioReady,
-  ensureNativeSessionReady,
-  setLastNativeTranscodingEnabled,
-  setLastNativeTranscodingBitrate,
-  lastNativeTranscodingEnabled,
-  lastNativeTranscodingBitrate,
   isGaplessHandoff,
   gaplessHandoffExpectedTrackId,
   setIsGaplessHandoff,
@@ -53,8 +38,6 @@ import {
   getPlaybackRuntimeGeneration,
 } from "@/lib/audio/engine-state";
 import type { EngineStateSnapshot, EngineSetters } from "./engine-types";
-import { getNativeStreamOptions } from "./engine-types";
-import { getStarredItemKey } from "@/lib/store/starred";
 import type { Song } from "@/lib/api/types";
 import type { ServerQueueState } from "@/lib/store/server-queue";
 import type { QueueWindow } from "@/lib/api/generated";
@@ -84,10 +67,6 @@ interface TrackLoadParams {
   queueWindow?: QueueWindow | null;
 }
 
-function isOfflineQueue(state: ServerQueueState | null): boolean {
-  return state?.source?.filters?.offline === true;
-}
-
 /** Atom setters needed directly (not via settersRef). */
 interface DirectSetters {
   setPlaybackState: (state: PlaybackState) => void;
@@ -106,297 +85,6 @@ function queueRuntimeKey(queueState: ServerQueueState | null): string {
     queueState.currentIndex,
     queueState.totalCount,
   ].join("\u0000");
-}
-
-// ============================================================================
-// Native track loader
-// ============================================================================
-
-/**
- * Handle track loading for native audio (ExoPlayer via Tauri bridge).
- * Returns `true` if the effect was handled (native path), `false` to
- * fall through to web audio.
- */
-export function loadTrackNative(
-  params: TrackLoadParams,
-  refs: TrackLoadRefs,
-  setters: DirectSetters,
-  _client: FerrotuneClient,
-): boolean {
-  const { currentSong, trackChangeSignal, isRestoringQueue } = params;
-  const offlineQueue = isOfflineQueue(params.queueState);
-
-  console.debug(
-    "[Audio] Native audio effect triggered, currentSong:",
-    currentSong?.id,
-    (currentSong as Song | null)?.title,
-  );
-  console.debug(
-    "[Audio] currentLoadedTrackId:",
-    currentLoadedTrackId,
-    "isRestoringQueue:",
-    isRestoringQueue,
-  );
-
-  if (!currentSong) {
-    if (currentSong === null && currentLoadedTrackId !== null) {
-      // Queue cleared
-      console.debug("[Audio] Queue cleared, stopping native audio");
-      nativeStop().catch(console.error);
-      setters.setPlaybackState("idle");
-      setCurrentLoadedTrackId(null);
-    }
-    return true;
-  }
-
-  const sessionIdAtStart = refs.stateRef.current.currentSessionId;
-  if (
-    (!sessionIdAtStart && !offlineQueue) ||
-    !refs.stateRef.current.serverConnection
-  ) {
-    console.warn(
-      "[NativeAudio] Skipping native load until session credentials are ready",
-    );
-    return true;
-  }
-
-  // Check if signal changed (new queue started, shuffle, playAtIndex, etc.)
-  const signalChanged =
-    trackChangeSignal !== refs.lastProcessedSignalRef.current;
-
-  // Check if transcoding settings changed (need to reload with new stream URLs)
-  const nativeOpts = getNativeStreamOptions(refs.stateRef.current);
-  const transcodingChanged =
-    currentLoadedTrackId !== null &&
-    (lastNativeTranscodingEnabled !== nativeOpts.transcodingEnabled ||
-      lastNativeTranscodingBitrate !== nativeOpts.transcodingBitrate);
-
-  console.debug(
-    "[Audio] signalChanged:",
-    signalChanged,
-    "trackChangeSignal:",
-    trackChangeSignal,
-    "lastProcessedSignal:",
-    refs.lastProcessedSignalRef.current,
-    "transcodingChanged:",
-    transcodingChanged,
-  );
-
-  if (
-    currentLoadedTrackId !== null &&
-    currentSong.id !== currentLoadedTrackId &&
-    !signalChanged &&
-    !transcodingChanged &&
-    !isRestoringQueue
-  ) {
-    console.warn(
-      "[NativeAudio] Skipping passive currentSong drift without playback intent",
-      {
-        currentSongId: currentSong.id,
-        currentLoadedTrackId,
-        trackChangeSignal,
-      },
-    );
-    refs.lastProcessedSignalRef.current = trackChangeSignal;
-    return true;
-  }
-
-  // Skip if same track is already loaded AND there's no forced reload.
-  if (
-    currentSong.id === currentLoadedTrackId &&
-    !signalChanged &&
-    (!transcodingChanged || isRestoringQueue)
-  ) {
-    console.debug("[Audio] Skipping - same track already loaded");
-    refs.lastProcessedSignalRef.current = trackChangeSignal;
-    return true;
-  }
-  refs.lastProcessedSignalRef.current = trackChangeSignal;
-
-  const queueStateAtStart =
-    params.queueState ?? refs.stateRef.current.queueState;
-  const queueKeyAtStart = queueRuntimeKey(queueStateAtStart);
-  const runtimeGenerationAtStart = getPlaybackRuntimeGeneration();
-  const loadStillCurrent = () =>
-    getPlaybackRuntimeGeneration() === runtimeGenerationAtStart &&
-    refs.stateRef.current.currentSessionId === sessionIdAtStart &&
-    refs.stateRef.current.currentSong?.id === currentSong.id &&
-    queueRuntimeKey(refs.stateRef.current.queueState) === queueKeyAtStart;
-
-  // Log listening time for the track we're leaving
-  if (currentLoadedTrackId && currentSong.id !== currentLoadedTrackId) {
-    logListeningTimeAndReset();
-  }
-
-  setLastNativeTranscodingEnabled(nativeOpts.transcodingEnabled);
-  setLastNativeTranscodingBitrate(nativeOpts.transcodingBitrate);
-
-  // Determine whether playback should start automatically.
-  const shouldPlay =
-    (signalChanged && !isRestoringQueue) ||
-    (transcodingChanged && refs.stateRef.current.playbackState === "playing");
-  pendingPlaybackPositionMs.value = 0;
-
-  console.debug(
-    "[Audio] shouldPlay:",
-    shouldPlay,
-    "signalChanged:",
-    signalChanged,
-    "isRestoringQueue:",
-    isRestoringQueue,
-  );
-
-  // Async native load logic
-  const doNativeLoad = async () => {
-    if (nativeAudioReady) {
-      await nativeAudioReady;
-    }
-    if (!loadStillCurrent()) return;
-
-    // Wait for session init (API credentials) before making any API calls.
-    // If the readiness promise hasn't been created yet (cold-start race where
-    // the play intent arrives before useNativeSessionInit's effect runs), wait
-    // for it instead of dropping the load — the signal has already been marked
-    // processed synchronously, so bailing here would silently lose the play.
-    await ensureNativeSessionReady();
-    if (!loadStillCurrent()) return;
-
-    // Kotlin manages the queue itself — tell it to fetch & play
-    const qs = params.queueState ?? refs.stateRef.current.queueState;
-    if (!qs) {
-      console.warn(
-        "[NativeAudio] Skipping native load because queueState is missing",
-      );
-      return;
-    }
-
-    // Send latest settings before starting/restarting playback
-    const s = refs.stateRef.current;
-    await nativeUpdateSettings({
-      replayGainMode: s.replayGainMode,
-      replayGainOffset: s.replayGainOffset,
-      scrobbleThreshold: s.scrobbleThreshold,
-      transcodingEnabled: s.transcodingEnabled,
-      transcodingBitrate: s.transcodingBitrate,
-    });
-    if (!loadStillCurrent()) return;
-
-    // If only transcoding settings changed (not a new queue), just
-    // invalidate so Kotlin refetches with new stream URLs
-    if (transcodingChanged && !signalChanged) {
-      await nativeInvalidateQueue();
-      return;
-    }
-
-    if (offlineQueue) {
-      const offlineWindow =
-        params.queueWindow ?? refs.stateRef.current.queueWindow;
-      if (!offlineWindow || offlineWindow.songs.length === 0) {
-        console.warn("[NativeAudio] Offline queue is missing its local window");
-        return;
-      }
-
-      await nativeStartOfflinePlayback({
-        response: {
-          totalCount: qs.totalCount,
-          currentIndex: qs.currentIndex,
-          positionMs: qs.positionMs,
-          isShuffled: qs.isShuffled,
-          repeatMode: qs.repeatMode,
-          source: {
-            type: qs.source?.type ?? null,
-            id: qs.source?.id ?? null,
-          },
-          window: offlineWindow,
-        },
-        playWhenReady: shouldPlay,
-        startPositionMs: qs.positionMs,
-        sessionId: refs.stateRef.current.currentSessionId ?? undefined,
-        sourceType: qs.source?.type,
-        sourceId: qs.source?.id ?? undefined,
-      });
-      if (!loadStillCurrent()) return;
-
-      setCurrentLoadedTrackId(currentSong.id);
-      const isStarred =
-        refs.stateRef.current.starredItems.get(
-          getStarredItemKey("song", currentSong.id),
-        ) ?? !!currentSong.starred;
-      await nativeUpdateStarredState(isStarred);
-      return;
-    }
-
-    // Check if the native player already has this track loaded
-    if (isRestoringQueue) {
-      try {
-        const nativeState = await nativeGetState();
-        if (!loadStillCurrent()) return;
-        if (
-          nativeState.trackId === currentSong.id &&
-          (nativeState.state === "playing" ||
-            nativeState.state === "paused" ||
-            nativeState.state === "loading")
-        ) {
-          console.debug(
-            "[NativeAudio] Native player already has track loaded, syncing state without reloading",
-          );
-          setCurrentLoadedTrackId(currentSong.id);
-          refs.settersRef.current.setPlaybackState(nativeState.state);
-          refs.settersRef.current.setCurrentTime(nativeState.positionSeconds);
-          refs.settersRef.current.setDuration(nativeState.durationSeconds);
-
-          const isStarred =
-            refs.stateRef.current.starredItems.get(
-              getStarredItemKey("song", currentSong.id),
-            ) ?? !!currentSong.starred;
-          await nativeUpdateStarredState(isStarred);
-          return;
-        }
-      } catch (err) {
-        console.warn(
-          "[NativeAudio] Failed to check native state, proceeding with queue send:",
-          err,
-        );
-      }
-    }
-
-    setters.setHasScrobbled(false);
-    setters.setCurrentTime(isRestoringQueue ? qs.positionMs / 1000 : 0);
-    setters.setDuration(currentSong.duration || 0);
-
-    if (!loadStillCurrent()) return;
-
-    setters.setPlaybackState("loading");
-
-    await nativeStartPlayback({
-      totalCount: qs.totalCount,
-      currentIndex: qs.currentIndex,
-      isShuffled: qs.isShuffled,
-      repeatMode: qs.repeatMode,
-      playWhenReady: shouldPlay,
-      startPositionMs: qs.positionMs,
-      sessionId: refs.stateRef.current.currentSessionId ?? undefined,
-      sourceType: qs.source?.type,
-      sourceId: qs.source?.id ?? undefined,
-    });
-
-    if (!loadStillCurrent()) return;
-
-    setCurrentLoadedTrackId(currentSong.id);
-
-    const isStarred =
-      refs.stateRef.current.starredItems.get(
-        getStarredItemKey("song", currentSong.id),
-      ) ?? !!currentSong.starred;
-    await nativeUpdateStarredState(isStarred);
-  };
-
-  doNativeLoad().catch((err) => {
-    if (!loadStillCurrent()) return;
-    console.error("[Audio] Failed to load/play native track:", err);
-    setters.setPlaybackState("paused");
-  });
-  return true;
 }
 
 // ============================================================================

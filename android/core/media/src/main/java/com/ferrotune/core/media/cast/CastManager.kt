@@ -87,9 +87,9 @@ data class CastMediaStatus(
 )
 
 /**
- * StateFlow-based Cast sender. Port of the legacy `NativeCastManager` without
- * the hidden route-button hack: the UI owns a `MediaRouteButton` and this
- * manager only tracks session state and drives the remote media client.
+ * StateFlow-based Cast sender without a hidden route-button hack: the UI owns
+ * a `MediaRouteButton` and this manager only tracks session state and drives
+ * the remote media client.
  */
 @Singleton
 class CastManager @Inject constructor(

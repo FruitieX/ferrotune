@@ -1,7 +1,7 @@
 /**
  * Seeking and position control for audio playback.
  *
- * Extracted from hooks.ts — handles seek dispatching (native/web/transcoded),
+ * Extracted from hooks.ts — handles seek dispatching (direct/transcoded),
  * throttled seeks for transcoded unbuffered content, and position broadcasts.
  */
 import { useRef } from "react";
@@ -36,11 +36,9 @@ export interface SeekControlDeps {
   currentSessionId: string | null;
   clientId: string;
   isRemoteControlling: boolean;
-  usingNativeAudio: boolean;
   setCurrentTime: (t: number) => void;
   setBuffered: (b: number) => void;
   sendRemoteCommand: (action: string, positionMs?: number) => void;
-  nativeSeek: (time: number) => Promise<void>;
 }
 
 export function useSeekControl(deps: SeekControlDeps) {
@@ -146,14 +144,11 @@ export function useSeekControl(deps: SeekControlDeps) {
   };
 
   // Broadcast playback state to followers immediately via heartbeat.
-  // When native audio is active, Kotlin handles heartbeats directly,
-  // so JS skips broadcasting to avoid duplicate position updates.
   const broadcastPlaybackState = (overrides?: {
     positionMs?: number;
     isPlaying?: boolean;
   }) => {
     if (!deps.currentSessionId) return;
-    if (deps.usingNativeAudio) return;
     // Don't broadcast if we don't have valid playback state
     // (server would classify as non-owner keepalive and skip broadcast)
     if (!deps.queueState || !deps.currentSong) return;
@@ -191,11 +186,6 @@ export function useSeekControl(deps: SeekControlDeps) {
 
     // Broadcast new position to followers
     broadcastPlaybackState({ positionMs: Math.round(time * 1000) });
-    if (deps.usingNativeAudio) {
-      deps.nativeSeek(time).catch(console.error);
-      deps.setCurrentTime(time);
-      return;
-    }
     const audio = getActiveAudio();
     if (!audio) return;
 
@@ -237,13 +227,6 @@ export function useSeekControl(deps: SeekControlDeps) {
       return;
     }
 
-    if (deps.usingNativeAudio) {
-      if (deps.duration > 0) {
-        const time = (percent / 100) * deps.duration;
-        seek(time);
-      }
-      return;
-    }
     const audio = getActiveAudio();
     if (!audio) return;
 

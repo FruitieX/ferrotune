@@ -25,7 +25,6 @@
         platforms-android-35
         platforms-android-36
         platforms-android-37-2
-        ndk-27-2-12479018
         emulator
         system-images-android-36-google-apis-x86-64
       ]);
@@ -35,11 +34,6 @@
         targets = [
           "x86_64-unknown-linux-gnu"
           "x86_64-unknown-linux-musl"
-          # Android targets for Tauri
-          "aarch64-linux-android"
-          "armv7-linux-androideabi"
-          "x86_64-linux-android"
-          "i686-linux-android"
         ];
       };
 
@@ -69,7 +63,7 @@
             pkgs.sqlite  # for database inspection
             pkgs.libopus # for transcoding to Opus
             pkgs.libclang.lib # needed for bindgen (bliss-audio aubio bindings)
-            # Tauri desktop dependencies (for building plugin on desktop)
+            # Tauri desktop app dependencies
             pkgs.glib
             pkgs.cairo
             pkgs.pango
@@ -133,26 +127,14 @@
             pkgs.jdk17
             pkgs.moon
             pkgs.nodejs_26 # Kotlin DTO codegen (android:generate-bindings)
-            pkgs.pnpm # Tauri Android client build (client:tauri-android-build-ci)
-            # Tauri Android builds compile the Rust app, which needs the same
-            # native deps as the default shell (aubio/bindgen, Opus linking).
-            pkgs.pkg-config
-            pkgs.cmake
-            pkgs.libclang.lib
-            pkgs.libopus
           ];
           ANDROID_HOME = "${androidSdk}/share/android-sdk";
           ANDROID_SDK_ROOT = "${androidSdk}/share/android-sdk";
-          # Tauri's Android build reads NDK_HOME (the moon tasks pass it through).
-          NDK_HOME = "${androidSdk}/share/android-sdk/ndk/27.2.12479018";
           JAVA_HOME = "${pkgs.jdk17}";
-          LIBCLANG_PATH = "${pkgs.libclang.lib}/lib";
           shellHook = ''
             echo "Loaded ferrotune Android dev shell"
             echo "ANDROID_HOME=$ANDROID_HOME"
             echo "JAVA_HOME=$JAVA_HOME"
-            echo ""
-
             echo ""
             echo "Build debug APK:  moon run android:assemble-debug"
             echo "Unit tests:       moon run android:test-unit"

@@ -98,10 +98,7 @@ export default function LoginPage() {
       : null;
   });
   const [showPasswordForm, setShowPasswordForm] = useState(false);
-  // On Tauri mobile (Android/iOS), there's no embedded server, so the server URL
-  // must always be visible since it can't default to window.location.origin
-  const isMobileTauri = isTauri() && !isTauriDesktop();
-  const [showAdvanced, setShowAdvanced] = useState(isMobileTauri);
+  const [showAdvanced, setShowAdvanced] = useState(false);
 
   // Embedded server mode (Tauri desktop only)
   const [useEmbeddedServer, setUseEmbeddedServer] = useState(false);
@@ -192,17 +189,14 @@ export default function LoginPage() {
 
   // Compute stable backend URL for setup check
   // On Tauri desktop with embedded server, use the custom protocol URL
-  // On Tauri mobile, we can't check setup until the user actually connects
-  // (deriving from serverUrl would trigger a query on every keystroke, causing
-  // setupLoading=true which unmounts the form and loses input focus)
-  // On web, use current origin (works in dev with proxy)
+  // Use the current origin (works in dev with proxy). Deriving from serverUrl
+  // would trigger a query on every keystroke, causing setupLoading=true which
+  // unmounts the form and loses input focus.
   const setupCheckUrl =
     typeof window !== "undefined"
       ? useEmbeddedServer && isEmbeddedAvailable
         ? getApiBaseUrl()
-        : isMobileTauri
-          ? ""
-          : window.location.origin
+        : window.location.origin
       : "";
 
   // Check setup status - redirect to setup if not complete
@@ -314,11 +308,6 @@ export default function LoginPage() {
     try {
       // Validate and normalize server URL
       let url = serverUrl.trim();
-
-      // On Tauri mobile, the user must provide a server URL
-      if (!url && isMobileTauri) {
-        throw new Error("Server URL is required");
-      }
 
       // If empty, use current origin (for embedded deployments)
       if (!url) {
@@ -585,33 +574,6 @@ export default function LoginPage() {
               {/* Show remote server options when not using embedded */}
               {(!isEmbeddedAvailable || !useEmbeddedServer) && (
                 <>
-                  {/* Server URL - shown prominently above auth on Tauri mobile */}
-                  {isMobileTauri && (
-                    <div className="space-y-2">
-                      <label
-                        htmlFor="server-url"
-                        className="text-sm font-medium flex items-center gap-2"
-                      >
-                        <Server className="w-4 h-4" />
-                        Server URL
-                      </label>
-                      <Input
-                        id="server-url"
-                        placeholder="http://192.168.1.100:4040"
-                        value={serverUrl}
-                        onChange={(e) => setServerUrl(e.target.value)}
-                        disabled={isConnecting}
-                        autoCapitalize="off"
-                        autoCorrect="off"
-                      />
-                      <p className="text-xs text-muted-foreground">
-                        {serverUrl
-                          ? `Will connect to: ${serverUrl}`
-                          : "Enter the URL of your Ferrotune server"}
-                      </p>
-                    </div>
-                  )}
-
                   {oidcEnabled && (
                     <Button
                       className="w-full"
@@ -706,70 +668,68 @@ export default function LoginPage() {
                     </div>
                   )}
 
-                  {/* Server URL - in Advanced collapsible on web (non-mobile Tauri) */}
-                  {!isMobileTauri && (
-                    <Collapsible
-                      open={showAdvanced}
-                      onOpenChange={setShowAdvanced}
-                    >
-                      <CollapsibleTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="w-full justify-between text-muted-foreground hover:text-foreground"
+                  {/* Server URL - in Advanced collapsible */}
+                  <Collapsible
+                    open={showAdvanced}
+                    onOpenChange={setShowAdvanced}
+                  >
+                    <CollapsibleTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="w-full justify-between text-muted-foreground hover:text-foreground"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Settings className="w-4 h-4" />
+                          Advanced Settings
+                        </span>
+                        <motion.div
+                          animate={{ rotate: showAdvanced ? 180 : 0 }}
+                          transition={{ duration: 0.2 }}
                         >
-                          <span className="flex items-center gap-2">
-                            <Settings className="w-4 h-4" />
-                            Advanced Settings
-                          </span>
-                          <motion.div
-                            animate={{ rotate: showAdvanced ? 180 : 0 }}
-                            transition={{ duration: 0.2 }}
-                          >
-                            <ChevronDown className="w-4 h-4" />
-                          </motion.div>
-                        </Button>
-                      </CollapsibleTrigger>
-                      <CollapsibleContent>
-                        <AnimatePresence>
-                          <motion.div
-                            initial={{ opacity: 0, height: 0 }}
-                            animate={{ opacity: 1, height: "auto" }}
-                            exit={{ opacity: 0, height: 0 }}
-                            transition={{ duration: 0.2 }}
-                            className="pt-2"
-                          >
-                            <div className="space-y-2">
-                              <label
-                                htmlFor="server-url"
-                                className="text-sm font-medium flex items-center gap-2"
-                              >
-                                <Server className="w-4 h-4" />
-                                Server URL
-                              </label>
-                              <Input
-                                id="server-url"
-                                placeholder="Leave empty to use current origin"
-                                value={serverUrl}
-                                onChange={(e) => setServerUrl(e.target.value)}
-                                onBlur={() =>
-                                  setOidcProbeUrl(effectiveServerUrl(serverUrl))
-                                }
-                                disabled={isConnecting}
-                                autoCapitalize="off"
-                                autoCorrect="off"
-                              />
-                              <p className="text-xs text-muted-foreground">
-                                {serverUrl
-                                  ? `Will connect to: ${serverUrl}`
-                                  : "Will connect to current page origin"}
-                              </p>
-                            </div>
-                          </motion.div>
-                        </AnimatePresence>
-                      </CollapsibleContent>
-                    </Collapsible>
-                  )}
+                          <ChevronDown className="w-4 h-4" />
+                        </motion.div>
+                      </Button>
+                    </CollapsibleTrigger>
+                    <CollapsibleContent>
+                      <AnimatePresence>
+                        <motion.div
+                          initial={{ opacity: 0, height: 0 }}
+                          animate={{ opacity: 1, height: "auto" }}
+                          exit={{ opacity: 0, height: 0 }}
+                          transition={{ duration: 0.2 }}
+                          className="pt-2"
+                        >
+                          <div className="space-y-2">
+                            <label
+                              htmlFor="server-url"
+                              className="text-sm font-medium flex items-center gap-2"
+                            >
+                              <Server className="w-4 h-4" />
+                              Server URL
+                            </label>
+                            <Input
+                              id="server-url"
+                              placeholder="Leave empty to use current origin"
+                              value={serverUrl}
+                              onChange={(e) => setServerUrl(e.target.value)}
+                              onBlur={() =>
+                                setOidcProbeUrl(effectiveServerUrl(serverUrl))
+                              }
+                              disabled={isConnecting}
+                              autoCapitalize="off"
+                              autoCorrect="off"
+                            />
+                            <p className="text-xs text-muted-foreground">
+                              {serverUrl
+                                ? `Will connect to: ${serverUrl}`
+                                : "Will connect to current page origin"}
+                            </p>
+                          </div>
+                        </motion.div>
+                      </AnimatePresence>
+                    </CollapsibleContent>
+                  </Collapsible>
                 </>
               )}
 

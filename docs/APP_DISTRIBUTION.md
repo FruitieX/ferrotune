@@ -1,10 +1,10 @@
 # App Distribution
 
-Ferrotune publishes app builds from the `main` branch through GitHub Actions. Each successful main-branch run creates a GitHub prerelease with signed Android APKs (the native app and the legacy Tauri app) and unsigned desktop Tauri bundles.
+Ferrotune publishes app builds from the `main` branch through GitHub Actions. Each successful main-branch run creates a GitHub prerelease with a signed native Android APK and unsigned desktop Tauri bundles.
 
 ## Android Release Signing
 
-Android updates require every APK for a package (`org.fruitiex.ferrotune` for the native app, `com.ferrotune.music` for the legacy Tauri app) to be signed with the same key. Generate the release keystore outside the repository and keep an offline backup.
+Android updates require every APK for the package (`org.fruitiex.ferrotune`) to be signed with the same key. Generate the release keystore outside the repository and keep an offline backup.
 
 ```bash
 keytool -genkeypair \
@@ -31,7 +31,7 @@ Encode the keystore on Linux with:
 base64 -w0 ferrotune-release.jks
 ```
 
-If a device currently has an APK installed from `moon run client:tauri-android-deploy`, that build is signed with the Android debug keystore. Android will not update it in place with the release-signed APK. Uninstall the debug build once, then install the release-signed APK.
+If a device currently has a debug APK installed (`moon run android:install-debug`), that build is signed with the Android debug keystore. Android will not update it in place with the release-signed APK. Uninstall the debug build once, then install the release-signed APK.
 
 The native build reads its Firebase config (push wake-ups) from the `FERROTUNE_GOOGLE_SERVICES_JSON` repository secret, which holds the contents of a `google-services.json` that has a client for `org.fruitiex.ferrotune`. The release job fails when it is missing, so a published APK never silently lacks push.
 
@@ -68,7 +68,7 @@ https://github.com/FruitieX/ferrotune
 Use these settings:
 
 - Enable prereleases.
-- Use an APK asset filter matching `ferrotune-native-main-.*\.apk`. CI no longer builds the legacy Tauri Android APK (`com.ferrotune.music`); build it locally with `moon run client:tauri-android-build*` if needed.
+- Use an APK asset filter matching `ferrotune-native-main-.*\.apk`.
 - Enable background update checks and notifications.
 
 Release tags look like `app-main-<versionCode>-<shortSha>`, which Obtainium cannot compare with the installed `versionName`, so it treats any new tag as an update. Silent background installs need Android 12+ and an app that Obtainium installed itself.
@@ -81,7 +81,7 @@ Local USB deployment still uses the debug keystore and remains useful for develo
 
 ```bash
 nix develop .#android
-moon run client:tauri-android-deploy
+moon run android:install-debug
 ```
 
 Use GitHub release builds for the APKs that should update through Obtainium.

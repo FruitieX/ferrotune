@@ -4,13 +4,31 @@ import { useAtomValue } from "jotai";
 import { currentSongAtom } from "@/lib/store/server-queue";
 import { getClient } from "@/lib/api/client";
 import { isClientInitializedAtom } from "@/lib/store/auth";
-import { isOfflineModeAtom } from "@/lib/store/downloads";
-import {
-  cacheOfflineWaveform,
-  getCachedOfflineWaveform,
-} from "@/lib/offline/download-assets";
+import { isOfflineModeAtom } from "@/lib/store/offline";
+import { cacheGet, cacheSet } from "@/lib/cache-store";
+import type { WaveformResponse } from "@/lib/api/generated/WaveformResponse";
 
 const WAVEFORM_DEBUG_STORAGE_KEY = "ferrotune-debug-waveform";
+const WAVEFORM_CACHE_PREFIX = "offline:waveform:";
+
+async function getCachedWaveform(
+  songId: string,
+): Promise<WaveformResponse | null> {
+  return (
+    (await cacheGet<WaveformResponse>(`${WAVEFORM_CACHE_PREFIX}${songId}`)) ??
+    null
+  );
+}
+
+async function cacheWaveform(
+  songId: string,
+  waveform: WaveformResponse,
+): Promise<void> {
+  if (!waveform.heights?.length) return;
+  await cacheSet(`${WAVEFORM_CACHE_PREFIX}${songId}`, waveform, {
+    pinned: true,
+  });
+}
 
 function debugWaveform(message: string, details?: Record<string, unknown>) {
   if (typeof window === "undefined") return;
@@ -53,7 +71,7 @@ export function useWaveform() {
         throw new Error("No current track");
       }
 
-      const cached = await getCachedOfflineWaveform(trackId);
+      const cached = await getCachedWaveform(trackId);
       if (cached?.heights?.length) {
         debugWaveform("cache hit", { trackId, trackTitle });
         return cached;
@@ -73,7 +91,7 @@ export function useWaveform() {
       const response = await client.getWaveform(trackId);
 
       if (response?.heights && response.heights.length > 0) {
-        void cacheOfflineWaveform(trackId, response);
+        void cacheWaveform(trackId, response);
         debugWaveform("fetch success", {
           trackId,
           trackTitle,

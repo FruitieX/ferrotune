@@ -14,7 +14,7 @@ import kotlinx.serialization.json.intOrNull
 
 /**
  * Dashboard models mirroring the web client's `home-tiles-v1` and
- * `home-sections-v1` preference shapes. The JSON is shared with the web/Tauri
+ * `home-sections-v1` preference shapes. The JSON is shared with the web
  * client, so field names and value strings must stay identical.
  */
 
