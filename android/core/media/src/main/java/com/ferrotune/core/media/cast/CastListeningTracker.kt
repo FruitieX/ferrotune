@@ -101,7 +101,8 @@ internal class CastListeningTracker(
 
     private fun accrue(now: Long) {
         val previous = last ?: return
-        if (!previous.isPlaying || previous.songId == null) return
+        // A stalled stream reads as playing but nobody hears anything.
+        if (!previous.isPlaying || previous.isBuffering || previous.songId == null) return
         val clockMs = (now - lastAtMs).coerceAtLeast(0)
         val remainingMs = if (previous.durationMs > 0) {
             (previous.durationMs - previous.positionMs).coerceAtLeast(0)

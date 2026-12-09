@@ -1,0 +1,45 @@
+name: Cast receiver
+
+# Publishes cast-receiver/ to GitHub Pages, where the Google Cast SDK Developer
+# Console points Ferrotune's receiver application (3C15F5ED):
+# https://fruitiex.github.io/ferrotune/cast-receiver/
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "cast-receiver/**"
+      - ".github/workflows/cast-receiver.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to GitHub Pages
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}cast-receiver/
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Assemble site
+        run: |
+          mkdir -p _site/cast-receiver
+          cp cast-receiver/*.html cast-receiver/*.css cast-receiver/*.js _site/cast-receiver/
+          printf '<!doctype html><meta charset="utf-8"><title>Ferrotune</title><meta http-equiv="refresh" content="0; url=https://github.com/FruitieX/ferrotune">\n' > _site/index.html
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

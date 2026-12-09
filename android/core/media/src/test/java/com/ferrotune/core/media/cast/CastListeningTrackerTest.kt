@@ -8,8 +8,21 @@ class CastListeningTrackerTest {
     private var now = 0L
     private val tracker = CastListeningTracker(elapsedClock = { now }, wallClock = { 1_000_000L + now })
 
-    private fun status(songId: String?, position: Int? = 0, positionMs: Long = 0, playing: Boolean = true, durationMs: Long = 100_000) =
-        CastMediaStatus(isPlaying = playing, positionMs = positionMs, durationMs = durationMs, songId = songId, queuePosition = position)
+    private fun status(
+        songId: String?,
+        position: Int? = 0,
+        positionMs: Long = 0,
+        playing: Boolean = true,
+        durationMs: Long = 100_000,
+        buffering: Boolean = false,
+    ) = CastMediaStatus(
+        isPlaying = playing,
+        isBuffering = buffering,
+        positionMs = positionMs,
+        durationMs = durationMs,
+        songId = songId,
+        queuePosition = position,
+    )
 
     @Test
     fun `nothing is reported while a track plays without changes`() {
@@ -60,6 +73,18 @@ class CastListeningTrackerTest {
         now = 505_000
         val reports = tracker.onStatus(status("b", position = 1))
         assertEquals(15L, reports.listening.single().durationSeconds)
+    }
+
+    @Test
+    fun `time stuck buffering does not count`() {
+        tracker.onStatus(status("a"))
+        now = 20_000
+        tracker.onStatus(status("a", positionMs = 20_000, buffering = true))
+        now = 200_000
+        tracker.onStatus(status("a", positionMs = 20_000))
+        now = 210_000
+        val reports = tracker.onStatus(status("b", position = 1))
+        assertEquals(30L, reports.listening.single().durationSeconds)
     }
 
     @Test

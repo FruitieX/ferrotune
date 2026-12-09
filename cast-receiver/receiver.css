@@ -1,0 +1,534 @@
+/*
+ * Ferrotune Cast receiver. Colors are the web client's dark theme tokens
+ * (client/src/app/globals.css) in sRGB, since Cast devices run older Chromium
+ * builds without oklch() or color-mix(). --primary-rgb follows the sender's
+ * accent color.
+ */
+:root {
+  --background: rgb(5, 6, 7);
+  --card: rgb(10, 11, 13);
+  --secondary: rgb(24, 27, 31);
+  --border: rgb(33, 36, 41);
+  --foreground: rgb(248, 248, 248);
+  --muted-foreground: rgb(143, 143, 143);
+  --unplayed: rgb(82, 82, 91);
+  --primary-rgb: 220, 105, 46;
+  --primary: rgb(var(--primary-rgb));
+  --radius: 0.5rem;
+
+  /* 1rem = 20px on a 1080p screen; everything scales with the viewport. */
+  font-size: 1.85vh;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: "Inter", "Google Sans", Roboto, ui-sans-serif, system-ui, sans-serif;
+  font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
+  cursor: none;
+}
+
+svg {
+  width: 1em;
+  height: 1em;
+  flex: none;
+}
+
+img {
+  display: block;
+}
+
+/* ---------------------------------------------------------------- backdrop */
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+
+.backdrop-layer {
+  position: absolute;
+  inset: -12%;
+  width: 124%;
+  height: 124%;
+  filter: blur(3vh) saturate(1.35);
+  opacity: 0;
+  transition: opacity 1.4s ease;
+  animation: breathe 48s ease-in-out infinite alternate;
+}
+
+.backdrop-layer.is-visible {
+  opacity: 1;
+}
+
+/* A soft accent glow for the idle screen and covers that never load. */
+.backdrop-glow {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(60% 70% at 18% 35%, rgba(var(--primary-rgb), 0.26), transparent 70%),
+    radial-gradient(50% 60% at 85% 80%, rgba(var(--primary-rgb), 0.12), transparent 70%);
+  transition: opacity 1.4s ease;
+}
+
+body.has-backdrop .backdrop-glow {
+  opacity: 0;
+}
+
+/* The web fullscreen player: the cover fades into the background color. */
+.backdrop-shade {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(to bottom, rgba(5, 6, 7, 0.35), rgba(5, 6, 7, 0.78) 55%, var(--background)),
+    radial-gradient(120% 90% at 30% 40%, transparent, rgba(5, 6, 7, 0.55));
+}
+
+@keyframes breathe {
+  from {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  to {
+    transform: scale(1.08) translate3d(-1.5%, 1%, 0);
+  }
+}
+
+/* ------------------------------------------------------------------- stage */
+
+.stage {
+  position: relative;
+  height: 100%;
+  /* Title-safe area: TVs may crop the outer 5%. */
+  padding: 6vh 6.5vw;
+  display: flex;
+  flex-direction: column;
+  /* Shift everything a few pixels over minutes so OLED panels don't burn in. */
+  animation: pixel-shift 900s ease-in-out infinite alternate;
+}
+
+@keyframes pixel-shift {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  33% {
+    transform: translate3d(0.4vw, -0.5vh, 0);
+  }
+  66% {
+    transform: translate3d(-0.3vw, 0.4vh, 0);
+  }
+  100% {
+    transform: translate3d(0.2vw, 0.6vh, 0);
+  }
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 2.4rem;
+  flex: none;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  opacity: 0.9;
+}
+
+.brand-tile {
+  display: grid;
+  place-items: center;
+  width: 2.2rem;
+  height: 2.2rem;
+  border-radius: 0.55rem;
+  background: var(--primary);
+  color: #fff;
+  font-size: 1.3rem;
+  box-shadow: 0 0.4rem 1.2rem rgba(var(--primary-rgb), 0.35);
+  transition: background-color 0.8s ease;
+}
+
+.brand-name {
+  font-size: 1.15rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.clock {
+  font-size: 1.15rem;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+body.is-idle .brand {
+  opacity: 0;
+}
+
+.brand {
+  transition: opacity 0.6s ease;
+}
+
+/* -------------------------------------------------------------------- idle */
+
+.idle,
+.player {
+  flex: 1;
+  min-height: 0;
+  transition:
+    opacity 0.7s ease,
+    transform 0.7s ease;
+}
+
+.idle {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  padding-bottom: 2.4rem;
+}
+
+.idle-tile {
+  display: grid;
+  place-items: center;
+  width: 7rem;
+  height: 7rem;
+  margin-bottom: 1rem;
+  border-radius: 1.6rem;
+  background: var(--primary);
+  color: #fff;
+  font-size: 3.6rem;
+  box-shadow:
+    0 1.5rem 4rem rgba(var(--primary-rgb), 0.4),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  animation: float 6s ease-in-out infinite alternate;
+}
+
+@keyframes float {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-0.6rem);
+  }
+}
+
+.idle-title {
+  font-size: 3.2rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+.idle-subtitle {
+  font-size: 1.4rem;
+  color: var(--muted-foreground);
+}
+
+body:not(.is-idle) .idle {
+  display: none;
+}
+
+body.is-idle .player {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ player */
+
+.player {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 5vw;
+  padding-top: 1.5vh;
+}
+
+.art-frame {
+  position: relative;
+  width: min(62vh, 40vw);
+  aspect-ratio: 1;
+  border-radius: var(--radius);
+  overflow: hidden;
+  /* Clip the crossfading layers to the corners on every GPU path. */
+  clip-path: inset(0 round var(--radius));
+  isolation: isolate;
+  background: linear-gradient(135deg, var(--secondary), var(--card));
+  box-shadow:
+    0 2.5rem 5rem -1rem rgba(0, 0, 0, 0.75),
+    0 0 0 1px rgba(255, 255, 255, 0.06);
+  transition:
+    transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1),
+    filter 0.6s ease;
+}
+
+body.is-paused .art-frame {
+  transform: scale(0.96);
+  filter: brightness(0.72) saturate(0.85);
+}
+
+.art-placeholder {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 9rem;
+  color: rgba(255, 255, 255, 0.85);
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.08), rgba(0, 0, 0, 0.5)),
+    var(--primary);
+}
+
+.art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  opacity: 0;
+  transition: opacity 0.9s ease;
+}
+
+.art.is-visible {
+  opacity: 1;
+}
+
+.info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 54rem;
+}
+
+.meta.is-entering {
+  animation: rise 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(1.2rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 1.1rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--primary);
+  transition: color 0.8s ease;
+}
+
+.eyebrow-pause {
+  display: none;
+}
+
+body.is-paused .eyebrow {
+  color: var(--muted-foreground);
+}
+
+body.is-paused .eyebrow-pause {
+  display: block;
+}
+
+.title {
+  font-size: 3.3rem;
+  line-height: 1.08;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  padding-bottom: 0.1em;
+}
+
+.artist {
+  margin-top: 0.9rem;
+  font-size: 1.65rem;
+  font-weight: 500;
+  color: rgba(248, 248, 248, 0.86);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.album {
+  margin-top: 0.35rem;
+  font-size: 1.3rem;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.album:empty,
+.artist:empty {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- progress */
+
+.progress {
+  margin-top: 3rem;
+}
+
+.wave {
+  position: relative;
+  height: 4.4rem;
+}
+
+.wave-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.wave-played {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(0 100% 0 0);
+  transition: clip-path 0.5s linear;
+}
+
+.wave-played.is-jumping {
+  transition: none;
+}
+
+body.is-buffering .wave {
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.times {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 0.8rem;
+  font-size: 1rem;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ----------------------------------------------------------------- up next */
+
+.up-next {
+  margin-top: 3rem;
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 0.9rem 1.4rem 0.9rem 0.9rem;
+  border-radius: calc(var(--radius) + 4px);
+  background: rgba(10, 11, 13, 0.55);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  transition:
+    opacity 0.6s ease,
+    transform 0.6s ease;
+}
+
+.up-next.is-hidden {
+  opacity: 0;
+  transform: translateY(0.6rem);
+}
+
+.up-next-label {
+  margin: 0 0 0.6rem 0.2rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+
+.up-next-row {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.up-next-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 3.4rem;
+  height: 3.4rem;
+  flex: none;
+  border-radius: calc(var(--radius) - 2px);
+  overflow: hidden;
+  font-size: 1.5rem;
+  color: rgba(255, 255, 255, 0.8);
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.08), rgba(0, 0, 0, 0.5)),
+    var(--primary);
+}
+
+.up-next-art img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.up-next-art img:not([src]) {
+  display: none;
+}
+
+.up-next-text {
+  min-width: 0;
+}
+
+.up-next-title {
+  font-size: 1.1rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.up-next-artist {
+  margin-top: 0.15rem;
+  font-size: 0.95rem;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+  }
+}

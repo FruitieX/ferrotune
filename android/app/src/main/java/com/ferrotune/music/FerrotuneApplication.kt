@@ -21,10 +21,14 @@ class FerrotuneApplication : Application(), SingletonImageLoader.Factory {
     @Inject
     lateinit var nowPlayingFavoriteSync: NowPlayingFavoriteSync
 
+    @Inject
+    lateinit var castAccentSync: CastAccentSync
+
     override fun onCreate() {
         super.onCreate()
         PushConfig.initialize(this)
         nowPlayingFavoriteSync.start()
+        castAccentSync.start()
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =

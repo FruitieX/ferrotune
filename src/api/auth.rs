@@ -241,11 +241,14 @@ fn url_token_scope_for_request(parts: &Parts) -> Option<&'static str> {
         return Some("events");
     }
 
+    // `/songs/{id}/waveform` is media too: the Cast receiver draws the
+    // waveform with the media token its stream URLs carry.
     if matches!(
         path,
         "/stream" | "/cover-art" | "/download" | "/api/stream" | "/api/cover-art" | "/api/download"
     ) || path.ends_with("/stream")
         || path.ends_with("/cover")
+        || path.ends_with("/waveform")
     {
         return Some("media");
     }

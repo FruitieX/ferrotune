@@ -69,6 +69,37 @@ jsonpath "$.complete" == true
 # GET /api/cover-art
 # ============================================================================
 
+# ============================================================================
+# GET /api/songs/{id}/waveform with a media URL token
+# ============================================================================
+
+# The Cast receiver only has the media URL token from its stream URLs, and
+# draws the waveform with it.
+POST {{base_url}}/api/auth/login
+Content-Type: application/json
+{
+  "username": "{{username}}",
+  "password": "{{password}}",
+  "clientName": "hurl-cast-receiver"
+}
+HTTP 200
+[Captures]
+media_url_token: jsonpath "$.urlToken"
+
+# The scan here computes no waveforms, so getting past authentication shows as
+# "no waveform data" rather than 401.
+GET {{base_url}}/api/songs/{{song_id}}/waveform?urlToken={{media_url_token}}
+HTTP 404
+[Asserts]
+body contains "No waveform data"
+
+GET {{base_url}}/api/songs/{{song_id}}/waveform
+HTTP 401
+
+# The media token still opens nothing but media
+GET {{base_url}}/api/songs/{{song_id}}?urlToken={{media_url_token}}
+HTTP 401
+
 # Get cover art for the captured song - response depends on whether cover exists
 # Just expect a successful response or 404 (no cover)
 GET {{base_url}}/api/cover-art?id={{song_id}}

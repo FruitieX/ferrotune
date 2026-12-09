@@ -1,13 +1,15 @@
 package com.ferrotune.audio
 
 import android.content.Context
-import com.google.android.gms.cast.CastMediaControlIntent
 import com.google.android.gms.cast.framework.CastOptions
 import com.google.android.gms.cast.framework.OptionsProvider
 import com.google.android.gms.cast.framework.SessionProvider
 import com.google.android.gms.cast.framework.media.CastMediaOptions
 import com.google.android.gms.cast.framework.media.MediaIntentReceiver
 import com.google.android.gms.cast.framework.media.NotificationOptions
+
+/** Ferrotune's own Cast receiver (`cast-receiver/`, served from GitHub Pages). */
+private const val FERROTUNE_CAST_RECEIVER_APP_ID = "3C15F5ED"
 
 class CastOptionsProvider : OptionsProvider {
     override fun getCastOptions(context: Context): CastOptions {
@@ -19,7 +21,7 @@ class CastOptionsProvider : OptionsProvider {
         )
 
         return CastOptions.Builder()
-            .setReceiverApplicationId(CastMediaControlIntent.DEFAULT_MEDIA_RECEIVER_APPLICATION_ID)
+            .setReceiverApplicationId(FERROTUNE_CAST_RECEIVER_APP_ID)
             .setCastMediaOptions(
                 CastMediaOptions.Builder()
                     .setNotificationOptions(

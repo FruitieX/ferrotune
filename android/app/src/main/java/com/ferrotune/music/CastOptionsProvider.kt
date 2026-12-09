@@ -1,7 +1,7 @@
 package com.ferrotune.music
 
 import android.content.Context
-import com.google.android.gms.cast.CastMediaControlIntent
+import com.ferrotune.core.media.cast.FERROTUNE_CAST_RECEIVER_APP_ID
 import com.google.android.gms.cast.framework.CastOptions
 import com.google.android.gms.cast.framework.OptionsProvider
 import com.google.android.gms.cast.framework.SessionProvider
@@ -19,7 +19,7 @@ class CastOptionsProvider : OptionsProvider {
         )
 
         return CastOptions.Builder()
-            .setReceiverApplicationId(CastMediaControlIntent.DEFAULT_MEDIA_RECEIVER_APPLICATION_ID)
+            .setReceiverApplicationId(FERROTUNE_CAST_RECEIVER_APP_ID)
             .setCastMediaOptions(
                 CastMediaOptions.Builder()
                     .setNotificationOptions(

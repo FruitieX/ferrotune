@@ -420,6 +420,10 @@ fn spawn_stale_client_sweep(
     })
 }
 
+/// Origin of Ferrotune's Cast receiver (`cast-receiver/`, on GitHub Pages),
+/// which fetches waveforms from whichever server the sender casts from.
+pub const CAST_RECEIVER_ORIGIN: &str = "https://fruitiex.github.io";
+
 fn build_cors_layer(config: &Config) -> CorsLayer {
     if config.server.host == "127.0.0.1" || config.server.host == "localhost" {
         // A local server accepts any origin.
@@ -442,6 +446,7 @@ fn build_cors_layer(config: &Config) -> CorsLayer {
         "https://tauri.localhost",
         "tauri://localhost",
         "ferrotune://localhost",
+        CAST_RECEIVER_ORIGIN,
     ]
     .into_iter()
     .filter_map(|origin| origin.parse::<HeaderValue>().ok())

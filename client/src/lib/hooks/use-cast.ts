@@ -40,7 +40,11 @@ import type {
 import { getActiveAudio } from "@/lib/audio/web-audio";
 import { checkAndScrobble, ListeningTracker } from "@/lib/audio/listening";
 import { invalidatePlayCountQueries } from "@/lib/api/cache-invalidation";
-import { CAST_CLIENT_NAME } from "@/lib/cast/constants";
+import {
+  CAST_CLIENT_NAME,
+  FERROTUNE_CAST_RECEIVER_APP_ID,
+} from "@/lib/cast/constants";
+import { accentColorRgbAtom } from "@/lib/store/ui";
 import type { SessionEvent } from "@/lib/hooks/use-session-events";
 import { isTauriMobile } from "@/lib/tauri";
 import { appResumeRepaintEvent } from "@/lib/utils/app-resume-repaint";
@@ -194,6 +198,18 @@ function isFinishedCastMedia(media: chrome.cast.media.Media): boolean {
     media.playerState === chrome.cast.media.PlayerState.IDLE &&
     media.idleReason === chrome.cast.media.IdleReason.FINISHED
   );
+}
+
+/** Whether the receiver played its current track to the end. */
+function isActiveCastMediaFinished(
+  useNativeCast: boolean,
+  nativeStatus: CastMediaStatus | null,
+): boolean {
+  if (useNativeCast) {
+    return nativeStatus !== null && isFinishedNativeCastMedia(nativeStatus);
+  }
+  const media = getCurrentCastMedia();
+  return media !== null && isFinishedCastMedia(media);
 }
 
 function isFinishedNativeCastMedia(status: CastMediaStatus): boolean {
@@ -391,6 +407,7 @@ async function loadMediaOnCast(
   useNativeCast = false,
   queueWindow: QueueWindow | null = null,
   queueState: ServerQueueState | null = null,
+  accentColor?: string,
 ): Promise<boolean> {
   if (useNativeCast) {
     const streamUrl = buildCastStreamUrl(song.id);
@@ -453,7 +470,12 @@ async function loadMediaOnCast(
   }
 
   mediaInfo.metadata = metadata;
-  mediaInfo.customData = { songId: song.id, applicationName: "Ferrotune" };
+  // The Ferrotune receiver tints its UI with the sender's accent color.
+  mediaInfo.customData = {
+    songId: song.id,
+    applicationName: "Ferrotune",
+    accent: accentColor,
+  };
 
   if (song.duration) {
     mediaInfo.duration = song.duration;
@@ -590,6 +612,7 @@ export function useCastInit() {
   const setServerQueueState = useSetAtom(serverQueueStateAtom);
   const setQueueWindow = useSetAtom(queueWindowAtom);
   const scrobbleThreshold = useAtomValue(scrobbleThresholdAtom);
+  const accentColor = useAtomValue(accentColorRgbAtom);
   const queryClient = useQueryClient();
 
   // Refs to store latest values for event callbacks
@@ -598,6 +621,7 @@ export function useCastInit() {
   const durationRef = useRef(duration);
   const queueStateRef = useRef(queueState);
   const queueWindowRef = useRef(queueWindow);
+  const accentColorRef = useRef(accentColor);
   const sessionIdRef = useRef(sessionId);
   const castClientIdRef = useRef(castClientId);
   const isAudioOwnerRef = useRef(isAudioOwner);
@@ -679,6 +703,7 @@ export function useCastInit() {
     durationRef.current = duration;
     queueStateRef.current = queueState;
     queueWindowRef.current = queueWindow;
+    accentColorRef.current = accentColor;
     sessionIdRef.current = sessionId;
     castClientIdRef.current = castClientId;
     isAudioOwnerRef.current = isAudioOwner;
@@ -908,6 +933,20 @@ export function useCastInit() {
       const song = currentSongRef.current;
       if (!song) return false;
 
+      // Another song replaces the receiver's: its play ends here, counted up
+      // to now. A queue jump can reach this through the queue state before
+      // the command that caused it, and the receiver's next status would
+      // otherwise end the play from a sample seconds old. Unless the receiver
+      // finished the track, it was skipped.
+      if (loadedSongIdRef.current && loadedSongIdRef.current !== song.id) {
+        finishCastPlayRef.current(
+          !isActiveCastMediaFinished(
+            useNativeCast,
+            nativeCastStatusRef.current,
+          ),
+        );
+      }
+
       setPlaybackState("loading");
       setDuration(song.duration ?? durationRef.current);
       setBuffered(0);
@@ -924,6 +963,7 @@ export function useCastInit() {
         useNativeCast,
         queueWindowRef.current,
         queueStateRef.current,
+        accentColorRef.current,
       );
       if (!loaded) return false;
 
@@ -1447,12 +1487,12 @@ export function useCastInit() {
 
       setCastSdkLoaded(true);
 
-      // Initialize the Cast context with the default media receiver
+      // Initialize the Cast context with Ferrotune's receiver
       context = cast.framework.CastContext.getInstance();
       context.setOptions({
         receiverApplicationId:
           import.meta.env.VITE_CHROMECAST_RECEIVER_APP_ID ??
-          chrome.cast.media.DEFAULT_MEDIA_RECEIVER_APP_ID,
+          FERROTUNE_CAST_RECEIVER_APP_ID,
         autoJoinPolicy: chrome.cast.AutoJoinPolicy.ORIGIN_SCOPED,
       });
 
@@ -1657,6 +1697,7 @@ export function useCast() {
   const useNativeCast = isTauriMobile();
   const castState = useAtomValue(castStateAtom);
   const castDeviceName = useAtomValue(castDeviceNameAtom);
+  const accentColor = useAtomValue(accentColorRgbAtom);
   const isCasting = castState === "connected";
   const isAvailable =
     castState === "available" ||
@@ -1700,7 +1741,14 @@ export function useCast() {
   };
 
   const castCurrentTrack = (song: Song, startTime = 0) => {
-    loadMediaOnCast(song, startTime, useNativeCast).catch(console.error);
+    loadMediaOnCast(
+      song,
+      startTime,
+      useNativeCast,
+      null,
+      null,
+      accentColor,
+    ).catch(console.error);
   };
 
   return {

@@ -32,6 +32,12 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /** A single queue item handed to the Cast receiver. */
+/**
+ * Ferrotune's own Cast receiver (`cast-receiver/` in the repo, served from
+ * GitHub Pages), registered in the Google Cast SDK Developer Console.
+ */
+const val FERROTUNE_CAST_RECEIVER_APP_ID = "3C15F5ED"
+
 data class CastMediaItem(
     val songId: String,
     val url: String,
@@ -99,6 +105,13 @@ class CastManager @Inject constructor(
 
     @Volatile
     private var initialized = false
+
+    /**
+     * The user's accent color as `#rrggbb`; the receiver tints its screen
+     * with it. Kept current by the app (`CastAccentSync`).
+     */
+    @Volatile
+    var accentColor: String? = null
 
     private var castContext: CastContext? = null
     private var remoteMediaClient: RemoteMediaClient? = null
@@ -411,6 +424,7 @@ class CastManager @Inject constructor(
         put("songId", item.songId)
         put("applicationName", "Ferrotune")
         put("position", item.position)
+        accentColor?.let { put("accent", it) }
     }
 
     private fun buildMetadata(item: CastMediaItem): MediaMetadata {

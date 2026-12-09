@@ -448,6 +448,27 @@ stably.
 
 `ListeningTracker` accounts one player's plays (`start`/`track`/`pause`/`finish`, reports to `POST /api/listening` keyed by `startedAt`); `checkAndScrobble()` takes the tracker whose play it checks. The tab's own audio uses `localListening` (the `startListening()`/`logListeningTimeAndReset()` wrappers). `use-cast.ts` keeps its own tracker for the Cast receiver and feeds it the receiver's status (`observe()`), because the tab's track loader follows the shared queue while casting and would end the receiver's plays early. `client/e2e/cast-listening.spec.ts` checks finished, skipped and paused receiver plays against a scriptable fake Cast SDK.
 
+### Cast receiver (`cast-receiver/`)
+
+Ferrotune's own Cast Web Receiver (CAF), app ID `3C15F5ED` in the Google Cast
+SDK Developer Console, served from GitHub Pages
+(`https://fruitiex.github.io/ferrotune/cast-receiver/`, deployed by
+`.github/workflows/cast-receiver.yml` on pushes touching it). One app ID serves
+every Ferrotune server: senders pass stream/cover URLs with media URL tokens,
+and the receiver draws the web fullscreen player from the queue items (cover
+backdrop, waveform from `GET /api/songs/{id}/waveform` with the stream's
+`urlToken`, which the server accepts as media and allows from
+`CAST_RECEIVER_ORIGIN`; up next; accent from `customData.accent`). It seeks
+playback stuck buffering for 5 s (`StallWatchdog`, twice per stall) before the
+sender-side recovery kicks in. Senders: `FERROTUNE_CAST_RECEIVER_APP_ID` in
+`client/src/lib/cast/constants.ts` (`VITE_CHROMECAST_RECEIVER_APP_ID`
+overrides it), `android/core/media/.../cast/CastManager.kt` and the Tauri
+plugin's `CastOptionsProvider`. The phone or tab still relays commands,
+queue extensions and play reports. Preview it in a browser with `?demo`
+(`&state=paused|buffering&cover=<url>&accent=%23rrggbb`); e2e:
+`client/e2e/cast-receiver.spec.ts` (fake CAF SDK, real server). An unpublished
+receiver only runs on Cast devices registered in the console.
+
 ### Frontend Queue Helpers (`client/src/lib/queue/`)
 
 | Module | Purpose | Key Functions |
@@ -498,7 +519,7 @@ typed flows.
 | `android/core/media/cast/CastListeningTracker.kt` | Records plays on the Cast receiver (the phone's engine is paused while casting): `CastPlaybackHandoff` feeds it every receiver status and reports through `CastHandoffPlayback.reportCastListening()`/`reportCastScrobble()`, which go into the same `PlayReportOutbox` as local plays (`PlaybackService.reportCastListening()`). Statuses come on changes only, so time between them counts while playing, capped at the rest of the track; reports go out at pauses, track changes and the session's end. Phone skips (`next`/`previous`/`playAtIndex` commands) mark the play skipped | `CastListeningTracker` (`onStatus()`, `markSkipped()`, `finish()`), `CastPlayReports` |
 | `android/core/media/SessionRemoteControl.kt` | Web remote control: while another client owns the shared session (`PlaybackState.isFollowing`), `PlayerViewModel` sends play/pause/next/previous/seek as session commands to the owner instead of playing locally, and shows the owner's play state and progress from `PlaybackState.remote` (`RemotePlayback`, filled by the engine from `positionUpdate` events; the engine also moves its paused cursor to the owner's track). `PlaybackClientsMenuSection()` adds the web's "Connected Clients" list to the Home account menu | `SessionRemoteControl` (`play()`, `pause()`, `next()`, `previous()`, `seek()`), `isFollowing`, `RemotePlayback`, `PlaybackClientsMenuSection()` |
 | `android/feature/player/CastRouteButton.kt` | Compose wrapper around the Cast `MediaRouteButton`; `PlayerViewModel` routes transport to `CastManager` while connected and shows "Casting to <device>" with a disconnect action | `CastRouteButton()`, `rememberCastChooser()` (opens the device chooser from menus, e.g. the player bar ⋯ "Cast…" item, via a hidden attached route button) |
-| `android/app/.../CastOptionsProvider.kt` | Cast options using the default media receiver, registered via the `OPTIONS_PROVIDER_CLASS_NAME` manifest meta-data | `CastOptionsProvider` |
+| `android/app/.../CastOptionsProvider.kt` + `CastAccentSync.kt` | Cast options using Ferrotune's receiver (`FERROTUNE_CAST_RECEIVER_APP_ID`, see "Cast receiver" below), registered via the `OPTIONS_PROVIDER_CLASS_NAME` manifest meta-data; `CastAccentSync` keeps `CastManager.accentColor` on the user's accent so queue items carry it | `CastOptionsProvider`, `CastAccentSync` |
 | `android/core/media/PlaybackEvent.kt` | Typed playback events (replaces JSON-over-WebView payloads) | `StateChanged`, `Progress`, `TrackChanged`, `PlaybackError`, `QueueStateChanged`, `StarToggled`, ... |
 | `android/feature/player/NowPlayingScreen.kt` + `MiniPlayerBar.kt` + `PlayerProgress.kt` | Full-screen player (web layout: "Playing from" header with the song menu, blurred-cover background, full-size artwork, title/artist + heart, `PlayerSeekBar`, transport, Cast + Queue pill) and mini player (tap or swipe up to expand, swipe sideways to skip with adjacent-track previews, scrubable waveform strip, play/pause + queue + overflow menu) | `NowPlayingScreen()`, `MiniPlayerBar()`, `PlayerSeekBar()`, `PlayerProgressLine()` |
 | `android/feature/player/MiniPlayerSwipe.kt` | Pure helpers for the mini player's sideways skip gesture (web `player-bar` parity) | `miniPlayerSwipeDirection(offsetX, velocityX, distanceThresholdPx, velocityThreshold)`, `miniPlayerSwipePreviewAlpha(offsetX, thresholdPx, distancePx)` |

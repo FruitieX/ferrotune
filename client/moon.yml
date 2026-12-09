@@ -25,6 +25,7 @@ fileGroups:
   e2e:
     - "e2e/**/*"
     - "playwright.config.ts"
+    - "/cast-receiver/**/*"
   styles:
     - "src/**/*.css"
     - "postcss.config.mjs"

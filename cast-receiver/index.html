@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ferrotune</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+    />
+    <link rel="stylesheet" href="receiver.css" />
+    <script src="https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js"></script>
+  </head>
+  <body class="is-idle">
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <defs>
+        <!-- lucide music-2 -->
+        <symbol id="icon-music" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="8" cy="18" r="4" />
+          <path d="M12 18V2l7 4" />
+        </symbol>
+        <!-- lucide pause -->
+        <symbol id="icon-pause" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <rect x="6" y="4" width="4" height="16" rx="1.2" />
+          <rect x="14" y="4" width="4" height="16" rx="1.2" />
+        </symbol>
+      </defs>
+    </svg>
+
+    <div class="backdrop" aria-hidden="true">
+      <canvas class="backdrop-layer" width="24" height="24"></canvas>
+      <canvas class="backdrop-layer" width="24" height="24"></canvas>
+      <div class="backdrop-glow"></div>
+      <div class="backdrop-shade"></div>
+    </div>
+
+    <div class="stage">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-tile"><svg><use href="#icon-music" /></svg></span>
+          <span class="brand-name">Ferrotune</span>
+        </div>
+        <time class="clock" id="clock"></time>
+      </header>
+
+      <main class="idle" id="idle">
+        <span class="idle-tile"><svg><use href="#icon-music" /></svg></span>
+        <h1 class="idle-title">Ferrotune</h1>
+        <p class="idle-subtitle" id="idle-subtitle">Ready to play</p>
+      </main>
+
+      <main class="player" id="player">
+        <div class="art-frame">
+          <div class="art-placeholder"><svg><use href="#icon-music" /></svg></div>
+          <img class="art" alt="" />
+          <img class="art" alt="" />
+        </div>
+
+        <section class="info">
+          <div class="meta" id="meta">
+            <p class="eyebrow">
+              <svg class="eyebrow-pause"><use href="#icon-pause" /></svg>
+              <span id="status-label">Now playing</span>
+            </p>
+            <h1 class="title" id="title"></h1>
+            <p class="artist" id="artist"></p>
+            <p class="album" id="album"></p>
+          </div>
+
+          <div class="progress">
+            <div class="wave" id="wave">
+              <canvas class="wave-canvas" id="wave-base"></canvas>
+              <div class="wave-played" id="wave-played">
+                <canvas class="wave-canvas" id="wave-progress"></canvas>
+              </div>
+            </div>
+            <div class="times">
+              <span id="elapsed">0:00</span>
+              <span id="remaining">0:00</span>
+            </div>
+          </div>
+
+          <div class="up-next" id="up-next">
+            <p class="up-next-label">Up next</p>
+            <div class="up-next-row">
+              <div class="up-next-art">
+                <svg><use href="#icon-music" /></svg>
+                <img id="next-art" alt="" />
+              </div>
+              <div class="up-next-text">
+                <p class="up-next-title" id="next-title"></p>
+                <p class="up-next-artist" id="next-artist"></p>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <audio id="media"></audio>
+    <script type="module" src="receiver.js"></script>
+  </body>
+</html>
