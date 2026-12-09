@@ -11,11 +11,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
-import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.PlaylistPlay
-import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.CircularProgressIndicator
@@ -138,11 +138,11 @@ fun SongSelectionActionBar(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SongSelectionAction(Icons.Filled.PlaylistPlay, "Play next") {
+            SongSelectionAction(Icons.AutoMirrored.Filled.PlaylistPlay, "Play next") {
                 viewModel.playNext(selectedIds)
                 onClearSelection()
             }
-            SongSelectionAction(Icons.Filled.QueueMusic, "Queue") {
+            SongSelectionAction(Icons.AutoMirrored.Filled.QueueMusic, "Queue") {
                 viewModel.addToQueue(selectedIds)
                 onClearSelection()
             }

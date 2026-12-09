@@ -4,6 +4,7 @@ import com.ferrotune.core.media.queueSort
 import com.ferrotune.core.network.ViewSortConfig
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.GraphicEq
@@ -12,7 +13,6 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.ferrotune.core.designsystem.components.HeartPlusIcon
 import com.ferrotune.core.media.QueueStartSpec
@@ -146,7 +146,7 @@ private fun baseDefinition(kind: HomeTileKind): BaseTileDefinition? = when (kind
     HomeTileKind.MOST_PLAYED_RECENTLY -> BaseTileDefinition(
         label = "Most Played Recently",
         actionTarget = "tracks",
-        icon = Icons.Filled.TrendingUp,
+        icon = Icons.AutoMirrored.Filled.TrendingUp,
         link = { HomeLinkTarget.Section(requireNotNull(it).id) },
         sectionKind = HomeSectionKind.MOST_PLAYED_RECENTLY,
     )
@@ -412,13 +412,13 @@ fun homeSectionLabel(section: HomeSectionConfig): String = when (section.kind) {
 
 fun homeSectionIcon(section: HomeSectionConfig): ImageVector = when (section.kind) {
     HomeSectionKind.CONTINUE_LISTENING -> Icons.Filled.PlayArrow
-    HomeSectionKind.MOST_PLAYED_RECENTLY -> Icons.Filled.TrendingUp
+    HomeSectionKind.MOST_PLAYED_RECENTLY -> Icons.AutoMirrored.Filled.TrendingUp
     HomeSectionKind.MOST_LIKED -> HeartPlusIcon
     HomeSectionKind.RECENTLY_ADDED -> Icons.Filled.Schedule
     HomeSectionKind.FORGOTTEN_FAVORITES -> Icons.Filled.History
     HomeSectionKind.DISCOVER -> Icons.Filled.AutoAwesome
     HomeSectionKind.SIMILAR_TRACKS -> Icons.Filled.GraphicEq
-    HomeSectionKind.TOP_ALBUMS -> Icons.Filled.TrendingUp
+    HomeSectionKind.TOP_ALBUMS -> Icons.AutoMirrored.Filled.TrendingUp
     HomeSectionKind.RECENT_ALBUMS -> Icons.Filled.History
     HomeSectionKind.PLAYLIST_SONGS -> Icons.AutoMirrored.Filled.QueueMusic
 }

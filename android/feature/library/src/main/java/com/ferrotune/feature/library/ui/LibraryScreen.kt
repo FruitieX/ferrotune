@@ -33,13 +33,13 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Label
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
@@ -123,7 +123,7 @@ private val LIBRARY_TABS = listOf(
     ChipTab("Albums", Icons.Filled.Album),
     ChipTab("Artists", Icons.Filled.Person),
     ChipTab("Songs", Icons.Filled.MusicNote),
-    ChipTab("Genres", Icons.Filled.Label),
+    ChipTab("Genres", Icons.AutoMirrored.Filled.Label),
     ChipTab("Files", Icons.Filled.FolderOpen),
 )
 

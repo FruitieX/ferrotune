@@ -2,12 +2,12 @@ package com.ferrotune.core.actions
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.runtime.Composable
@@ -189,7 +189,7 @@ fun CollectionMenuSheet(
         actions = buildList {
             add(MediaAction(label = "Play", icon = Icons.Filled.PlayArrow) { viewModel.play(target) })
             add(MediaAction(label = "Shuffle", icon = Icons.Filled.Shuffle) { viewModel.play(target, shuffle = true) })
-            add(MediaAction(label = "Play next", icon = Icons.Filled.PlaylistPlay) { viewModel.playNext(target) })
+            add(MediaAction(label = "Play next", icon = Icons.AutoMirrored.Filled.PlaylistPlay) { viewModel.playNext(target) })
             add(MediaAction(label = "Add to queue", icon = Icons.Filled.Add) { viewModel.addToQueue(target) })
             add(
                 MediaAction(label = "Add to playlist", icon = Icons.AutoMirrored.Filled.PlaylistAdd) {

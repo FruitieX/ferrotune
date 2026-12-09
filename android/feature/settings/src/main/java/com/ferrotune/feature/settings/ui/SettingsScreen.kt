@@ -47,7 +47,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -70,6 +69,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ferrotune.core.designsystem.components.PageIconHeader
 import com.ferrotune.core.designsystem.components.SectionCard
 import com.ferrotune.core.designsystem.components.StatTile
+import com.ferrotune.core.designsystem.components.ValueSlider
 import com.ferrotune.core.designsystem.components.formatCount
 import com.ferrotune.core.designsystem.components.formatTotalDuration
 import com.ferrotune.core.designsystem.theme.AccentColors
@@ -324,7 +324,7 @@ fun SettingsScreen(
                                 "Pre-amp offset: ${playback.replayGainOffset.roundToInt()} dB",
                                 style = MaterialTheme.typography.bodyMedium,
                             )
-                            Slider(
+                            ValueSlider(
                                 value = playback.replayGainOffset,
                                 onValueChange = viewModel::setReplayGainOffset,
                                 valueRange = -12f..12f,
@@ -419,21 +419,21 @@ fun SettingsScreen(
                         val commit = { viewModel.setCustomAccent(draft.lightness, draft.chroma, draft.hue) }
                         Column {
                             Text("Hue: ${draft.hue.roundToInt()}°", style = MaterialTheme.typography.bodyMedium)
-                            Slider(
+                            ValueSlider(
                                 value = draft.hue.toFloat(),
                                 onValueChange = { draft = draft.copy(hue = it.toDouble()) },
                                 onValueChangeFinished = commit,
                                 valueRange = 0f..360f,
                             )
                             Text("Lightness: ${draft.lightness.format(2)}", style = MaterialTheme.typography.bodyMedium)
-                            Slider(
+                            ValueSlider(
                                 value = draft.lightness.toFloat(),
                                 onValueChange = { draft = draft.copy(lightness = it.toDouble()) },
                                 onValueChangeFinished = commit,
                                 valueRange = 0.3f..0.9f,
                             )
                             Text("Chroma: ${draft.chroma.format(2)}", style = MaterialTheme.typography.bodyMedium)
-                            Slider(
+                            ValueSlider(
                                 value = draft.chroma.toFloat(),
                                 onValueChange = { draft = draft.copy(chroma = it.toDouble()) },
                                 onValueChangeFinished = commit,

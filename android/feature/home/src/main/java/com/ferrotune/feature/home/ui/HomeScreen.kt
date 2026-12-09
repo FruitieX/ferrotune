@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.Add
@@ -31,7 +32,6 @@ import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DownloadForOffline
-import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
@@ -320,7 +320,7 @@ private fun AccountMenuSheet(
             MediaActionRow(icon = Icons.Filled.Add, label = "Add account", onClick = onAddAccount)
             extra()
             MediaActionSeparator()
-            MediaActionRow(icon = Icons.Filled.Logout, label = "Sign out", onClick = onSignOut)
+            MediaActionRow(icon = Icons.AutoMirrored.Filled.Logout, label = "Sign out", onClick = onSignOut)
         },
     )
 }

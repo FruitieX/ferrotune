@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Block
@@ -15,7 +16,6 @@ import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -46,8 +46,8 @@ import com.ferrotune.core.designsystem.components.MediaActionSheet
 import com.ferrotune.core.designsystem.components.TrackRow
 import com.ferrotune.core.designsystem.components.formatClockDuration
 import com.ferrotune.core.designsystem.components.inlineCoverModel
-import com.ferrotune.core.media.PlaybackStatus
 import com.ferrotune.core.designsystem.theme.FavoriteRed
+import com.ferrotune.core.media.PlaybackStatus
 import com.ferrotune.core.network.SongColumn
 import com.ferrotune.core.network.generated.SongResponse
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -280,7 +280,7 @@ fun SongMenuSheet(
                     onPlay?.invoke(target) ?: viewModel.playSong(target.id)
                 },
             )
-            add(MediaAction(label = "Play next", icon = Icons.Filled.PlaylistPlay) { viewModel.playNext(listOf(target.id)) })
+            add(MediaAction(label = "Play next", icon = Icons.AutoMirrored.Filled.PlaylistPlay) { viewModel.playNext(listOf(target.id)) })
             add(MediaAction(label = "Add to queue", icon = Icons.Filled.Add) { viewModel.addToQueue(listOf(target.id)) })
             add(MediaAction(label = "Start radio", icon = Icons.Filled.Radio) { actions.openSongRadio(target.id) })
             add(

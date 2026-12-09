@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.ferrotune.core.designsystem.components.ValueSlider
 import com.ferrotune.core.designsystem.components.WaveformBar
 import com.ferrotune.core.designsystem.components.formatClockDuration
 
@@ -59,7 +59,7 @@ internal fun PlayerSeekBar(
         } else {
             // While dragging, the thumb follows the finger; the seek is sent on release.
             var dragFraction by remember { mutableStateOf<Float?>(null) }
-            Slider(
+            ValueSlider(
                 value = dragFraction ?: fractionOf(position, progress.durationMs),
                 onValueChange = { dragFraction = it },
                 onValueChangeFinished = {

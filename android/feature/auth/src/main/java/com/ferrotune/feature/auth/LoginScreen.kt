@@ -40,6 +40,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
@@ -57,11 +58,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ferrotune.core.designsystem.components.FerrotuneLogo
+import com.ferrotune.core.designsystem.components.rememberSyncedTextFieldState
 import com.ferrotune.core.model.Account
 
 @Composable
@@ -263,20 +264,17 @@ fun LoginScreen(
                     )
                     Spacer(Modifier.height(12.dp))
 
-                    OutlinedTextField(
-                        value = state.password,
-                        onValueChange = viewModel::onPasswordChange,
+                    OutlinedSecureTextField(
+                        state = rememberSyncedTextFieldState(state.password, viewModel::onPasswordChange),
                         label = { Text("Password") },
-                        singleLine = true,
                         leadingIcon = {
                             Icon(Icons.Filled.Lock, contentDescription = null)
                         },
-                        visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Password,
                             imeAction = ImeAction.Done,
                         ),
-                        keyboardActions = KeyboardActions(onDone = { if (!state.isConnecting) viewModel.login() }),
+                        onKeyboardAction = { if (!state.isConnecting) viewModel.login() },
                         modifier = Modifier.fillMaxWidth(),
                     )
 

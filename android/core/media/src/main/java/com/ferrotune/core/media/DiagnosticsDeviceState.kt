@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
+import androidx.core.content.pm.PackageInfoCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -49,10 +50,7 @@ internal object DiagnosticsDeviceState {
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
         put("packageName", context.packageName)
         put("versionName", info.versionName)
-        put(
-            "versionCode",
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else info.versionCode.toLong(),
-        )
+        put("versionCode", PackageInfoCompat.getLongVersionCode(info))
         put("lastUpdatedAt", isoTime(info.lastUpdateTime))
     }
 
