@@ -2543,14 +2543,7 @@ class PlaybackService : MediaSessionService() {
             nextQueueLoadGeneration("skip next loaded")
             player.playWhenReady = continuePlayback
             player.seekTo(exoIndex, 0)
-            // Track-boundary errors can leave ExoPlayer idle before we advance.
-            // Re-prepare whenever the player isn't ready to continue after seek.
-            if (player.playbackState == Player.STATE_ENDED ||
-                player.playbackState == Player.STATE_IDLE
-            ) {
-                Log.d(TAG, "autonomousSkipNext: re-preparing player from state=${player.playbackState}")
-                player.prepare()
-            }
+            reprepareAfterSeekIfStopped("autonomousSkipNext")
             invalidateSessionExport()
             maybePrefetchMore()
         } else {
@@ -2651,6 +2644,7 @@ class PlaybackService : MediaSessionService() {
             nextQueueLoadGeneration("skip previous loaded")
             player.playWhenReady = continuePlayback
             player.seekTo(exoIndex, 0)
+            reprepareAfterSeekIfStopped("autonomousSkipPrevious")
             invalidateSessionExport()
             maybePrefetchMore()
         } else {
@@ -4021,10 +4015,7 @@ class PlaybackService : MediaSessionService() {
         if (exoIndex >= 0) {
             player.playWhenReady = true
             player.seekTo(exoIndex, 0)
-            if (player.playbackState == Player.STATE_ENDED) {
-                Log.d(TAG, "playAtIndex: re-preparing player from STATE_ENDED")
-                player.prepare()
-            }
+            reprepareAfterSeekIfStopped("playAtIndex")
             invalidateSessionExport()
             // Sync position to server in the background. Jumping past the
             // up-next rows reflows them below the new current track, so the
@@ -4063,6 +4054,26 @@ class PlaybackService : MediaSessionService() {
                 }
             }
         }
+    }
+
+    /**
+     * A seek to a loaded item doesn't restart a player that finished its window
+     * (STATE_ENDED) or was stopped by an error (STATE_IDLE). The latter is common
+     * after a long idle: Android reclaims the paused codec and the renderer
+     * fails (4006) as the app returns, so a queue jump or skip would move to the
+     * track and stay silent until play is pressed.
+     */
+    private fun reprepareAfterSeekIfStopped(reason: String) {
+        val state = player.playbackState
+        if (!PlaybackResumeLogic.requiresReprepareToResume(state)) return
+        Log.d(TAG, "$reason: re-preparing player from state=${playbackStateName(state)}")
+        logPlaybackDiagnostic(
+            DiagnosticLevel.INFO,
+            "seek_reprepare",
+            "Re-preparing player after a seek from a non-resumable state",
+            mapOf("reason" to reason, "playbackState" to playbackStateName(state)),
+        )
+        player.prepare()
     }
 
     fun previousTrack(force: Boolean = false) {
