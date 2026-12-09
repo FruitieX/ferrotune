@@ -340,7 +340,9 @@ struct SessionState {
     /// persisting heartbeat positions into the canonical queue races ordered
     /// queue mutations, but a client joining mid-song still needs the live
     /// position instead of the last explicitly persisted seek/transition.
-    latest_position_update: Option<SessionEvent>,
+    /// Kept with the time it arrived: native owners (the Android app, its Cast
+    /// handoff) report on changes only, so the snapshot can be minutes old.
+    latest_position_update: Option<(SessionEvent, Instant)>,
 }
 
 /// Manages per-session broadcast channels and connected clients for real-time SSE updates.
@@ -348,6 +350,57 @@ pub struct SessionManager {
     /// Map of session_id -> session state
     sessions: RwLock<HashMap<String, SessionState>>,
     diagnostics_requests: RwLock<HashMap<String, DiagnosticsRequestState>>,
+}
+
+/// A playing owner's position `elapsed` after it reported `event`.
+fn advance_position_update(event: SessionEvent, elapsed: Duration) -> SessionEvent {
+    match event {
+        SessionEvent::PositionUpdate {
+            current_index,
+            position_ms,
+            is_playing: true,
+            current_song_id,
+            current_song_title,
+            current_song_artist,
+        } => SessionEvent::PositionUpdate {
+            current_index,
+            position_ms: position_ms
+                .saturating_add(i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)),
+            is_playing: true,
+            current_song_id,
+            current_song_title,
+            current_song_artist,
+        },
+        other => other,
+    }
+}
+
+/// Keeps a position update within its song (`duration_secs`, when known).
+pub(crate) fn clamp_position_update(
+    event: SessionEvent,
+    duration_secs: Option<i64>,
+) -> SessionEvent {
+    match (event, duration_secs) {
+        (
+            SessionEvent::PositionUpdate {
+                current_index,
+                position_ms,
+                is_playing,
+                current_song_id,
+                current_song_title,
+                current_song_artist,
+            },
+            Some(duration_secs),
+        ) if duration_secs > 0 => SessionEvent::PositionUpdate {
+            current_index,
+            position_ms: position_ms.min(duration_secs.saturating_mul(1000)),
+            is_playing,
+            current_song_id,
+            current_song_title,
+            current_song_artist,
+        },
+        (event, _) => event,
+    }
 }
 
 impl Default for SessionManager {
@@ -409,19 +462,20 @@ impl SessionManager {
         let mut sessions = self.sessions.write().await;
         if let Some(state) = sessions.get_mut(session_id) {
             if matches!(event, SessionEvent::PositionUpdate { .. }) {
-                state.latest_position_update = Some(event.clone());
+                state.latest_position_update = Some((event.clone(), Instant::now()));
             }
             let _ = state.sender.send(event);
         }
     }
 
     /// Return the latest live owner position for an SSE client's initial
-    /// snapshot. Queue persistence remains the fallback after a server restart.
+    /// snapshot, advanced by the time since it was reported while playing (owners
+    /// report on changes, not on a timer). Callers clamp it to the song's length.
+    /// Queue persistence remains the fallback after a server restart.
     pub async fn latest_position_update(&self, session_id: &str) -> Option<SessionEvent> {
         let sessions = self.sessions.read().await;
-        sessions
-            .get(session_id)
-            .and_then(|state| state.latest_position_update.clone())
+        let (event, reported_at) = sessions.get(session_id)?.latest_position_update.clone()?;
+        Some(advance_position_update(event, reported_at.elapsed()))
     }
 
     /// Clear a session's in-memory state without ending its open SSE streams.
@@ -815,10 +869,14 @@ impl SessionManager {
 
 #[cfg(test)]
 mod tests {
-    use super::{DiagnosticsBundle, DiagnosticsFile, SessionEvent, SessionManager};
+    use super::{
+        advance_position_update, clamp_position_update, DiagnosticsBundle, DiagnosticsFile,
+        SessionEvent, SessionManager,
+    };
     use crate::api::ConnectedClientMetadata;
     use serde_json::json;
     use std::net::{IpAddr, Ipv4Addr};
+    use std::time::Duration;
 
     #[test]
     fn volume_change_serializes_client_id_when_present() {
@@ -1098,6 +1156,46 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    fn position_update(position_ms: i64, is_playing: bool) -> SessionEvent {
+        SessionEvent::PositionUpdate {
+            current_index: 3,
+            position_ms,
+            is_playing,
+            current_song_id: Some("song-3".to_string()),
+            current_song_title: None,
+            current_song_artist: None,
+        }
+    }
+
+    fn position_ms_of(event: &SessionEvent) -> i64 {
+        match event {
+            SessionEvent::PositionUpdate { position_ms, .. } => *position_ms,
+            _ => panic!("not a position update"),
+        }
+    }
+
+    #[test]
+    fn joining_snapshot_counts_the_time_since_a_playing_owner_reported() {
+        // Native owners report at track start and on changes only: a client
+        // joining 95 s later must not start that track from 0.
+        let advanced =
+            advance_position_update(position_update(1_200, true), Duration::from_secs(95));
+        assert_eq!(position_ms_of(&advanced), 96_200);
+
+        let paused =
+            advance_position_update(position_update(1_200, false), Duration::from_secs(95));
+        assert_eq!(position_ms_of(&paused), 1_200);
+    }
+
+    #[test]
+    fn joining_snapshot_stays_within_the_song() {
+        let clamped = clamp_position_update(position_update(400_000, true), Some(240));
+        assert_eq!(position_ms_of(&clamped), 240_000);
+
+        let unknown = clamp_position_update(position_update(400_000, true), None);
+        assert_eq!(position_ms_of(&unknown), 400_000);
     }
 
     #[tokio::test]

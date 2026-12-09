@@ -107,6 +107,12 @@ class CastPlaybackHandoffTest {
         val heartbeats = mutableListOf<SessionHeartbeatRequest>()
         val positions = mutableListOf<UpdateQueuePositionRequest>()
 
+        /** Position updates and heartbeats in the order they reached the server. */
+        val reports = mutableListOf<String>()
+
+        /** Where the server places a moved entry, when not where it was asked to. */
+        var placeAt: Int? = null
+
         /** The phone is offline: every call fails. */
         var offline = false
 
@@ -117,8 +123,10 @@ class CastPlaybackHandoffTest {
         override suspend fun updateQueuePosition(request: UpdateQueuePositionRequest): QueueSuccessResponse {
             checkOnline()
             positions += request
-            queue.currentIndex = request.currentIndex
-            return QueueSuccessResponse(success = true, newIndex = request.currentIndex.toLong())
+            val placed = placeAt ?: request.currentIndex
+            reports += "position $placed"
+            queue.currentIndex = placed
+            return QueueSuccessResponse(success = true, newIndex = placed.toLong())
         }
 
         override suspend fun sessionCommand(sessionId: String, request: SessionCommandRequest): SessionSuccessResponse {
@@ -130,6 +138,7 @@ class CastPlaybackHandoffTest {
         override suspend fun sessionHeartbeat(sessionId: String, request: SessionHeartbeatRequest): SessionSuccessResponse {
             checkOnline()
             heartbeats += request
+            reports += "heartbeat ${request.currentIndex}"
             return SessionSuccessResponse(success = true)
         }
     }
@@ -290,6 +299,29 @@ class CastPlaybackHandoffTest {
             assertEquals(4, harness.api.heartbeats.size)
             assertEquals(13, harness.api.positions.last().currentIndex)
             assertTrue(harness.api.heartbeats.all { it.clientId == receiver })
+        }
+    }
+
+    @Test
+    fun `a new track moves the server queue before the heartbeat tells followers`() = runTest {
+        casting { harness ->
+            harness.cast.playItem(10, positionMs = 1_000)
+            runCurrent()
+            harness.api.reports.clear()
+
+            // Followers read the queue when the heartbeat's positionUpdate
+            // arrives; it must already be on the new entry.
+            harness.cast.playItem(11)
+            runCurrent()
+            assertEquals(listOf("position 13", "heartbeat 13"), harness.api.reports)
+
+            // The server placed the entry elsewhere: the heartbeat names
+            // where it is now.
+            harness.api.reports.clear()
+            harness.api.placeAt = 20
+            harness.cast.playItem(12)
+            runCurrent()
+            assertEquals(listOf("position 20", "heartbeat 20"), harness.api.reports.take(2))
         }
     }
 

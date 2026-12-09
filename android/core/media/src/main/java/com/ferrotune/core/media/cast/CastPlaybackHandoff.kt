@@ -522,20 +522,28 @@ class CastPlaybackHandoff internal constructor(
             if (!trackChanged && !playChanged && !jumped) return
             reported = status
             reportedAtMs = now
-            if (!heartbeat(status, status.isPlaying)) {
-                // Offline: report again on the next status change.
-                reported = null
-                return
-            }
+            // A new track moves the server queue's current entry before the
+            // heartbeat goes out: followers answer the heartbeat's
+            // positionUpdate by reading the queue, and a queue still on the
+            // old entry left them a song behind.
             val index = status.queuePosition
+            var heartbeatStatus = status
             if (trackChanged && index != null) {
                 val newIndex = updatePosition(index, status.positionMs)
-                if (newIndex == null) reported = null
-                if (newIndex != null && newIndex != index) {
+                if (newIndex == null) {
+                    // Offline: report again on the next status change.
+                    reported = null
+                    return
+                }
+                if (newIndex != index) {
+                    heartbeatStatus = status.copy(queuePosition = newIndex)
                     // The server placed the entry elsewhere (up next moved):
                     // relabel the receiver's queue.
                     launchQueueOp("position moved") { syncReceiver("server moved the current entry") }
                 }
+            }
+            if (!heartbeat(heartbeatStatus, status.isPlaying)) {
+                reported = null
             }
         }
 

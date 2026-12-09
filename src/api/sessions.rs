@@ -1009,19 +1009,39 @@ pub async fn session_events(
         (0, 0)
     };
 
-    // Build initial state to send immediately
-    let initial_event = state
+    // Build initial state to send immediately. The live snapshot is advanced
+    // to now while playing; keep it within the song so a stale report (the
+    // owner went quiet) never puts a joining client past the end.
+    let live_event = state
         .session_manager
         .latest_position_update(&session.id)
-        .await
-        .unwrap_or(SessionEvent::PositionUpdate {
-            current_index,
-            position_ms,
-            is_playing: session.is_playing,
-            current_song_id: session.current_song_id,
-            current_song_title: session.current_song_title,
-            current_song_artist: session.current_song_artist,
-        });
+        .await;
+    let live_event = match live_event {
+        Some(event) => {
+            let duration_secs = match &event {
+                SessionEvent::PositionUpdate {
+                    current_song_id: Some(song_id),
+                    is_playing: true,
+                    ..
+                } => crate::db::repo::browse::get_song_by_id(&state.database, song_id)
+                    .await
+                    .ok()
+                    .flatten()
+                    .map(|song| song.duration),
+                _ => None,
+            };
+            Some(crate::api::clamp_position_update(event, duration_secs))
+        }
+        None => None,
+    };
+    let initial_event = live_event.unwrap_or(SessionEvent::PositionUpdate {
+        current_index,
+        position_ms,
+        is_playing: session.is_playing,
+        current_song_id: session.current_song_id,
+        current_song_title: session.current_song_title,
+        current_song_artist: session.current_song_artist,
+    });
 
     // Send current ownership info so reconnecting clients can correct stale
     // isAudioOwner state (e.g. after the background inactivity timeout cleared
