@@ -38,7 +38,7 @@ class FerrotunePushService : FirebaseMessagingService() {
 
     @Inject lateinit var accounts: Accounts
 
-    override fun onNewToken(token: String) {
+    override fun onRegistered(token: String) {
         runBlocking { registrar.register(token) }
     }
 

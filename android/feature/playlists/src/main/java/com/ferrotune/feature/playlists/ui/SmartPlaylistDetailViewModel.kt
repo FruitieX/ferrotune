@@ -71,7 +71,7 @@ class SmartPlaylistDetailViewModel @Inject constructor(
     // A randomly sorted playlist shuffles with this seed, so pages continue one order
     private val randomSeed = Random.nextLong(0, MAX_SAFE_SEED)
 
-    @OptIn(kotlinx.coroutines.FlowPreview::class)
+    @OptIn(kotlinx.coroutines.FlowPreview::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val songs: Flow<PagingData<SongResponse>> = combine(
         state.map { it.sort to it.sortDir }.distinctUntilChanged(),
         filter.debounce { if (it.isBlank()) 0L else 300L }.distinctUntilChanged(),

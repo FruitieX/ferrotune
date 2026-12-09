@@ -88,7 +88,7 @@ class AppViewModel @Inject constructor(
                     if (accountId != null) {
                         restorePlaybackSession()
                         runCatching { serverPreferences.ensureLoaded() }
-                        pushRegistrar.register()
+                        pushRegistrar.requestRegistration()
                     }
                 }
         }

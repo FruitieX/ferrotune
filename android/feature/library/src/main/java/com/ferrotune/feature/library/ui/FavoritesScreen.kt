@@ -154,6 +154,7 @@ class FavoritesViewModel @Inject constructor(
     private val filter = MutableStateFlow("")
     private val sortReady = MutableStateFlow(false)
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val songs: Flow<PagingData<SongResponse>> = combine(
         state.map { it.songSort }.distinctUntilChanged(),
         state.map { it.songSortDir }.distinctUntilChanged(),
@@ -168,6 +169,7 @@ class FavoritesViewModel @Inject constructor(
         }
         .cachedIn(viewModelScope)
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val albums: Flow<PagingData<AlbumResponse>> = combine(
         state.map { it.albumSort }.distinctUntilChanged(),
         state.map { it.albumSortDir }.distinctUntilChanged(),
@@ -182,6 +184,7 @@ class FavoritesViewModel @Inject constructor(
         }
         .cachedIn(viewModelScope)
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val artists: Flow<PagingData<ArtistResponse>> = combine(
         state.map { it.artistSort }.distinctUntilChanged(),
         state.map { it.artistSortDir }.distinctUntilChanged(),

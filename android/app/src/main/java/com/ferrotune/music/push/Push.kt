@@ -12,8 +12,6 @@ import com.google.firebase.FirebaseOptions
 import com.google.firebase.messaging.FirebaseMessaging
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.coroutines.resume
-import kotlinx.coroutines.suspendCancellableCoroutine
 
 /**
  * Firebase Cloud Messaging, which lets the server wake this app for a remote
@@ -45,18 +43,30 @@ class PushRegistrar @Inject constructor(
     private val apiProvider: FerrotuneApiProvider,
     private val accounts: Accounts,
 ) {
-    /** Registers [token] (or the current one) if the server can send pushes. */
-    suspend fun register(token: String? = null) {
+    /**
+     * Asks FCM for this install's registration if the server can send pushes.
+     * FCM hands the token to [FerrotunePushService.onRegistered] (also when it
+     * rotates later), which passes it on to [register].
+     */
+    suspend fun requestRegistration() {
         if (!PushConfig.isConfigured) return
         runCatching {
+            if (!serverSendsPushes()) return
+            FirebaseMessaging.getInstance().register()
+        }
+    }
+
+    /** Tells the active account's server that [token] wakes this install. */
+    suspend fun register(token: String) {
+        if (!PushConfig.isConfigured) return
+        runCatching {
+            if (!serverSendsPushes()) return
             val api = apiProvider.requireApi()
-            if (!apiCall { api.ping() }.pushEnabled) return
-            val fcmToken = token ?: currentToken() ?: return
             apiCall {
                 api.registerPushDevice(
                     PushDeviceRequest(
                         clientId = accounts.clientId(),
-                        token = fcmToken,
+                        token = token,
                         deviceLabel = Build.MODEL,
                     ),
                 )
@@ -73,9 +83,8 @@ class PushRegistrar @Inject constructor(
         }
     }
 
-    private suspend fun currentToken(): String? = suspendCancellableCoroutine { continuation ->
-        FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
-            continuation.resume(if (task.isSuccessful) task.result else null)
-        }
+    private suspend fun serverSendsPushes(): Boolean {
+        val api = apiProvider.requireApi()
+        return apiCall { api.ping() }.pushEnabled
     }
 }

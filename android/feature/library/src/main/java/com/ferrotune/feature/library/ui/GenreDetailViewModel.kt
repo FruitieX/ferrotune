@@ -68,7 +68,7 @@ class GenreDetailViewModel @Inject constructor(
     private val filter = MutableStateFlow("")
     private val sortReady = MutableStateFlow(false)
 
-    @OptIn(kotlinx.coroutines.FlowPreview::class)
+    @OptIn(kotlinx.coroutines.FlowPreview::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val songs: Flow<PagingData<SongResponse>> = combine(
         state.map { it.sort to it.sortDir }.distinctUntilChanged(),
         filter.debounce { if (it.isBlank()) 0L else 300L }.distinctUntilChanged(),

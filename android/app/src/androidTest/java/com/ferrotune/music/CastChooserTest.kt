@@ -29,7 +29,7 @@ class CastChooserTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                val button = MediaRouteButton(activity).apply { setAlwaysVisible(true) }
+                val button = MediaRouteButton(activity)
                 CastButtonFactory.setUpMediaRouteButton(activity, button)
                 activity.addContentView(button, ViewGroup.LayoutParams(64, 64))
 

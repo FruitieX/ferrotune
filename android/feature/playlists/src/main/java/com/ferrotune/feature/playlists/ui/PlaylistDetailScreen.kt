@@ -425,7 +425,7 @@ fun PlaylistDetailScreen(
                                     slotPx = slotPx,
                                     onSlotMeasured = { slotPx = it },
                                     targetIndexAtPointer = ::entryIndexAtPointer,
-                                    onMove = { slots -> viewModel.moveEntry(entry, entry.position.toInt() + slots) },
+                                    onMove = { slots -> viewModel.moveEntry(entry, entry.position + slots) },
                                 ) {
                                     EntryContent(entry, index, Modifier.weight(1f))
                                 }
@@ -452,7 +452,7 @@ fun PlaylistDetailScreen(
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    EntryContent(floating, floating.position.toInt(), Modifier.weight(1f))
+                    EntryContent(floating, floating.position, Modifier.weight(1f))
                     DragHandleIcon(title = null)
                 }
             }

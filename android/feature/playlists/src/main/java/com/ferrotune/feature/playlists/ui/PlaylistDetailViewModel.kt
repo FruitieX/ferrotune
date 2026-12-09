@@ -86,7 +86,7 @@ class PlaylistDetailViewModel @Inject constructor(
     private val filter = MutableStateFlow("")
     private val sortReady = MutableStateFlow(false)
 
-    @OptIn(kotlinx.coroutines.FlowPreview::class)
+    @OptIn(kotlinx.coroutines.FlowPreview::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val entries: Flow<PagingData<PlaylistSongEntry>> = combine(
         state.map { Triple(it.sort, it.sortDir, it.revision) }.distinctUntilChanged(),
         filter.debounce { if (it.isBlank()) 0L else 300L }.distinctUntilChanged(),

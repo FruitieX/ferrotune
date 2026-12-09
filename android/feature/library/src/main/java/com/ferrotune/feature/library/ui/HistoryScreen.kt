@@ -135,6 +135,7 @@ class HistoryViewModel @Inject constructor(
     }
 
     /** History rows as songs, so the list shares the app-wide song row. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val entries: Flow<PagingData<SongResponse>> = combine(
         state.map { it.songSort }.distinctUntilChanged(),
         state.map { it.songSortDir }.distinctUntilChanged(),
