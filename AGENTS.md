@@ -452,8 +452,9 @@ overrides it), `android/core/media/.../cast/CastManager.kt` and the Tauri
 plugin's `CastOptionsProvider`. The phone or tab still relays commands,
 queue extensions and play reports. Preview it in a browser with `?demo`
 (`&state=paused|buffering&cover=<url>&accent=%23rrggbb`); e2e:
-`client/e2e/cast-receiver.spec.ts` (fake CAF SDK, real server). An unpublished
-receiver only runs on Cast devices registered in the console.
+`client/e2e/cast-receiver.spec.ts` (fake CAF SDK, real server). The app is
+published, so every Cast device runs it; changes deploy with the Pages workflow
+and need no console step.
 
 ### Frontend Queue Helpers (`client/src/lib/queue/`)
 
