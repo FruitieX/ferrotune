@@ -50,4 +50,14 @@ class WaveformTransitionTest {
         // One second per sweep at web speed, plus the gap.
         assertEquals(WAVE_END + WAVE_GAP, elapsed, 0.05f)
     }
+
+    @Test
+    fun `track changes sweep only once the screen has settled in the foreground`() {
+        // Stopped: the change happened in the background.
+        assertTrue(!shouldSweepTrackChange(visibleSinceMs = null, nowMs = 10_000))
+        // Just resumed: catching up on a change made while away.
+        assertTrue(!shouldSweepTrackChange(visibleSinceMs = 10_000, nowMs = 10_050))
+        // Watching: a live transition.
+        assertTrue(shouldSweepTrackChange(visibleSinceMs = 10_000, nowMs = 10_000 + FOREGROUND_SETTLE_MS))
+    }
 }

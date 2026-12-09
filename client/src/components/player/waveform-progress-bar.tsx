@@ -19,6 +19,7 @@ import { FLAT_BAR_HEIGHT } from "@/lib/store/waveform";
 import { SimpleProgressBar } from "@/components/player/simple-progress-bar";
 import { ProgressTimeOverlay } from "@/components/player/progress-time-overlay";
 import { formatDuration } from "@/lib/utils/format";
+import { isSettledInForeground } from "@/lib/utils/foreground";
 import {
   PROGRESS_UPDATE_INTERVAL_MS,
   TOUCH_PROGRESS_PREVIEW_DURATION_MS,
@@ -362,7 +363,9 @@ export function WaveformProgressBar({
   });
 
   // Handle track changes — animate crossfade between tracks
-  // Skip animation on initial mount (show waveform immediately)
+  // Skip animation on initial mount (show waveform immediately), and for
+  // changes that happened while the page was hidden: those surface when it
+  // comes back and shouldn't replay a transition the listener never saw.
   const hasMountedRef = useRef(false);
   useEffect(() => {
     const a = anim.current;
@@ -373,7 +376,7 @@ export function WaveformProgressBar({
     }
     if (trackId === a.trackId) return;
 
-    if (!active) {
+    if (!active || !isSettledInForeground()) {
       a.trackId = trackId;
       return;
     }

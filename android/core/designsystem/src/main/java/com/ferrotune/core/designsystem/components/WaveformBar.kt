@@ -1,5 +1,6 @@
 package com.ferrotune.core.designsystem.components
 
+import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -35,6 +37,9 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlin.math.max
 import kotlinx.coroutines.delay
 
@@ -68,7 +73,9 @@ internal fun progressTooltipsCollide(
  *
  * Empty [heights] draw flat bars (still loading). When [trackKey] changes, the
  * bars run the web's sweep: the previous track's waveform flattens behind a
- * moving front and the new one rises behind a second front.
+ * moving front and the new one rises behind a second front. Only changes that
+ * happen while the screen is in front of the listener sweep; one the app learns
+ * about on returning from the background just shows the new waveform.
  */
 @Composable
 fun WaveformBar(
@@ -91,9 +98,26 @@ fun WaveformBar(
     var outProgress by remember { mutableFloatStateOf(0f) }
     var inProgress by remember { mutableFloatStateOf(0f) }
     var seenKey by remember { mutableStateOf(trackKey) }
+    // Uptime when the screen last started; null while stopped. Composition is
+    // paused while stopped, so a change made in the background is seen right
+    // after ON_START, inside the settle window.
+    val visibleSince = remember { longArrayOf(-1L) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> visibleSince[0] = SystemClock.uptimeMillis()
+                Lifecycle.Event.ON_STOP -> visibleSince[0] = -1L
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     if (trackKey != seenKey) {
         // A first key (nothing shown yet) appears without a sweep, like the web on mount.
-        if (seenKey != null) {
+        val since = visibleSince[0].takeIf { it >= 0 }
+        if (seenKey != null && shouldSweepTrackChange(since, SystemClock.uptimeMillis())) {
             outgoing = lastHeights
             outProgress = 0.001f
             inProgress = 0f

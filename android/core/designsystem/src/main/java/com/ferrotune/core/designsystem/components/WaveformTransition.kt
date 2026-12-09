@@ -71,4 +71,20 @@ fun advanceWaveformTransition(outProgress: Float, inProgress: Float, deltaSecond
     return out to inP
 }
 
+/**
+ * How long after the app comes to the foreground a track change still counts
+ * as catching up (the engine, session stream and queue report what happened
+ * while the app was away) rather than one the listener watched (web
+ * `FOREGROUND_SETTLE_MS`).
+ */
+const val FOREGROUND_SETTLE_MS = 3_000L
+
+/**
+ * Whether a track change seen at [nowMs] gets the sweep: only when the screen
+ * has been visible (since [visibleSinceMs], null while stopped) long enough
+ * that the change happened in front of the listener.
+ */
+fun shouldSweepTrackChange(visibleSinceMs: Long?, nowMs: Long): Boolean =
+    visibleSinceMs != null && nowMs - visibleSinceMs >= FOREGROUND_SETTLE_MS
+
 private fun easeOutCubic(t: Float): Float = 1f - (1f - t).pow(3)
