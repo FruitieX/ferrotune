@@ -25,7 +25,9 @@ AppCompat theme failures.
 
 `test-gestures` installs a separate Compose test APK and verifies that queue
 handle dragging moves the song without opening its context menu, while a
-long press on the song content still opens the menu. It also verifies the
+long press on the song content still opens the menu, and that song and queue
+rows play only from the cover column or a double tap (a single tap elsewhere
+only shows the play hint). It also verifies the
 animated insertion preview before the move is committed. The fixture uses
 fake song data. It also taps the feedback button and checks that the screen
 capture finishes and opens the report form. All three tasks select an emulator and reject a physical-device

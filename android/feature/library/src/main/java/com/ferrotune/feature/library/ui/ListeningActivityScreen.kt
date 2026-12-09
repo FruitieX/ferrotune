@@ -84,7 +84,7 @@ class ListeningActivityViewModel @Inject constructor(
 /**
  * Recent listening, one row per play (web "Manage listening history" with
  * plays combined): when, how much was heard, and whether it was scrobbled.
- * Tap plays the song; long-press opens the song menu.
+ * Tapping the cover (or double-tapping) plays the song; long-press opens the song menu.
  */
 @Composable
 fun ListeningActivityScreen(
@@ -148,7 +148,7 @@ fun ListeningActivityScreen(
                                 duration = item.eventAtMs?.let { activityTime(it, timePattern) },
                                 isCurrent = nowPlaying.songId == song.id,
                                 isPlaying = nowPlaying.songId == song.id && nowPlaying.isPlaying,
-                                onClick = { actions.playSong(song.id) },
+                                onPlay = { actions.playSong(song.id) },
                                 onLongClick = { songMenu.open(song.toMenuTarget()) },
                             )
                         }

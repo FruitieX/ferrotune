@@ -9,10 +9,14 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
+import com.ferrotune.core.designsystem.components.PLAY_ZONE_TAG
 import com.ferrotune.core.network.generated.SongResponse
 import com.ferrotune.feature.player.data.QueueEntry
 import org.junit.Assert.assertEquals
@@ -88,6 +92,25 @@ class QueueRowGestureTest {
             assertEquals(1, movedSlots)
             assertEquals(0, menus)
         }
+    }
+
+    @Test fun tapOnTitleDoesNotJump() {
+        showRow()
+        compose.onNodeWithText("Test song").performClick()
+        compose.waitForIdle()
+        assertEquals(0, plays)
+    }
+
+    @Test fun tapOnCoverJumps() {
+        showRow()
+        compose.onNodeWithTag(PLAY_ZONE_TAG).performClick()
+        compose.runOnIdle { assertEquals(1, plays) }
+    }
+
+    @Test fun doubleTapOnTitleJumps() {
+        showRow()
+        compose.onNodeWithText("Test song").performTouchInput { doubleClick() }
+        compose.runOnIdle { assertEquals(1, plays) }
     }
 
     @Test fun songContentStillOpensMenuOnLongPress() {

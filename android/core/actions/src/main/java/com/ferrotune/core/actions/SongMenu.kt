@@ -146,9 +146,10 @@ fun rememberNowPlaying(): NowPlaying {
 }
 
 /**
- * The web song row for a [SongResponse]: tap plays (or toggles selection while
- * selecting), long-press opens [menu] (or toggles selection), and the current
- * track shows the now-playing bars.
+ * The web song row for a [SongResponse]: tapping the cover/index column or
+ * double-tapping plays (a single tap elsewhere hints at the cover, see
+ * [TrackRow]), long-press opens [menu]; while selecting, taps and long-presses
+ * toggle selection. The current track shows the now-playing bars.
  */
 @Composable
 fun SongListRow(
@@ -196,7 +197,8 @@ fun SongListRow(
         details = columns?.let { songColumnDetails(song, it, likeCount = flags.likes.count) },
         coverModel = coverModel(song.coverArtData, song.coverArt, CoverSize.SMALL),
         coverSeed = song.album ?: song.title,
-        onClick = { if (selecting) selection.toggle(song.id) else onPlay() },
+        onClick = { selection?.toggle(song.id) },
+        onPlay = onPlay,
         onLongClick = {
             if (selecting) {
                 selection.toggle(song.id)

@@ -104,6 +104,13 @@ import com.ferrotune.core.actions.coverModel
 import com.ferrotune.core.actions.rememberSongMenuState
 import com.ferrotune.core.actions.toMenuTarget
 import com.ferrotune.core.designsystem.components.CoverArt
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.layout.fillMaxHeight
+import com.ferrotune.core.designsystem.components.rememberPlayHintState
+import com.ferrotune.core.designsystem.components.PlayHintOverlay
+import com.ferrotune.core.designsystem.components.PLAY_ZONE_TAG
 import com.ferrotune.core.designsystem.components.EmptyState
 import com.ferrotune.core.designsystem.components.MediaAction
 import com.ferrotune.core.designsystem.components.NowPlayingBars
@@ -653,6 +660,12 @@ internal fun QueueRow(
     var handleCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var rowCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val song = entry.song
+    val hint = rememberPlayHintState()
+    val haptics = LocalHapticFeedback.current
+    val playNow: () -> Unit = {
+        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+        onPlay()
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -708,31 +721,45 @@ internal fun QueueRow(
                     },
                     rowShape,
                 )
-                .then(if (isCurrent) Modifier.border(1.dp, colors.primary.copy(alpha = 0.2f), shape) else Modifier)
-                .padding(start = 8.dp),
+                .then(if (isCurrent) Modifier.border(1.dp, colors.primary.copy(alpha = 0.2f), shape) else Modifier),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             // Keep the handle outside the clickable content so its long press
-            // cannot also open the song menu.
+            // cannot also open the song menu. Like song rows (TrackRow), only the
+            // cover column or a double tap jumps; a single tap elsewhere hints at
+            // the cover, so a stray tap doesn't skip the playing song.
             Row(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxSize()
-                    .combinedClickable(onClick = onPlay, onLongClick = onLongPress),
+                    .combinedClickable(onClick = hint::show, onLongClick = onLongPress, onDoubleClick = playNow),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (isCurrent) {
-                    NowPlayingBars(isAnimating = isPlaying, modifier = Modifier.width(20.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .combinedClickable(onClickLabel = "Play", onClick = playNow, onLongClick = onLongPress)
+                        .testTag(PLAY_ZONE_TAG)
+                        .padding(start = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (isCurrent) {
+                        NowPlayingBars(isAnimating = isPlaying, modifier = Modifier.width(20.dp))
+                    }
+                    Box(modifier = Modifier.size(40.dp)) {
+                        CoverArt(
+                            model = coverModel(song.coverArtData, song.coverArt, CoverSize.SMALL),
+                            contentDescription = null,
+                            seed = song.album ?: song.title,
+                            shape = RoundedCornerShape(4.dp),
+                            modifier = Modifier.size(40.dp),
+                        )
+                        PlayHintOverlay(hint, shape = RoundedCornerShape(4.dp))
+                    }
                 }
-                CoverArt(
-                    model = coverModel(song.coverArtData, song.coverArt, CoverSize.SMALL),
-                    contentDescription = null,
-                    seed = song.album ?: song.title,
-                    shape = RoundedCornerShape(4.dp),
-                    modifier = Modifier.size(40.dp),
-                )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = song.title,

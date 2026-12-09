@@ -271,7 +271,7 @@ private fun DirectoryList(
                             ).joinToString(" • ").ifEmpty { child.suffix?.uppercase() },
                             coverModel = coverModel(child.coverArtData, child.coverArt, CoverSize.SMALL),
                             coverSeed = child.album ?: child.title,
-                            onClick = { viewModel.playFile(child, index) },
+                            onPlay = { viewModel.playFile(child, index) },
                             onLongClick = { songMenu.open(child.toMenuTarget()) },
                             isCurrent = current,
                             isPlaying = current && nowPlaying.isPlaying,

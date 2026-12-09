@@ -27,6 +27,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,8 +46,14 @@ val TrackRowWithDetailsHeight = 70.dp
  * Touch variant of the web `SongRow`/`MediaRow`: an optional index column
  * (track number, now-playing bars, or the selection checkbox), a 40dp cover,
  * title and muted subtitle, and right-aligned metadata such as the duration.
- * Tapping plays, long-pressing opens the action sheet; the current track is
- * tinted and highlighted like the web row.
+ * Long-pressing opens the action sheet; the current track is tinted and
+ * highlighted like the web row.
+ *
+ * With [onPlay] (song rows, where playing replaces the queue) only the index
+ * and cover column or a double tap plays, like the web row on touch, so stray
+ * taps can't replace the queue; a single tap elsewhere fades a play hint in
+ * over the cover. Without it (or while selecting) a tap anywhere is [onClick].
+ * A row that shows neither index nor cover plays on a single tap.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -53,8 +62,9 @@ fun TrackRow(
     subtitle: String?,
     coverModel: Any?,
     coverSeed: String,
-    onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onClick: () -> Unit = {},
+    onPlay: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     index: Int? = null,
     showIndexColumn: Boolean = index != null,
@@ -76,12 +86,30 @@ fun TrackRow(
         isCurrent -> colors.surfaceContainerHighest.copy(alpha = 0.3f)
         else -> Color.Transparent
     }
+    val hint = rememberPlayHintState()
+    val haptics = LocalHapticFeedback.current
+    val showIndex = showIndexColumn || selectionActive
+    val hasLead = showIndex || showCover
+    val play = onPlay?.takeIf { !selectionActive }
+    val playNow: () -> Unit = {
+        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+        play?.invoke()
+    }
+    val rowClick: () -> Unit = when {
+        play == null -> onClick
+        hasLead -> hint::show
+        else -> playNow
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(if (details.isNullOrBlank()) TrackRowHeight else TrackRowWithDetailsHeight)
             .background(background)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .combinedClickable(
+                onClick = rowClick,
+                onLongClick = onLongClick,
+                onDoubleClick = if (play != null && hasLead) playNow else null,
+            )
             .alpha(if (dimmed) 0.45f else 1f),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -95,40 +123,76 @@ fun TrackRow(
         Row(
             modifier = Modifier
                 .weight(1f)
-                .padding(start = 14.dp, end = 16.dp),
+                .padding(start = if (hasLead) 0.dp else 14.dp, end = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            if (showIndexColumn || selectionActive) {
-                Box(modifier = Modifier.width(28.dp), contentAlignment = Alignment.Center) {
-                    when {
-                        selectionActive -> Checkbox(
-                            checked = selected,
-                            onCheckedChange = null,
-                            modifier = Modifier.size(20.dp),
+            if (hasLead) {
+                // The play zone spans the row's height from its start edge to the
+                // end of the cover, a much bigger target than the 40dp cover.
+                Row(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .then(
+                            if (play != null) {
+                                Modifier
+                                    .combinedClickable(
+                                        onClickLabel = "Play",
+                                        onClick = playNow,
+                                        onLongClick = onLongClick,
+                                    )
+                                    .testTag(PLAY_ZONE_TAG)
+                            } else {
+                                Modifier
+                            },
                         )
+                        .padding(start = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    if (showIndex) {
+                        Box(modifier = Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+                            val hintOnIndex = !showCover && hint.isVisible
+                            when {
+                                selectionActive -> Checkbox(
+                                    checked = selected,
+                                    onCheckedChange = null,
+                                    modifier = Modifier.size(20.dp),
+                                )
 
-                        isCurrent -> NowPlayingBars(isAnimating = isPlaying)
+                                isCurrent -> NowPlayingBars(
+                                    isAnimating = isPlaying,
+                                    modifier = Modifier.alpha(if (hintOnIndex) 0f else 1f),
+                                )
 
-                        index != null -> Text(
-                            text = index.toString(),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                        )
+                                index != null -> Text(
+                                    text = index.toString(),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    modifier = Modifier.alpha(if (hintOnIndex) 0f else 1f),
+                                )
+                            }
+                            if (!showCover) {
+                                PlayHintOverlay(hint, shape = null, iconTint = colors.primary)
+                            }
+                        }
+                    }
+                    if (showCover) {
+                        Box(modifier = Modifier.size(40.dp)) {
+                            CoverArt(
+                                model = coverModel,
+                                contentDescription = null,
+                                seed = coverSeed,
+                                shape = coverShape,
+                                placeholder = coverPlaceholder,
+                                modifier = Modifier.size(40.dp),
+                            )
+                            PlayHintOverlay(hint, shape = coverShape)
+                        }
                     }
                 }
-            }
-            if (showCover) {
-                CoverArt(
-                    model = coverModel,
-                    contentDescription = null,
-                    seed = coverSeed,
-                    shape = coverShape,
-                    placeholder = coverPlaceholder,
-                    modifier = Modifier.size(40.dp),
-                )
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(

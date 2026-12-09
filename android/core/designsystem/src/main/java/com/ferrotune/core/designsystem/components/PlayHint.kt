@@ -1,0 +1,99 @@
+package com.ferrotune.core.designsystem.components
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+
+/** Test tag of a song row's play zone (index/now-playing and cover column). */
+const val PLAY_ZONE_TAG = "play-zone"
+
+/** How long the play hint stays fully visible before it fades out. */
+const val PLAY_HINT_HOLD_MS = 900L
+
+/**
+ * Song rows play only from their cover (and index) column or a double tap, so
+ * a stray tap can't replace the queue (web `MediaRow` on touch). A single tap
+ * elsewhere calls [show], which fades a play button in over the cover to point
+ * at where playback starts, then fades it out again.
+ */
+@Stable
+class PlayHintState internal constructor() {
+    internal val alpha = Animatable(0f)
+    internal var requests by mutableIntStateOf(0)
+
+    /** Whether the hint is (partly) visible; for tests and semantics. */
+    val isVisible: Boolean get() = alpha.value > 0f
+
+    fun show() {
+        requests++
+    }
+}
+
+@Composable
+fun rememberPlayHintState(): PlayHintState {
+    val state = remember { PlayHintState() }
+    // Each request restarts the effect, so repeated taps keep the hint up.
+    LaunchedEffect(state, state.requests) {
+        if (state.requests == 0) return@LaunchedEffect
+        state.alpha.animateTo(1f, tween(durationMillis = 150))
+        delay(PLAY_HINT_HOLD_MS)
+        state.alpha.animateTo(0f, tween(durationMillis = 350))
+    }
+    return state
+}
+
+/**
+ * The hint itself: a dimmed play button filling its parent (the cover), or
+ * with [shape] null a bare play icon in [iconTint] (an index column).
+ */
+@Composable
+fun BoxScope.PlayHintOverlay(
+    state: PlayHintState,
+    shape: Shape?,
+    iconTint: Color = Color.White,
+    iconSize: Dp = 22.dp,
+) {
+    if (!state.isVisible) return
+    Box(
+        modifier = Modifier
+            .matchParentSize()
+            .graphicsLayer { alpha = state.alpha.value }
+            .then(
+                if (shape != null) {
+                    Modifier.clip(shape).background(Color.Black.copy(alpha = 0.45f))
+                } else {
+                    Modifier
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Filled.PlayArrow,
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size(iconSize),
+        )
+    }
+}

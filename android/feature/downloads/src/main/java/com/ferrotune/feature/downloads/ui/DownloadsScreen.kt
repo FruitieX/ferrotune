@@ -212,7 +212,7 @@ fun DownloadsScreen(
                             subtitle = listOfNotNull(song.artist, song.album).joinToString(" • "),
                             coverModel = inlineCoverModel(song.coverArtData),
                             coverSeed = song.albumId ?: song.songId,
-                            onClick = { viewModel.play(song.songId) },
+                            onPlay = { viewModel.play(song.songId) },
                             onLongClick = { songSheet = song },
                             isCurrent = isCurrent,
                             isPlaying = isCurrent && nowPlaying.isPlaying,
