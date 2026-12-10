@@ -107,11 +107,10 @@ import com.ferrotune.core.actions.toMenuTarget
 import com.ferrotune.core.designsystem.components.CoverArt
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.fillMaxHeight
 import com.ferrotune.core.designsystem.components.rememberPlayHintState
 import com.ferrotune.core.designsystem.components.PlayHintOverlay
-import com.ferrotune.core.designsystem.components.PLAY_ZONE_TAG
+import com.ferrotune.core.designsystem.components.playZone
 import com.ferrotune.core.designsystem.components.EmptyState
 import com.ferrotune.core.designsystem.components.MediaAction
 import com.ferrotune.core.designsystem.components.NowPlayingBars
@@ -753,8 +752,7 @@ internal fun QueueRow(
                 Row(
                     modifier = Modifier
                         .fillMaxHeight()
-                        .combinedClickable(onClickLabel = "Play", onClick = playNow, onLongClick = onLongPress)
-                        .testTag(PLAY_ZONE_TAG)
+                        .playZone(hint, onPlay = playNow, onLongClick = onLongPress)
                         .padding(start = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),

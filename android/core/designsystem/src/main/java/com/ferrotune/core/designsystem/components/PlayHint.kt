@@ -3,6 +3,9 @@ package com.ferrotune.core.designsystem.components
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.size
@@ -22,6 +25,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -41,10 +45,17 @@ const val PLAY_HINT_HOLD_MS = 900L
 @Stable
 class PlayHintState internal constructor() {
     internal val alpha = Animatable(0f)
+    internal val pressAlpha = Animatable(0f)
     internal var requests by mutableIntStateOf(0)
 
+    /** Presses on the play zone (see [playZone]). */
+    val interactionSource = MutableInteractionSource()
+
+    /** How visible the hint is: after a tap elsewhere, or while the play zone is pressed. */
+    internal val visibility: Float get() = maxOf(alpha.value, pressAlpha.value)
+
     /** Whether the hint is (partly) visible; for tests and semantics. */
-    val isVisible: Boolean get() = alpha.value > 0f
+    val isVisible: Boolean get() = visibility > 0f
 
     fun show() {
         requests++
@@ -61,8 +72,30 @@ fun rememberPlayHintState(): PlayHintState {
         delay(PLAY_HINT_HOLD_MS)
         state.alpha.animateTo(0f, tween(durationMillis = 350))
     }
+    val pressed by state.interactionSource.collectIsPressedAsState()
+    LaunchedEffect(state, pressed) {
+        state.pressAlpha.animateTo(
+            if (pressed) 1f else 0f,
+            tween(durationMillis = if (pressed) 60 else 250),
+        )
+    }
     return state
 }
+
+/**
+ * The play zone's tap target. It draws no ripple: a ripple fills the zone as a
+ * hard-edged block across the row (and past rounded card corners). The cover
+ * dims under the play button while pressed instead, like the web cover's
+ * `active:brightness-75`.
+ */
+fun Modifier.playZone(state: PlayHintState, onPlay: () -> Unit, onLongClick: (() -> Unit)?): Modifier =
+    combinedClickable(
+        interactionSource = state.interactionSource,
+        indication = null,
+        onClickLabel = "Play",
+        onClick = onPlay,
+        onLongClick = onLongClick,
+    ).testTag(PLAY_ZONE_TAG)
 
 /**
  * The hint itself: a dimmed play button filling its parent (the cover), or
@@ -79,7 +112,7 @@ fun BoxScope.PlayHintOverlay(
     Box(
         modifier = Modifier
             .matchParentSize()
-            .graphicsLayer { alpha = state.alpha.value }
+            .graphicsLayer { alpha = state.visibility }
             .then(
                 if (shape != null) {
                     Modifier.clip(shape).background(Color.Black.copy(alpha = 0.45f))
