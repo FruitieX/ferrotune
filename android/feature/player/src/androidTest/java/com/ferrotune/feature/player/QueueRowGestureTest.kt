@@ -16,6 +16,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import com.ferrotune.core.designsystem.components.PLAY_ZONE_TAG
 import com.ferrotune.core.network.generated.SongResponse
 import com.ferrotune.feature.player.data.QueueEntry
@@ -30,6 +32,7 @@ class QueueRowGestureTest {
     private var plays = 0
     private var movedSlots = 0
     private var movedFrom = -1L
+    private var removes = 0
     private val position = mutableLongStateOf(0)
 
     private fun showRow() {
@@ -52,6 +55,7 @@ class QueueRowGestureTest {
                         onPlay = { plays++ },
                         onLongPress = { menus++ },
                         onMove = { movedSlots = it; movedFrom = rowPosition },
+                        onRemove = { removes++ },
                     )
                 }
             }
@@ -62,8 +66,8 @@ class QueueRowGestureTest {
         compose.onNodeWithContentDescription("Reorder Test song").performTouchInput {
             down(center)
             advanceEventTime(1000)
-            // A row plus its gap is 64dp. Convert through the rule's density.
-            val distance = 64f * compose.density.density
+            // A row slot is 60dp. Convert through the rule's density.
+            val distance = 60f * compose.density.density
             moveBy(Offset(0f, distance), delayMillis = 16)
             up()
         }
@@ -121,5 +125,25 @@ class QueueRowGestureTest {
             assertEquals(0, movedSlots)
             assertEquals(0, plays)
         }
+    }
+
+    @Test fun swipeLeftRemovesTheRow() {
+        showRow()
+        compose.onNodeWithText("Test song").performTouchInput { swipeLeft() }
+        compose.waitUntil(timeoutMillis = 2_000) { removes == 1 }
+        compose.runOnIdle {
+            assertEquals(0, plays)
+            assertEquals(0, menus)
+        }
+    }
+
+    @Test fun shortOrRightSwipesKeepTheRow() {
+        showRow()
+        compose.onNodeWithText("Test song").performTouchInput { swipeRight() }
+        compose.onNodeWithText("Test song").performTouchInput {
+            swipeLeft(startX = centerX, endX = centerX - width * 0.15f, durationMillis = 600)
+        }
+        compose.waitForIdle()
+        assertEquals(0, removes)
     }
 }

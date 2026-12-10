@@ -232,7 +232,7 @@ internal fun TrackInfo.toMenuTarget() = SongMenuTarget(
  * background wash (a plain wash before Android 12, which can't blur).
  */
 @Composable
-private fun NowPlayingBackground(track: TrackInfo?) {
+internal fun NowPlayingBackground(track: TrackInfo?, wash: Float = 0.7f) {
     val model = inlineCoverModel(track?.coverArtData) ?: track?.coverArtUrl
     if (model != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         AsyncImage(
@@ -247,7 +247,7 @@ private fun NowPlayingBackground(track: TrackInfo?) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.7f)),
+            .background(MaterialTheme.colorScheme.background.copy(alpha = wash)),
     )
 }
 

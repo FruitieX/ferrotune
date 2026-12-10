@@ -48,6 +48,11 @@ class FakePlaybackStarter(private val failure: String? = null) : PlaybackStarter
         state.value = state.value.copy(isShuffled = enabled)
     }
 
+    override suspend fun setRepeatMode(mode: String) {
+        failure?.let { throw IllegalStateException(it) }
+        state.value = state.value.copy(repeatMode = mode)
+    }
+
     override suspend fun startQueue(spec: QueueStartSpec) {
         failure?.let { throw IllegalStateException(it) }
         specs += spec

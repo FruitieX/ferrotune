@@ -3,7 +3,6 @@ package com.ferrotune.feature.player
 import com.ferrotune.core.designsystem.components.ListReorderState
 import com.ferrotune.core.designsystem.components.ReorderPreview
 import com.ferrotune.core.designsystem.components.reorderAutoScrollSpeed
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.geometry.Offset
@@ -11,7 +10,6 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.unit.dp
 import com.ferrotune.core.network.generated.SongResponse
 import com.ferrotune.feature.player.data.QueueEntry
 import org.junit.Assert.assertEquals
@@ -29,7 +27,7 @@ class QueueInsertionPreviewTest {
         var slots = 0
         compose.setContent {
             MaterialTheme {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column {
                     repeat(3) { position ->
                         QueueRow(
                             entry = QueueEntry(position.toLong(), "entry-$position", "source", SongResponse(
@@ -48,7 +46,7 @@ class QueueInsertionPreviewTest {
         }
         val neighbor = compose.onNodeWithText("Song 1")
         val originalTop = neighbor.fetchSemanticsNode().boundsInRoot.top
-        val slotPx = 64f * compose.density.density
+        val slotPx = 60f * compose.density.density
         compose.mainClock.autoAdvance = false
         compose.onNodeWithContentDescription("Reorder Song 0").performTouchInput {
             down(center)

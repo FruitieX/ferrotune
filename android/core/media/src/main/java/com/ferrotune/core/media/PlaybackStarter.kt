@@ -63,6 +63,9 @@ interface PlaybackStarter {
     /** Turns server-side queue shuffle on or off, like the player's shuffle button. */
     suspend fun setShuffle(enabled: Boolean)
 
+    /** Sets the queue's repeat mode (`off`, `all`, `one`), like the player's repeat button. */
+    suspend fun setRepeatMode(mode: String)
+
     suspend fun startOfflineQueue(
         response: GetQueueResponse,
         playWhenReady: Boolean = true,

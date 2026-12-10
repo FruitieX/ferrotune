@@ -218,6 +218,8 @@ class PlaybackSessionStarter @Inject constructor(
 
     override suspend fun setShuffle(enabled: Boolean) = repository.setShuffle(enabled)
 
+    override suspend fun setRepeatMode(mode: String) = repository.setRepeatMode(mode)
+
     override suspend fun startRandomQueue(size: Int) {
         val songs = apiCall { apiProvider.requireApi().randomSongs(size) }.song
         check(songs.isNotEmpty()) { "Server returned no songs" }

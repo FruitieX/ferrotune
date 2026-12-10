@@ -9,6 +9,7 @@ import androidx.paging.cachedIn
 import com.ferrotune.core.actions.UserMessages
 import com.ferrotune.core.media.PlaybackStarter
 import com.ferrotune.core.media.PlaybackStatus
+import com.ferrotune.core.media.TrackInfo
 import com.ferrotune.feature.player.data.QUEUE_PAGE_SIZE
 import com.ferrotune.feature.player.data.QueueEntry
 import com.ferrotune.feature.player.data.QueueRepository
@@ -44,6 +45,9 @@ data class QueueSheetUiState(
     val sourceId: String? = null,
     val upNextCount: Int = 0,
     val isShuffled: Boolean = false,
+    val repeatMode: String = "off",
+    /** The engine's playing track, shown above the list. */
+    val track: TrackInfo? = null,
 )
 
 /** What forces a fresh page load: a different session, queue shape, or an explicit refresh. */
@@ -87,6 +91,8 @@ class QueueSheetViewModel @Inject constructor(
             sourceId = state.sourceId,
             upNextCount = upNextCount,
             isShuffled = state.isShuffled,
+            repeatMode = state.repeatMode,
+            track = state.track,
         )
     }
         .distinctUntilChanged()
@@ -139,6 +145,19 @@ class QueueSheetViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { playbackStarter.setShuffle(enabled) }
                 .onFailure { messages.failure(if (enabled) "Couldn't shuffle the queue" else "Couldn't turn off shuffle", it) }
+        }
+    }
+
+    /** Repeat off → all → one → off, like the player's repeat button. */
+    fun cycleRepeat() {
+        val next = when (playbackStarter.state.value.repeatMode) {
+            "off" -> "all"
+            "all" -> "one"
+            else -> "off"
+        }
+        viewModelScope.launch {
+            runCatching { playbackStarter.setRepeatMode(next) }
+                .onFailure { messages.failure("Couldn't change repeat", it) }
         }
     }
 
