@@ -60,6 +60,9 @@ interface PlaybackStarter {
      */
     suspend fun refreshQueue()
 
+    /** Turns server-side queue shuffle on or off, like the player's shuffle button. */
+    suspend fun setShuffle(enabled: Boolean)
+
     suspend fun startOfflineQueue(
         response: GetQueueResponse,
         playWhenReady: Boolean = true,

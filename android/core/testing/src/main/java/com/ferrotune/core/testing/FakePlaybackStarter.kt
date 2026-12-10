@@ -40,6 +40,14 @@ class FakePlaybackStarter(private val failure: String? = null) : PlaybackStarter
         queueRefreshes++
     }
 
+    val shuffleChanges = mutableListOf<Boolean>()
+
+    override suspend fun setShuffle(enabled: Boolean) {
+        failure?.let { throw IllegalStateException(it) }
+        shuffleChanges += enabled
+        state.value = state.value.copy(isShuffled = enabled)
+    }
+
     override suspend fun startQueue(spec: QueueStartSpec) {
         failure?.let { throw IllegalStateException(it) }
         specs += spec

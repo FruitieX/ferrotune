@@ -89,6 +89,19 @@ class QueueSheetViewModelTest {
     }
 
     @Test
+    fun `shuffle toggles the engine's shuffle and the header follows`() {
+        val starter = starter()
+        val viewModel = viewModel(starter = starter)
+
+        viewModel.toggleShuffle()
+        assertTrue(viewModel.uiState.value.isShuffled)
+
+        viewModel.toggleShuffle()
+        assertEquals(listOf(true, false), starter.shuffleChanges)
+        assertEquals(false, viewModel.uiState.value.isShuffled)
+    }
+
+    @Test
     fun `remove, clear, and move go through the API for the session`() {
         val api = FakeQueueApi()
         val viewModel = viewModel(api)

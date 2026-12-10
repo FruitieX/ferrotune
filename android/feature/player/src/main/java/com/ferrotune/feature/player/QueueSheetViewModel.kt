@@ -43,6 +43,7 @@ data class QueueSheetUiState(
     val sourceType: String? = null,
     val sourceId: String? = null,
     val upNextCount: Int = 0,
+    val isShuffled: Boolean = false,
 )
 
 /** What forces a fresh page load: a different session, queue shape, or an explicit refresh. */
@@ -85,6 +86,7 @@ class QueueSheetViewModel @Inject constructor(
             sourceType = state.sourceType,
             sourceId = state.sourceId,
             upNextCount = upNextCount,
+            isShuffled = state.isShuffled,
         )
     }
         .distinctUntilChanged()
@@ -128,6 +130,15 @@ class QueueSheetViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { playbackStarter.playAtIndex(position) }
                 .onFailure { messages.failure("Couldn't play that track", it) }
+        }
+    }
+
+    /** Shuffle on/off; the pages reload once the engine reports the new order. */
+    fun toggleShuffle() {
+        val enabled = !playbackStarter.state.value.isShuffled
+        viewModelScope.launch {
+            runCatching { playbackStarter.setShuffle(enabled) }
+                .onFailure { messages.failure(if (enabled) "Couldn't shuffle the queue" else "Couldn't turn off shuffle", it) }
         }
     }
 

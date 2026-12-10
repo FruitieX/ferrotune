@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.VerticalAlignCenter
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -300,6 +301,8 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel) {
                 QueueHeader(
                     hasEntries = entries.itemCount > 0,
                     upNextCount = state.upNextCount,
+                    isShuffled = state.isShuffled,
+                    onToggleShuffle = viewModel::toggleShuffle,
                     onJumpToCurrent = {
                         scope.launch { listState.animateScrollToItem((state.currentIndex - 2).coerceAtLeast(0)) }
                     },
@@ -487,6 +490,8 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel) {
 private fun QueueHeader(
     hasEntries: Boolean,
     upNextCount: Int,
+    isShuffled: Boolean,
+    onToggleShuffle: () -> Unit,
     onJumpToCurrent: () -> Unit,
     onClearUpNext: () -> Unit,
     onClearAll: () -> Unit,
@@ -509,6 +514,14 @@ private fun QueueHeader(
                 .padding(start = 8.dp),
         )
         if (hasEntries) {
+            IconButton(onClick = onToggleShuffle) {
+                Icon(
+                    Icons.Filled.Shuffle,
+                    contentDescription = if (isShuffled) "Turn off shuffle" else "Shuffle",
+                    tint = if (isShuffled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
             IconButton(onClick = onJumpToCurrent) {
                 Icon(
                     Icons.Filled.VerticalAlignCenter,
