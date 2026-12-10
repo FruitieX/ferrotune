@@ -503,14 +503,13 @@ mod tests {
     fn test_guard_rejects_nonlocal_postgres_database_in_tests() {
         let _lock = ENV_LOCK.lock().expect("env lock should not be poisoned");
         let _env = EnvGuard::clear(&[super::ALLOW_NONLOCAL_TEST_DATABASE_ENV]);
-        let config =
-            DatabaseConfig::postgres("postgres://user:secret@postgres.fruitiex.org/ferrotune");
+        let config = DatabaseConfig::postgres("postgres://user:secret@db.example.com/ferrotune");
 
         let error = guard_against_nonlocal_postgres_test_database(&config)
             .expect_err("non-local test database should be rejected");
         let message = error.to_string();
         assert!(message.contains("Refusing to use non-local PostgreSQL database in tests"));
-        assert!(message.contains("postgres://[REDACTED]@postgres.fruitiex.org/ferrotune"));
+        assert!(message.contains("postgres://[REDACTED]@db.example.com/ferrotune"));
         assert!(!message.contains("secret"));
     }
 

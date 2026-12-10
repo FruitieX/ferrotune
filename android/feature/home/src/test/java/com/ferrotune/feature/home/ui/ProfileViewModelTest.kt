@@ -35,7 +35,7 @@ class ProfileViewModelTest {
     private class FakeProfileApi(private val listeningFails: Boolean = false) : FakeFerrotuneApi() {
         override suspend fun currentUser() = UserInfo(
             id = 1,
-            username = "rasse",
+            username = "sam",
             isAdmin = true,
             createdAt = "2024-03-05T10:00:00Z",
             libraryAccess = emptyList(),
@@ -53,7 +53,7 @@ class ProfileViewModelTest {
         val viewModel = ProfileViewModel(HomeRepository(FakeApiProvider(FakeProfileApi())))
 
         val state = viewModel.uiState.value
-        assertEquals("rasse", state.user?.username)
+        assertEquals("sam", state.user?.username)
         assertEquals(12L, state.listening?.allTime?.uniqueSongs)
         assertFalse(state.userLoading)
         assertFalse(state.listeningLoading)
@@ -64,7 +64,7 @@ class ProfileViewModelTest {
         val viewModel = ProfileViewModel(HomeRepository(FakeApiProvider(FakeProfileApi(listeningFails = true))))
 
         val state = viewModel.uiState.value
-        assertEquals("rasse", state.user?.username)
+        assertEquals("sam", state.user?.username)
         assertNull(state.listening)
         assertEquals("Can't reach the server", state.listeningError)
     }

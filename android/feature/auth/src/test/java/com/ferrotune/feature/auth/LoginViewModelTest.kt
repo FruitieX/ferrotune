@@ -92,7 +92,7 @@ class LoginViewModelTest {
     fun `after sign-out the passkey button appears for the saved account's server`() = runTest(dispatcher) {
         // Signing out keeps the account but leaves no active one.
         val servers = OidcServers(setOf(MUSIC))
-        val vm = viewModel(accounts = listOf(account("rasse", 1, MUSIC)), servers = servers)
+        val vm = viewModel(accounts = listOf(account("sam", 1, MUSIC)), servers = servers)
         advanceUntilIdle()
 
         val state = vm.uiState.value
@@ -104,7 +104,7 @@ class LoginViewModelTest {
     @Test
     fun `the last used server wins over older saved accounts`() = runTest(dispatcher) {
         val vm = viewModel(
-            accounts = listOf(account("rasse", 1, OTHER)),
+            accounts = listOf(account("sam", 1, OTHER)),
             lastServer = MUSIC,
         )
         advanceUntilIdle()
@@ -147,7 +147,7 @@ class LoginViewModelTest {
 
     @Test
     fun `adding an account asks the provider to offer another account`() = runTest(dispatcher) {
-        val vm = viewModel(accounts = listOf(account("rasse", 1, MUSIC)))
+        val vm = viewModel(accounts = listOf(account("sam", 1, MUSIC)))
         advanceUntilIdle()
 
         vm.startPasskeyLogin()

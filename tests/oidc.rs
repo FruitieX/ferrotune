@@ -156,7 +156,7 @@ impl Harness {
                 ("FERROTUNE_PUBLIC_URL".into(), PUBLIC_URL.into()),
                 ("FERROTUNE_OIDC_ALLOWED_GROUPS".into(), "family,kids".into()),
                 ("FERROTUNE_OIDC_ADMIN_GROUP".into(), "admins".into()),
-                ("FERROTUNE_OIDC_USER_MAP".into(), "rasse:admin".into()),
+                ("FERROTUNE_OIDC_USER_MAP".into(), "sam:admin".into()),
             ],
             ..Default::default()
         })
@@ -290,7 +290,7 @@ fn oidc_sign_in_links_creates_and_refuses() {
     assert_eq!(refused.status(), 400);
 
     // The owner links to the existing local "admin" account via the user map.
-    h.sign_in_as("sub-rasse", "rasse", &["admins", "family"]);
+    h.sign_in_as("sub-sam", "sam", &["admins", "family"]);
     let (verifier, challenge) = pkce();
     let response = h.browser_flow(Some(&challenge), true);
     let params = Harness::client_params(&Harness::location(&response));
@@ -368,12 +368,12 @@ fn oidc_sign_in_links_creates_and_refuses() {
     assert!(!names.contains(&"guest"), "{names:?}");
 
     // A callback without the browser binding cookie is refused outright.
-    h.sign_in_as("sub-rasse", "rasse", &["admins", "family"]);
+    h.sign_in_as("sub-sam", "sam", &["admins", "family"]);
     let response = h.browser_flow(None, false);
     assert_eq!(response.status(), 400);
 
     // Leaving the admins group removes admin rights at the next sign-in.
-    h.sign_in_as("sub-rasse", "rasse", &["family"]);
+    h.sign_in_as("sub-sam", "sam", &["family"]);
     let response = h.browser_flow(None, true);
     let code = Harness::client_params(&Harness::location(&response))["code"].clone();
     let login: Value = h.exchange(&code, None).json().unwrap();

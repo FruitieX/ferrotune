@@ -22,13 +22,13 @@ class ServerUrlTest {
     @Test
     fun `display label uses username and host`() {
         assertEquals(
-            "rasse@192.168.1.100",
-            Account.displayLabel("rasse", "http://192.168.1.100:4040"),
+            "sam@192.168.1.100",
+            Account.displayLabel("sam", "http://192.168.1.100:4040"),
         )
     }
 
     @Test
     fun `display label falls back to username without host`() {
-        assertEquals("rasse", Account.displayLabel("rasse", "not a url"))
+        assertEquals("sam", Account.displayLabel("sam", "not a url"))
     }
 }

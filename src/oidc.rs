@@ -571,7 +571,7 @@ mod tests {
             (PUBLIC_URL_ENV, "https://music.example.org/"),
             (ALLOWED_GROUPS_ENV, "family, kids"),
             (ADMIN_GROUP_ENV, "admins"),
-            (USER_MAP_ENV, "Rasse:admin"),
+            (USER_MAP_ENV, "Sam:admin"),
             (REDIRECT_URIS_ENV, "http://localhost:3000/login/callback"),
         ]))
         .unwrap()
@@ -607,7 +607,7 @@ mod tests {
     fn claims() -> serde_json::Value {
         serde_json::json!({
             "iss": "https://id.example.org", "sub": "u1", "aud": "ferrotune",
-            "exp": unix_now() + 60, "nonce": "n1", "preferred_username": "rasse",
+            "exp": unix_now() + 60, "nonce": "n1", "preferred_username": "sam",
             "email": "r@example.org", "email_verified": true,
             "groups": ["admins", "family"],
         })
@@ -663,8 +663,8 @@ mod tests {
     #[test]
     fn user_map_is_case_insensitive() {
         let config = config();
-        assert_eq!(config.local_username_for("rasse"), "admin");
-        assert_eq!(config.local_username_for("RASSE"), "admin");
+        assert_eq!(config.local_username_for("sam"), "admin");
+        assert_eq!(config.local_username_for("SAM"), "admin");
         assert_eq!(config.local_username_for("ada"), "ada");
     }
 
@@ -675,7 +675,7 @@ mod tests {
             .check_id_token(&discovery(), &login(), &token(claims()))
             .unwrap();
         assert_eq!(identity.subject, "u1");
-        assert_eq!(identity.preferred_username.as_deref(), Some("rasse"));
+        assert_eq!(identity.preferred_username.as_deref(), Some("sam"));
         assert_eq!(identity.email.as_deref(), Some("r@example.org"));
         assert_eq!(oidc.admin_flag(&identity), Some(true));
 

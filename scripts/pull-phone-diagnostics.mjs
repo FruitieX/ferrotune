@@ -13,7 +13,7 @@
 // --request-id fetch the upload of an earlier pull that answered "pending"
 //              (kept on the server for an hour)
 //
-// Environment: FERROTUNE_URL (default https://ferrotune.fruitiex.org),
+// Environment: FERROTUNE_URL (the server, e.g. https://music.example.com),
 // FERROTUNE_USERNAME and FERROTUNE_PASSWORD (HTTP Basic auth).
 
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -30,13 +30,13 @@ const { values: args } = parseArgs({
   },
 });
 
-const baseUrl = (
-  process.env.FERROTUNE_URL ?? "https://ferrotune.fruitiex.org"
-).replace(/\/$/, "");
+const baseUrl = (process.env.FERROTUNE_URL ?? "").replace(/\/$/, "");
 const { FERROTUNE_USERNAME: username, FERROTUNE_PASSWORD: password } =
   process.env;
-if (!username || !password) {
-  console.error("Set FERROTUNE_USERNAME and FERROTUNE_PASSWORD.");
+if (!baseUrl || !username || !password) {
+  console.error(
+    "Set FERROTUNE_URL, FERROTUNE_USERNAME and FERROTUNE_PASSWORD.",
+  );
   process.exit(2);
 }
 const headers = {
@@ -48,7 +48,9 @@ async function api(path, init = {}) {
   const response = await fetch(`${baseUrl}/api${path}`, { headers, ...init });
   const text = await response.text();
   if (!response.ok) {
-    throw new Error(`${init.method ?? "GET"} ${path}: ${response.status} ${text}`);
+    throw new Error(
+      `${init.method ?? "GET"} ${path}: ${response.status} ${text}`,
+    );
   }
   return { status: response.status, body: JSON.parse(text) };
 }
