@@ -27,7 +27,7 @@ tokio-stream = "=0.1.19"
 tower = "=0.5.3"
 tower-http = { version = "=0.7.1", features = ["fs", "cors", "trace", "decompression-gzip"] }
 hyper = { version = "=1.13.1", features = ["full"] }
-hyper-util = { version = "=0.1.21", features = ["tokio", "server", "server-auto"] }
+hyper-util = { version = "=0.1.22", features = ["tokio", "server", "server-auto"] }
 
 # Database
 sqlx = { version = "=0.9.1", features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "sqlite", "postgres", "migrate", "chrono"] }
