@@ -52,7 +52,15 @@ fun MediaRow(
     onLongClick: (() -> Unit)? = null,
 ) {
     val selectionEnabled = onToggleSelection != null
-    val rowClick = if (selectionEnabled && isSelectionActive) onToggleSelection else onClick
+    val origin = rememberNavigationOrigin()
+    val rowClick = if (selectionEnabled && isSelectionActive) {
+        onToggleSelection
+    } else {
+        {
+            origin.record()
+            onClick()
+        }
+    }
     val clickModifier = if (onLongClick != null) {
         Modifier.combinedClickable(onClick = rowClick, onLongClick = onLongClick)
     } else {
@@ -61,6 +69,7 @@ fun MediaRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .then(origin.modifier)
             .background(
                 if (selectionEnabled && isSelected) {
                     MaterialTheme.colorScheme.surfaceContainerHighest

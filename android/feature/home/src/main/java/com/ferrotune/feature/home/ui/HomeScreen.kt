@@ -84,6 +84,7 @@ import com.ferrotune.core.designsystem.components.ShelfCard
 import com.ferrotune.core.designsystem.components.ShelfCardWidth
 import com.ferrotune.core.designsystem.components.ShimmerBox
 import com.ferrotune.core.designsystem.components.formatCount
+import com.ferrotune.core.designsystem.components.rememberNavigationOrigin
 import com.ferrotune.core.model.Account
 import com.ferrotune.core.network.generated.AlbumResponse
 import com.ferrotune.core.network.generated.ContinueListeningEntry
@@ -401,14 +402,19 @@ private fun HomeQuickTile(
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(8.dp)
+    val origin = rememberNavigationOrigin()
     Row(
         modifier = modifier
+            .then(origin.modifier)
             .heightIn(min = 56.dp)
             .alpha(if (tile.isIncomplete) 0.6f else 1f)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), shape)
-            .clickable(enabled = !tile.isIncomplete, onClick = onClick)
+            .clickable(enabled = !tile.isIncomplete) {
+                origin.record()
+                onClick()
+            }
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),

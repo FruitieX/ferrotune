@@ -62,8 +62,10 @@ fun MediaCard(
     onLongClick: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
+    val origin = rememberNavigationOrigin()
     Column(
         modifier = modifier
+            .then(origin.modifier)
             .clip(CardShape)
             .background(
                 if (isActive) colors.surfaceContainerHighest.copy(alpha = 0.3f) else colors.surfaceContainerLow,
@@ -71,7 +73,13 @@ fun MediaCard(
             .then(
                 if (isActive) Modifier.border(2.dp, colors.primary.copy(alpha = 0.4f), CardShape) else Modifier,
             )
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .combinedClickable(
+                onClick = {
+                    origin.record()
+                    onClick()
+                },
+                onLongClick = onLongClick,
+            )
             .padding(8.dp),
         horizontalAlignment = if (circularCover) Alignment.CenterHorizontally else Alignment.Start,
     ) {

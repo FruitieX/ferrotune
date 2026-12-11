@@ -1,5 +1,6 @@
 package com.ferrotune.music.navigation
 
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,7 +48,9 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.ferrotune.core.actions.LocalServerUrl
 import com.ferrotune.core.designsystem.components.ConfirmDialog
+import com.ferrotune.core.designsystem.components.LocalNavigationOrigins
 import com.ferrotune.core.designsystem.components.LocalSheetOverlay
+import com.ferrotune.core.designsystem.components.NavigationOrigins
 import com.ferrotune.core.designsystem.theme.FerrotuneTheme
 import com.ferrotune.core.model.ThemeMode
 import com.ferrotune.feature.auth.LoginScreen
@@ -210,11 +213,13 @@ private fun FerrotuneAppContent(
     }
 
     val queuePanel = remember { QueuePanelState() }
+    val navigationOrigins = remember { NavigationOrigins() }
     // One feedback state for the app's button and the copy inside modal sheets.
     val feedback: FeedbackViewModel = hiltViewModel()
     CompositionLocalProvider(
         LocalServerUrl provides state.activeAccount?.serverUrl,
         LocalQueuePanel provides queuePanel,
+        LocalNavigationOrigins provides navigationOrigins,
         LocalSheetOverlay provides { SheetFeedbackButton(feedback) },
     ) {
     ProvideMediaActions(navController) {
@@ -252,12 +257,43 @@ private fun FerrotuneAppContent(
                 navController = navController,
                 startDestination = if (state.activeAccount != null) Routes.HOME else Routes.LOGIN,
                 modifier = Modifier.fillMaxSize(),
+                // A screen opened from a tile shrinks back into it on pop
+                // (ScreenFrame); the screen underneath must not slide meanwhile.
                 enterTransition = { defaultEnterTransition() },
-                exitTransition = { defaultExitTransition() },
-                popEnterTransition = { defaultPopEnterTransition() },
-                popExitTransition = { defaultPopExitTransition() },
-                predictivePopEnterTransition = { predictivePopEnterTransition() },
-                predictivePopExitTransition = { swipeEdge -> predictivePopExitTransition(swipeEdge) },
+                exitTransition = {
+                    navigationOrigins.setPopping(initialState.id, false)
+                    defaultExitTransition()
+                },
+                popEnterTransition = {
+                    if (navigationOrigins.originOf(initialState.id) != null) {
+                        originPopEnterTransition()
+                    } else {
+                        defaultPopEnterTransition()
+                    }
+                },
+                popExitTransition = {
+                    navigationOrigins.setPopping(initialState.id, true)
+                    if (navigationOrigins.originOf(initialState.id) != null) {
+                        ExitTransition.KeepUntilTransitionsFinished
+                    } else {
+                        defaultPopExitTransition()
+                    }
+                },
+                predictivePopEnterTransition = {
+                    if (navigationOrigins.originOf(initialState.id) != null) {
+                        originPopEnterTransition()
+                    } else {
+                        predictivePopEnterTransition()
+                    }
+                },
+                predictivePopExitTransition = { swipeEdge ->
+                    navigationOrigins.setPopping(initialState.id, true)
+                    if (navigationOrigins.originOf(initialState.id) != null) {
+                        ExitTransition.KeepUntilTransitionsFinished
+                    } else {
+                        predictivePopExitTransition(swipeEdge)
+                    }
+                },
             ) {
                 screen(Routes.LOGIN) {
                     LoginScreen(
