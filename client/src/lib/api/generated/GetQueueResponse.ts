@@ -19,6 +19,12 @@ upNextCount: number,
  */
 currentIndex: number, 
 /**
+ * Where this play-through started: entries from here up to
+ * `current_index` were played, the ones before it never were (a playlist
+ * started halfway). Shuffling starts a new play-through.
+ */
+historyStart: number, 
+/**
  * Current playback position in milliseconds
  */
 positionMs: number, 

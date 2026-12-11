@@ -336,9 +336,11 @@ private fun TitleRow(track: TrackInfo?, onOpenArtist: () -> Unit) {
     }
 }
 
+/** Shuffle, previous, play/pause, next, repeat; [compact] for the queue panel's playing-track header. */
 @Composable
-private fun TransportControls(
+internal fun TransportControls(
     state: PlayerUiState,
+    compact: Boolean = false,
     onShuffle: () -> Unit,
     onPrevious: () -> Unit,
     onPlayPause: () -> Unit,
@@ -359,17 +361,21 @@ private fun TransportControls(
                 tint = if (state.isShuffled) active else inactive,
             )
         }
-        IconButton(onClick = onPrevious, modifier = Modifier.size(56.dp)) {
-            Icon(Icons.Filled.SkipPrevious, contentDescription = "Previous track", modifier = Modifier.size(34.dp))
+        IconButton(onClick = onPrevious, modifier = Modifier.size(if (compact) 48.dp else 56.dp)) {
+            Icon(
+                Icons.Filled.SkipPrevious,
+                contentDescription = "Previous track",
+                modifier = Modifier.size(if (compact) 28.dp else 34.dp),
+            )
         }
         FilledIconButton(
             onClick = onPlayPause,
             shape = CircleShape,
-            modifier = Modifier.size(68.dp),
+            modifier = Modifier.size(if (compact) 52.dp else 68.dp),
         ) {
             if (state.isBuffering) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(28.dp),
+                    modifier = Modifier.size(if (compact) 22.dp else 28.dp),
                     color = MaterialTheme.colorScheme.onPrimary,
                     strokeWidth = 3.dp,
                 )
@@ -377,12 +383,16 @@ private fun TransportControls(
                 Icon(
                     imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                     contentDescription = if (state.isPlaying) "Pause" else "Play",
-                    modifier = Modifier.size(36.dp),
+                    modifier = Modifier.size(if (compact) 28.dp else 36.dp),
                 )
             }
         }
-        IconButton(onClick = onNext, modifier = Modifier.size(56.dp)) {
-            Icon(Icons.Filled.SkipNext, contentDescription = "Next track", modifier = Modifier.size(34.dp))
+        IconButton(onClick = onNext, modifier = Modifier.size(if (compact) 48.dp else 56.dp)) {
+            Icon(
+                Icons.Filled.SkipNext,
+                contentDescription = "Next track",
+                modifier = Modifier.size(if (compact) 28.dp else 34.dp),
+            )
         }
         IconButton(onClick = onRepeat) {
             Icon(

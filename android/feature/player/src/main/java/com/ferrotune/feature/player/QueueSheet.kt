@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -45,7 +46,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.SwapVert
-import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.VerticalAlignCenter
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -62,6 +62,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -75,6 +76,9 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -124,13 +128,9 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.paging.compose.LazyPagingItems
 import com.ferrotune.core.designsystem.components.formatCount
 import com.ferrotune.core.designsystem.components.formatTotalDuration
@@ -176,55 +176,94 @@ val LocalQueuePanel = staticCompositionLocalOf { QueuePanelState() }
 fun QueuePanelHost(
     state: QueuePanelState,
     viewModel: QueueSheetViewModel = hiltViewModel(),
+    playerViewModel: PlayerViewModel = hiltViewModel(),
 ) {
     if (state.isOpen) {
-        QueuePanel(onDismiss = state::close, viewModel = viewModel)
+        QueuePanel(onDismiss = state::close, viewModel = viewModel, playerViewModel = playerViewModel)
     }
 }
 
 /**
  * How the panel lays the queue out: the playing track sits in the header
- * above the list, and the songs played before it fold under a "Played" row
- * (the list's first item) until expanded. List indices map to queue
- * positions through [positionOf] / [listIndexOf].
+ * above the list, and the songs before it fold under the toggle above the
+ * list until expanded. Sections start with sticky header items, so list
+ * indices map to queue positions through [positionOf] / [listIndexOf].
  */
 internal data class QueueListLayout(
     /** Queue position of the first entry row. */
     val firstShown: Int,
-    /** Songs before the playing track; > 0 adds the "Played" toggle row. */
-    val playedCount: Int,
     val itemCount: Int,
+    /** Section headers, ascending: each sits right above the entry at its queue position. */
+    val headers: List<QueueHeaderItem> = emptyList(),
 ) {
-    val headerItems: Int get() = if (playedCount > 0) 1 else 0
     val entryRows: Int get() = (itemCount - firstShown).coerceAtLeast(0)
-    fun positionOf(listIndex: Int): Int = listIndex - headerItems + firstShown
-    fun listIndexOf(position: Int): Int = position - firstShown + headerItems
-}
 
-internal fun queueListLayout(itemCount: Int, currentIndex: Int, historyExpanded: Boolean): QueueListLayout {
-    val hasCurrent = currentIndex in 0 until itemCount
-    val played = if (hasCurrent) currentIndex else 0
-    val firstShown = if (!hasCurrent || (historyExpanded && played > 0)) 0 else currentIndex + 1
-    return QueueListLayout(firstShown = firstShown, playedCount = played, itemCount = itemCount)
-}
+    /** Queue position of the entry at [listIndex]; a header maps to the entry below it. */
+    fun positionOf(listIndex: Int): Int {
+        headers.forEachIndexed { i, header ->
+            val headerIndex = header.position - firstShown + i
+            if (listIndex <= headerIndex) return if (listIndex == headerIndex) header.position else listIndex - i + firstShown
+        }
+        return listIndex - headers.size + firstShown
+    }
 
-/** Which section starts at a queue position: up next right after the playing track, then the source list. */
-internal enum class QueueSection { UP_NEXT, SOURCE }
+    /** List index of the entry at queue [position]. */
+    fun listIndexOf(position: Int): Int = position - firstShown + headers.count { it.position <= position }
 
-internal fun queueSectionAt(position: Int, currentIndex: Int, upNextCount: Int, itemCount: Int): QueueSection? {
-    if (currentIndex < 0) return null
-    val upNextStart = currentIndex + 1
-    val sourceStart = upNextStart + upNextCount
-    return when {
-        upNextCount > 0 && position == upNextStart -> QueueSection.UP_NEXT
-        position == sourceStart && sourceStart < itemCount -> QueueSection.SOURCE
-        else -> null
+    /** List index of the header above queue [position], or the entry when it has none. */
+    fun headerIndexOf(position: Int): Int = position - firstShown + headers.count { it.position < position }
+
+    /**
+     * Where to scroll so the entry at [position] shows in full: its header, or
+     * the item above it, which the section's sticky header covers.
+     */
+    fun scrollTargetFor(position: Int): Int {
+        val header = headerIndexOf(position)
+        return if (header < listIndexOf(position)) header else (header - 1).coerceAtLeast(0)
     }
 }
 
+internal data class QueueHeaderItem(val position: Int, val section: QueueSection)
+
+/**
+ * Queue sections: songs before the play-through started (a playlist started
+ * halfway; never played), the played ones, the playing track, up next right
+ * after it, then the rest of the source list.
+ */
+internal enum class QueueSection { EARLIER, PLAYED, NOW_PLAYING, UP_NEXT, SOURCE }
+
+internal fun queueListLayout(
+    itemCount: Int,
+    currentIndex: Int,
+    historyStart: Int,
+    upNextCount: Int,
+    historyExpanded: Boolean,
+): QueueListLayout {
+    if (currentIndex !in 0 until itemCount) return QueueListLayout(firstShown = 0, itemCount = itemCount)
+    val start = historyStart.coerceIn(0, currentIndex)
+    val expanded = historyExpanded && currentIndex > 0
+    val headers = buildList {
+        if (expanded) {
+            if (start > 0) add(QueueHeaderItem(0, QueueSection.EARLIER))
+            if (start < currentIndex) add(QueueHeaderItem(start, QueueSection.PLAYED))
+            add(QueueHeaderItem(currentIndex, QueueSection.NOW_PLAYING))
+        }
+        val upNextStart = currentIndex + 1
+        if (upNextCount > 0 && upNextStart < itemCount) add(QueueHeaderItem(upNextStart, QueueSection.UP_NEXT))
+        val sourceStart = upNextStart + upNextCount
+        if (sourceStart < itemCount) add(QueueHeaderItem(sourceStart, QueueSection.SOURCE))
+    }
+    return QueueListLayout(
+        firstShown = if (expanded) 0 else currentIndex + 1,
+        itemCount = itemCount,
+        headers = headers,
+    )
+}
+
 @Composable
-private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel) {
+private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, playerViewModel: PlayerViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val player by playerViewModel.uiState.collectAsStateWithLifecycle()
     val entries = viewModel.entries.collectAsLazyPagingItems()
     val listState = rememberLazyListState()
     val reorder = remember { ListReorderState<QueueEntry>() }
@@ -239,7 +278,14 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel) {
     val shown = remember { Animatable(0f) }
     val density = LocalDensity.current
 
-    val layout = queueListLayout(entries.itemCount, state.currentIndex, historyExpanded)
+    val layout = queueListLayout(
+        itemCount = entries.itemCount,
+        currentIndex = state.currentIndex,
+        historyStart = state.historyStart,
+        upNextCount = state.upNextCount,
+        historyExpanded = historyExpanded,
+    )
+    val sourceLabel = state.sourceName?.takeIf { state.sourceType != "other" }
     // Long-running effects (edge scrolling) read the layout of the latest composition.
     val currentLayout by rememberUpdatedState(layout)
 
@@ -323,12 +369,10 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.reload() }
     BackHandler { close() }
 
-    // Expanding the played songs shows the last few above the playing track.
+    // Expanding the songs before the playing track shows the last few of them.
     LaunchedEffect(historyExpanded) {
         if (historyExpanded) {
-            val positions = currentLayout
-            // Keep the toggle in view when the history is short.
-            listState.scrollToItem((positions.listIndexOf((state.currentIndex - 3).coerceAtLeast(0)) - 1).coerceAtLeast(0))
+            listState.scrollToItem(currentLayout.scrollTargetFor((state.currentIndex - 3).coerceAtLeast(0)))
         }
     }
 
@@ -379,7 +423,7 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel) {
                                 val target = if (layout.firstShown > state.currentIndex) {
                                     0
                                 } else {
-                                    layout.listIndexOf((state.currentIndex - 2).coerceAtLeast(0))
+                                    layout.scrollTargetFor((state.currentIndex - 2).coerceAtLeast(0))
                                 }
                                 listState.animateScrollToItem(target)
                             }
@@ -398,10 +442,12 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel) {
                         QueueNowPlaying(
                             track = state.track,
                             isPlaying = state.isPlaying,
-                            sourceName = state.sourceName?.takeIf { state.sourceType != "other" },
-                            isShuffled = state.isShuffled,
-                            repeatMode = state.repeatMode,
+                            sourceName = sourceLabel,
+                            player = player,
                             onToggleShuffle = viewModel::toggleShuffle,
+                            onPrevious = { playerViewModel.previous() },
+                            onPlayPause = playerViewModel::togglePlayPause,
+                            onNext = playerViewModel::next,
                             onCycleRepeat = viewModel::cycleRepeat,
                             onLongPress = {
                                 entries.peek(state.currentIndex)?.let { entry ->
@@ -410,7 +456,98 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel) {
                                 }
                             },
                         )
-                        Box(modifier = Modifier.fillMaxSize()) {
+                        val historyStart = state.historyStart
+                        if (state.currentIndex in 1 until entries.itemCount) {
+                            val played = state.currentIndex - historyStart
+                            HistoryToggle(
+                                label = if (played > 0) "Played" else earlierLabel(sourceLabel),
+                                detail = when {
+                                    played == 0 -> formatCount(historyStart, "song")
+                                    historyStart == 0 -> formatCount(played, "song")
+                                    else -> "${formatCount(played, "song")} · $historyStart earlier"
+                                },
+                                expanded = historyExpanded,
+                                onToggle = { historyExpanded = !historyExpanded },
+                            )
+                        }
+                        val entryRow: @Composable LazyItemScope.(Int) -> Unit = { index ->
+                            val entry = entries[index]
+                            if (entry == null) {
+                                ShimmerBox(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(QueueRowHeight),
+                                    shape = RoundedCornerShape(8.dp),
+                                )
+                            } else {
+                                val isCurrent = index == state.currentIndex
+                                QueueRow(
+                                    entry = entry,
+                                    reorderState = reorder,
+                                    preview = preview,
+                                    queueSize = entries.itemCount,
+                                    isPlayed = index in historyStart until state.currentIndex,
+                                    upNextGroup = upNextGroupAt(
+                                        index,
+                                        state.currentIndex,
+                                        state.upNextCount,
+                                    ),
+                                    targetIndexAtPointer = ::queueIndexAtPointer,
+                                    // Reorders draw their own motion; a placement animation would
+                                    // replay the move from the old slot when the reloaded rows land.
+                                    modifier = Modifier.animateItem(placementSpec = null),
+                                    isCurrent = isCurrent,
+                                    isPlaying = isCurrent && state.isPlaying,
+                                    onPlay = { viewModel.jumpTo(index) },
+                                    onLongPress = {
+                                        menuEntry = entry
+                                        songMenu.open(entry.song.toMenuTarget())
+                                    },
+                                    onMove = { slots -> viewModel.moveTo(entry, entry.position + slots) },
+                                    onRemove = if (isCurrent) null else ({ viewModel.remove(entry) }),
+                                )
+                            }
+                        }
+                        fun sectionLabel(section: QueueSection): String = when (section) {
+                            QueueSection.EARLIER -> earlierLabel(sourceLabel)
+                            QueueSection.PLAYED -> "Played"
+                            QueueSection.NOW_PLAYING -> "Now playing"
+                            QueueSection.UP_NEXT -> "Up next"
+                            QueueSection.SOURCE -> sourceLabel?.let { "Next from $it" } ?: "Next in queue"
+                        }
+                        fun sectionDetail(header: QueueHeaderItem): String? = when (header.section) {
+                            QueueSection.EARLIER -> formatCount(historyStart, "song")
+                            QueueSection.PLAYED -> formatCount(state.currentIndex - historyStart, "song")
+                            QueueSection.NOW_PLAYING -> null
+                            QueueSection.UP_NEXT -> upNextDetail(entries, header.position, state.upNextCount)
+                            QueueSection.SOURCE -> formatCount(entries.itemCount - header.position, "song")
+                        }
+                        // The section scrolled past the top keeps its header pinned there.
+                        // It's drawn over the list, which stops drawing under it, so the
+                        // backdrop shows through instead of an opaque band.
+                        val pinned by remember {
+                            derivedStateOf {
+                                val positions = currentLayout
+                                val first = listState.firstVisibleItemIndex
+                                val offset = listState.firstVisibleItemScrollOffset
+                                positions.headers.lastOrNull { header ->
+                                    val index = positions.headerIndexOf(header.position)
+                                    index < first || (index == first && offset > 0)
+                                }
+                            }
+                        }
+                        var pinnedHeightPx by remember { mutableIntStateOf(0) }
+                        // The next header pushes the pinned one up as it arrives (≤ 0).
+                        fun pinnedShift(): Float {
+                            val current = pinned ?: return 0f
+                            val positions = currentLayout
+                            val next = positions.headers.firstOrNull { it.position > current.position } ?: return 0f
+                            val nextIndex = positions.headerIndexOf(next.position)
+                            val nextItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == nextIndex } ?: return 0f
+                            return (nextItem.offset - pinnedHeightPx).coerceAtMost(0).toFloat()
+                        }
+                        // Clipped, so a pinned header pushed up slides out under the list's top edge.
+                        Box(modifier = Modifier.fillMaxSize().clipToBounds()) {
                             LazyColumn(
                                 state = listState,
                                 modifier = Modifier
@@ -419,84 +556,37 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel) {
                                         val bounds = coordinates.boundsInRoot()
                                         listTop = bounds.top
                                         listBottom = bounds.bottom
+                                    }
+                                    .drawWithContent {
+                                        if (pinned == null) {
+                                            drawContent()
+                                        } else {
+                                            clipRect(top = pinnedHeightPx + pinnedShift()) { this@drawWithContent.drawContent() }
+                                        }
                                     },
                                 contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 16.dp),
                                 verticalArrangement = Arrangement.spacedBy(QueueRowGap),
                             ) {
-                                if (layout.playedCount > 0) {
-                                    item(key = "played-toggle", contentType = "played-toggle") {
-                                        PlayedToggle(
-                                            count = layout.playedCount,
-                                            expanded = historyExpanded,
-                                            onToggle = { historyExpanded = !historyExpanded },
-                                        )
+                                fun entryRange(from: Int, until: Int) {
+                                    if (until <= from) return
+                                    items(
+                                        count = until - from,
+                                        key = { row ->
+                                            val position = from + row
+                                            entries.peek(position)?.entryId ?: "placeholder-$position"
+                                        },
+                                        contentType = { QUEUE_ENTRY_TYPE },
+                                    ) { row -> entryRow(from + row) }
+                                }
+                                var segmentStart = layout.firstShown
+                                layout.headers.forEach { header ->
+                                    entryRange(segmentStart, header.position)
+                                    segmentStart = header.position
+                                    item(key = "header-${header.section}", contentType = SECTION_HEADER_TYPE) {
+                                        QueueSectionHeader(sectionLabel(header.section), sectionDetail(header))
                                     }
                                 }
-                                items(
-                                    count = layout.entryRows,
-                                    key = { row ->
-                                        val position = layout.firstShown + row
-                                        entries.peek(position)?.entryId ?: "placeholder-$position"
-                                    },
-                                    contentType = { QUEUE_ENTRY_TYPE },
-                                ) { row ->
-                                    val index = layout.firstShown + row
-                                    val entry = entries[index]
-                                    if (entry == null) {
-                                        ShimmerBox(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(QueueRowHeight),
-                                            shape = RoundedCornerShape(8.dp),
-                                        )
-                                    } else {
-                                        val isCurrent = index == state.currentIndex
-                                        val section = queueSectionAt(
-                                            index,
-                                            state.currentIndex,
-                                            state.upNextCount,
-                                            entries.itemCount,
-                                        )
-                                        QueueRow(
-                                            entry = entry,
-                                            reorderState = reorder,
-                                            preview = preview,
-                                            queueSize = entries.itemCount,
-                                            isPlayed = index < state.currentIndex,
-                                            upNextGroup = upNextGroupAt(
-                                                index,
-                                                state.currentIndex,
-                                                state.upNextCount,
-                                            ),
-                                            sectionLabel = when (section) {
-                                                QueueSection.UP_NEXT -> "Up next"
-                                                QueueSection.SOURCE -> state.sourceName
-                                                    ?.takeIf { state.sourceType != "other" }
-                                                    ?.let { "Next from $it" }
-                                                    ?: "Next in queue"
-                                                null -> null
-                                            },
-                                            sectionDetail = when (section) {
-                                                QueueSection.UP_NEXT -> upNextDetail(entries, index, state.upNextCount)
-                                                QueueSection.SOURCE -> formatCount(entries.itemCount - index, "song")
-                                                null -> null
-                                            },
-                                            targetIndexAtPointer = ::queueIndexAtPointer,
-                                            // Reorders draw their own motion; a placement animation would
-                                            // replay the move from the old slot when the reloaded rows land.
-                                            modifier = Modifier.animateItem(placementSpec = null),
-                                            isCurrent = isCurrent,
-                                            isPlaying = isCurrent && state.isPlaying,
-                                            onPlay = { viewModel.jumpTo(index) },
-                                            onLongPress = {
-                                                menuEntry = entry
-                                                songMenu.open(entry.song.toMenuTarget())
-                                            },
-                                            onMove = { slots -> viewModel.moveTo(entry, entry.position + slots) },
-                                            onRemove = if (isCurrent) null else ({ viewModel.remove(entry) }),
-                                        )
-                                    }
-                                }
+                                entryRange(segmentStart, entries.itemCount)
                                 if (layout.entryRows == 0 || layout.firstShown + layout.entryRows <= state.currentIndex + 1) {
                                     item(key = "nothing-next", contentType = "nothing-next") {
                                         Text(
@@ -507,6 +597,16 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel) {
                                         )
                                     }
                                 }
+                            }
+                            pinned?.let { header ->
+                                QueueSectionHeader(
+                                    label = sectionLabel(header.section),
+                                    detail = sectionDetail(header),
+                                    modifier = Modifier
+                                        .padding(horizontal = 8.dp)
+                                        .onSizeChanged { pinnedHeightPx = it.height }
+                                        .graphicsLayer { translationY = pinnedShift() },
+                                )
                             }
                             // The held row, floating under the finger above the list.
                             val floating = reorder.held
@@ -584,6 +684,7 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel) {
 }
 
 private const val QUEUE_ENTRY_TYPE = "queue-entry"
+private const val SECTION_HEADER_TYPE = "section-header"
 
 /** "3 songs · 11 min"; the duration only once every up-next row is loaded. */
 private fun upNextDetail(entries: LazyPagingItems<QueueEntry>, start: Int, count: Int): String {
@@ -656,8 +757,8 @@ private fun QueueHeader(
 }
 
 /**
- * The playing track above the list (it isn't repeated below while the played
- * songs are folded), with the playback order controls.
+ * The playing track above the list (it isn't repeated below while the songs
+ * before it are folded), with the transport and playback order controls.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -665,22 +766,16 @@ private fun QueueNowPlaying(
     track: TrackInfo?,
     isPlaying: Boolean,
     sourceName: String?,
-    isShuffled: Boolean,
-    repeatMode: String,
+    player: PlayerUiState,
     onToggleShuffle: () -> Unit,
+    onPrevious: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
     onCycleRepeat: () -> Unit,
     onLongPress: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    // On reads as the accent, off as plain outline text (Material's default
-    // tints the unselected icon with the accent, which reads backwards here).
-    val chipColors = FilterChipDefaults.filterChipColors(
-        iconColor = colors.onSurfaceVariant,
-        labelColor = colors.onSurfaceVariant,
-        selectedContainerColor = colors.primary.copy(alpha = 0.16f),
-        selectedLabelColor = colors.primary,
-        selectedLeadingIconColor = colors.primary,
-    )
+    val haptics = LocalHapticFeedback.current
     Column(modifier = Modifier.padding(horizontal = 16.dp)) {
         if (track != null) {
             Row(
@@ -729,50 +824,39 @@ private fun QueueNowPlaying(
                 }
             }
         }
-        Row(
-            modifier = Modifier.padding(bottom = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            FilterChip(
-                selected = isShuffled,
-                onClick = onToggleShuffle,
-                colors = chipColors,
-                label = { Text("Shuffle") },
-                leadingIcon = { Icon(Icons.Filled.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp)) },
-            )
-            FilterChip(
-                selected = repeatMode != "off",
-                onClick = onCycleRepeat,
-                colors = chipColors,
-                label = {
-                    Text(
-                        when (repeatMode) {
-                            "all" -> "Repeat all"
-                            "one" -> "Repeat one"
-                            else -> "Repeat"
-                        },
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        if (repeatMode == "one") Icons.Filled.RepeatOne else Icons.Filled.Repeat,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-            )
-        }
+        TransportControls(
+            state = player,
+            compact = true,
+            onShuffle = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onToggleShuffle()
+            },
+            onPrevious = onPrevious,
+            onPlayPause = onPlayPause,
+            onNext = onNext,
+            onRepeat = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onCycleRepeat()
+            },
+        )
     }
 }
 
-/** The folded songs played before the current track. */
+private fun earlierLabel(sourceName: String?): String = sourceName?.let { "Earlier in $it" } ?: "Earlier in queue"
+
+/**
+ * The folded songs before the current track, above the list so it stays in
+ * reach while scrolling: "Played", or "Earlier in <source>" when the queue
+ * started partway through its list and nothing before the track was played.
+ */
 @Composable
-private fun PlayedToggle(count: Int, expanded: Boolean, onToggle: () -> Unit) {
+private fun HistoryToggle(label: String, detail: String, expanded: Boolean, onToggle: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(horizontal = 8.dp)
             .clip(RoundedCornerShape(8.dp))
-            .clickable(onClickLabel = if (expanded) "Hide played songs" else "Show played songs", onClick = onToggle)
+            .clickable(onClickLabel = if (expanded) "Hide earlier songs" else "Show earlier songs", onClick = onToggle)
             .padding(horizontal = 8.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -783,17 +867,26 @@ private fun PlayedToggle(count: Int, expanded: Boolean, onToggle: () -> Unit) {
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(18.dp),
         )
-        Text(
-            text = "Played",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Text(
-            text = formatCount(count, "song"),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Row(
             modifier = Modifier.weight(1f),
-        )
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Text(
+                text = detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
         Icon(
             if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
             contentDescription = null,
@@ -802,11 +895,11 @@ private fun PlayedToggle(count: Int, expanded: Boolean, onToggle: () -> Unit) {
     }
 }
 
-/** Section heading above the first row of the up-next or source block: "Up next  3 songs · 11 min". */
+/** Section heading: "Up next  3 songs · 11 min". */
 @Composable
-private fun QueueSectionHeader(label: String, detail: String?) {
+private fun QueueSectionHeader(label: String, detail: String?, modifier: Modifier = Modifier) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(start = 8.dp, end = 8.dp, top = 14.dp, bottom = 6.dp),
         verticalAlignment = Alignment.Bottom,
@@ -865,8 +958,6 @@ internal fun QueueRow(
     isPlaying: Boolean,
     isPlayed: Boolean = false,
     upNextGroup: UpNextGroup? = null,
-    sectionLabel: String? = null,
-    sectionDetail: String? = null,
     targetIndexAtPointer: ((Float) -> Int?)? = null,
     onPlay: () -> Unit,
     onLongPress: () -> Unit,
@@ -934,9 +1025,6 @@ internal fun QueueRow(
                 }
             },
     ) {
-        if (sectionLabel != null) {
-            QueueSectionHeader(sectionLabel, sectionDetail)
-        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()

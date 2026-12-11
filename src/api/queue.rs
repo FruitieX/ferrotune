@@ -176,6 +176,10 @@ pub struct GetQueueResponse {
     pub up_next_count: usize,
     /// Current index in the queue (display order, shuffle-aware)
     pub current_index: usize,
+    /// Where this play-through started: entries from here up to
+    /// `current_index` were played, the ones before it never were (a playlist
+    /// started halfway). Shuffling starts a new play-through.
+    pub history_start: usize,
     /// Current playback position in milliseconds
     #[ts(type = "number")]
     pub position_ms: i64,
@@ -684,6 +688,7 @@ async fn resolve_queue(
                     session_id,
                     found as i64,
                     Some(&key),
+                    None,
                     None,
                 )
                 .await?;
@@ -1858,6 +1863,7 @@ pub async fn get_queue(
                 total_count: 0,
                 up_next_count: 0,
                 current_index: 0,
+                history_start: 0,
                 position_ms: 0,
                 is_shuffled: false,
                 repeat_mode: "off".to_string(),
@@ -1903,6 +1909,7 @@ pub async fn get_queue(
         total_count,
         up_next_count: layout.len(),
         current_index,
+        history_start: queue.history_start(),
         position_ms: queue.position_ms,
         is_shuffled: queue.is_shuffled,
         repeat_mode: queue.repeat_mode.clone(),
@@ -1928,6 +1935,7 @@ pub async fn get_current_window(
                 total_count: 0,
                 up_next_count: 0,
                 current_index: 0,
+                history_start: 0,
                 position_ms: 0,
                 is_shuffled: false,
                 repeat_mode: "off".to_string(),
@@ -1975,6 +1983,7 @@ pub async fn get_current_window(
         total_count,
         up_next_count: layout.len(),
         current_index,
+        history_start: queue.history_start(),
         position_ms: queue.position_ms,
         is_shuffled: queue.is_shuffled,
         repeat_mode: queue.repeat_mode.clone(),
@@ -2172,6 +2181,10 @@ pub async fn remove_from_queue(
                 source_index,
                 new_source_total,
             );
+            // Removing a played song shortens the history.
+            let played_count = (queue.history_start()..current_source_index)
+                .contains(&source_index)
+                .then(|| queue.played_count - 1);
 
             queries::apply_queue_edit(
                 &state.database,
@@ -2181,6 +2194,7 @@ pub async fn remove_from_queue(
                     remove_entry_at: Some(stored as i64),
                     current_index: new_source_index as i64,
                     shuffle_indices_json: shuffle,
+                    played_count,
                     ..Default::default()
                 },
             )
@@ -2338,6 +2352,7 @@ pub async fn move_in_queue(
                     session_id,
                     new_current as i64,
                     queue.position_ms,
+                    None,
                 )
                 .await?;
             }
@@ -2780,6 +2795,7 @@ pub async fn update_position(
                     source_index as i64,
                     entry.as_ref().map(|entry| entry.key.as_str()),
                     Some(request.position_ms),
+                    Some(queue.played_count_at(source_index)),
                 )
                 .await?;
             } else {
@@ -2788,6 +2804,7 @@ pub async fn update_position(
                     session_id,
                     source_index as i64,
                     request.position_ms,
+                    Some(queue.played_count_at(source_index)),
                 )
                 .await?;
             }
@@ -2826,6 +2843,7 @@ pub async fn update_position(
                     current_index: new_index as i64,
                     shuffle_indices_json: shuffle,
                     position_ms: Some(request.position_ms),
+                    played_count: Some(queue.played_count_at(new_index)),
                     ..Default::default()
                 },
             )

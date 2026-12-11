@@ -43,6 +43,7 @@ pub struct Model {
     pub current_entry_key: Option<String>,
     #[sea_orm(column_type = "Text", nullable)]
     pub shuffle_anchor_key: Option<String>,
+    pub played_count: i64,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

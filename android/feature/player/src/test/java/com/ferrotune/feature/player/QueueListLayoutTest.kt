@@ -1,55 +1,87 @@
 package com.ferrotune.feature.player
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class QueueListLayoutTest {
 
+    private fun QueueListLayout.sections() = headers.map { it.position to it.section }
+
     @Test
-    fun `played songs fold away and the list starts after the playing track`() {
-        val layout = queueListLayout(itemCount = 10, currentIndex = 3, historyExpanded = false)
+    fun `folded, the list starts after the playing track with up next and the source list`() {
+        val layout = queueListLayout(itemCount = 10, currentIndex = 3, historyStart = 1, upNextCount = 2, historyExpanded = false)
 
         assertEquals(4, layout.firstShown)
-        assertEquals(3, layout.playedCount)
-        // The "Played" toggle is list item 0.
-        assertEquals(1, layout.headerItems)
         assertEquals(6, layout.entryRows)
+        assertEquals(listOf(4 to QueueSection.UP_NEXT, 6 to QueueSection.SOURCE), layout.sections())
+        // Items: [Up next] 4 5 [Next from] 6 7 8 9
+        assertEquals(4, layout.positionOf(0))
         assertEquals(4, layout.positionOf(1))
+        assertEquals(5, layout.positionOf(2))
+        assertEquals(6, layout.positionOf(3))
+        assertEquals(6, layout.positionOf(4))
+        assertEquals(9, layout.positionOf(7))
         assertEquals(1, layout.listIndexOf(4))
+        assertEquals(4, layout.listIndexOf(6))
+        assertEquals(3, layout.headerIndexOf(6))
+        assertEquals(5, layout.headerIndexOf(7))
     }
 
     @Test
-    fun `expanding shows the whole queue below the toggle`() {
-        val layout = queueListLayout(itemCount = 10, currentIndex = 3, historyExpanded = true)
+    fun `expanded, songs before the play-through and played songs get their own sections`() {
+        val layout = queueListLayout(itemCount = 10, currentIndex = 3, historyStart = 1, upNextCount = 0, historyExpanded = true)
 
         assertEquals(0, layout.firstShown)
-        assertEquals(10, layout.entryRows)
-        assertEquals(0, layout.positionOf(1))
-        assertEquals(4, layout.listIndexOf(3))
+        assertEquals(
+            listOf(
+                0 to QueueSection.EARLIER,
+                1 to QueueSection.PLAYED,
+                3 to QueueSection.NOW_PLAYING,
+                4 to QueueSection.SOURCE,
+            ),
+            layout.sections(),
+        )
+        // Items: [Earlier] 0 [Played] 1 2 [Now playing] 3 [Next from] 4 ...
+        assertEquals(1, layout.listIndexOf(0))
+        assertEquals(3, layout.listIndexOf(1))
+        assertEquals(6, layout.listIndexOf(3))
+        assertEquals(5, layout.headerIndexOf(3))
+        assertEquals(3, layout.positionOf(6))
+        assertEquals(4, layout.positionOf(8))
+        // Scrolling to a section's first song shows its header; to a later
+        // song, the row above it, which the sticky header covers.
+        assertEquals(2, layout.scrollTargetFor(1))
+        assertEquals(3, layout.scrollTargetFor(2))
+        assertEquals(0, layout.scrollTargetFor(0))
     }
 
     @Test
-    fun `without played songs there is no toggle`() {
-        val first = queueListLayout(itemCount = 5, currentIndex = 0, historyExpanded = true)
-        assertEquals(1, first.firstShown)
-        assertEquals(0, first.headerItems)
-        assertEquals(1, first.positionOf(0))
+    fun `a queue started at its first song has only played songs, one started halfway only earlier ones`() {
+        val played = queueListLayout(itemCount = 5, currentIndex = 2, historyStart = 0, upNextCount = 0, historyExpanded = true)
+        assertEquals(QueueSection.PLAYED, played.headers.first().section)
 
-        val unknown = queueListLayout(itemCount = 5, currentIndex = -1, historyExpanded = false)
+        val halfway = queueListLayout(itemCount = 5, currentIndex = 2, historyStart = 2, upNextCount = 0, historyExpanded = true)
+        assertEquals(listOf(0 to QueueSection.EARLIER, 2 to QueueSection.NOW_PLAYING, 3 to QueueSection.SOURCE), halfway.sections())
+
+        // A start past the playing track (it went back) counts as the track itself.
+        val back = queueListLayout(itemCount = 5, currentIndex = 1, historyStart = 3, upNextCount = 0, historyExpanded = true)
+        assertEquals(QueueSection.EARLIER, back.headers.first().section)
+        assertEquals(QueueSection.NOW_PLAYING, back.headers[1].section)
+    }
+
+    @Test
+    fun `nothing to fold at the first song or without a playing track`() {
+        val first = queueListLayout(itemCount = 5, currentIndex = 0, historyStart = 0, upNextCount = 0, historyExpanded = true)
+        assertEquals(1, first.firstShown)
+        assertEquals(listOf(1 to QueueSection.SOURCE), first.sections())
+
+        val last = queueListLayout(itemCount = 5, currentIndex = 4, historyStart = 0, upNextCount = 0, historyExpanded = false)
+        assertEquals(0, last.entryRows)
+        assertEquals(emptyList<Pair<Int, QueueSection>>(), last.sections())
+
+        val unknown = queueListLayout(itemCount = 5, currentIndex = -1, historyStart = 0, upNextCount = 0, historyExpanded = false)
         assertEquals(0, unknown.firstShown)
         assertEquals(5, unknown.entryRows)
-    }
-
-    @Test
-    fun `sections start after the playing track`() {
-        assertEquals(QueueSection.UP_NEXT, queueSectionAt(3, currentIndex = 2, upNextCount = 2, itemCount = 10))
-        assertNull(queueSectionAt(4, currentIndex = 2, upNextCount = 2, itemCount = 10))
-        assertEquals(QueueSection.SOURCE, queueSectionAt(5, currentIndex = 2, upNextCount = 2, itemCount = 10))
-        // No up next: the source list starts right after the playing track.
-        assertEquals(QueueSection.SOURCE, queueSectionAt(3, currentIndex = 2, upNextCount = 0, itemCount = 10))
-        // Nothing after up next.
-        assertNull(queueSectionAt(5, currentIndex = 2, upNextCount = 2, itemCount = 5))
-        assertNull(queueSectionAt(0, currentIndex = -1, upNextCount = 0, itemCount = 5))
+        assertEquals(2, unknown.positionOf(2))
     }
 }

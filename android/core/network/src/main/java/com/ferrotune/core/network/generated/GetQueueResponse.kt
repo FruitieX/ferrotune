@@ -11,6 +11,7 @@ data class GetQueueResponse(
     val totalCount: Long,
     val upNextCount: Long,
     val currentIndex: Long,
+    val historyStart: Long,
     val positionMs: Long,
     val isShuffled: Boolean,
     val repeatMode: String,

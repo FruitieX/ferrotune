@@ -40,6 +40,7 @@ internal fun testQueueResponse(
     totalCount = totalCount.toLong(),
     upNextCount = 0,
     currentIndex = currentIndex.toLong(),
+    historyStart = currentIndex.toLong(),
     positionMs = 0,
     isShuffled = false,
     repeatMode = "off",

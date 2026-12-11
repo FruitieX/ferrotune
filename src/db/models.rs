@@ -609,9 +609,28 @@ pub struct PlayQueue {
     pub current_entry_key: Option<String>,
     /// Live shuffled queues: key of the entry the shuffle starts from.
     pub shuffle_anchor_key: Option<String>,
+    /// Entries right before the current one that were played since the queue
+    /// started or was shuffled; see [`PlayQueue::history_start`].
+    pub played_count: i64,
 }
 
 impl PlayQueue {
+    /// Position where this play-through started: entries from here up to
+    /// `current_index` were played, the ones before it never were.
+    pub fn history_start(&self) -> usize {
+        let current = self.current_index.max(0);
+        (current - self.played_count.clamp(0, current)) as usize
+    }
+
+    /// `played_count` after the cursor moves from `current_index` to `to`:
+    /// moving forward passes the entries in between (a skip counts), moving
+    /// back takes them out of the history.
+    pub fn played_count_at(&self, to: usize) -> i64 {
+        let from = self.current_index.max(0);
+        let to = to as i64;
+        (self.played_count + to - from).clamp(0, to)
+    }
+
     /// Get the source type as an enum
     pub fn source_type_enum(&self) -> QueueSourceType {
         self.source_type.parse().unwrap_or_default()

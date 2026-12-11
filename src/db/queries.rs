@@ -1434,6 +1434,7 @@ pub async fn create_queue_for_session(
         source_api: Set(String::new()),
         current_entry_key: Set(current_entry_key),
         shuffle_anchor_key: Set(shuffle_anchor_key),
+        played_count: Set(0),
     };
     model.insert(&tx).await?;
 
@@ -1497,6 +1498,8 @@ pub async fn update_queue_shuffle_by_session(
         )
         .col_expr(Q::CurrentIndex, Expr::value(current_index))
         .col_expr(Q::PositionMs, Expr::value(position_ms))
+        // A new order: the songs played before it are spread through it.
+        .col_expr(Q::PlayedCount, Expr::value(0i64))
         .col_expr(Q::UpdatedAt, Expr::current_timestamp())
         .col_expr(Q::Version, Expr::col(Q::Version).add(1i64))
         .filter(Q::SessionId.eq(session_id));
@@ -1971,13 +1974,14 @@ pub async fn materialize_live_queue_entries(
 }
 
 /// Move a live queue's cursor to `current_index`, the entry `current_entry_key`.
-/// `position_ms` stays unless given.
+/// `position_ms` and `played_count` stay unless given.
 pub async fn update_live_queue_cursor(
     database: &Database,
     session_id: &str,
     current_index: i64,
     current_entry_key: Option<&str>,
     position_ms: Option<i64>,
+    played_count: Option<i64>,
 ) -> crate::error::Result<bool> {
     use entity::play_queues::Column as Q;
     let mut update = entity::play_queues::Entity::update_many()
@@ -1991,6 +1995,9 @@ pub async fn update_live_queue_cursor(
         .filter(Q::SessionId.eq(session_id));
     if let Some(position_ms) = position_ms {
         update = update.col_expr(Q::PositionMs, Expr::value(position_ms));
+    }
+    if let Some(played_count) = played_count {
+        update = update.col_expr(Q::PlayedCount, Expr::value(played_count));
     }
     Ok(update.exec(database.conn()).await?.rows_affected > 0)
 }
@@ -2027,6 +2034,8 @@ pub async fn update_live_queue_shuffle(
             Expr::value(shuffle.current_entry_key.map(String::from)),
         )
         .col_expr(Q::PositionMs, Expr::value(shuffle.position_ms))
+        // A new order: the songs played before it are spread through it.
+        .col_expr(Q::PlayedCount, Expr::value(0i64))
         .col_expr(Q::UpdatedAt, Expr::current_timestamp())
         .col_expr(Q::Version, Expr::col(Q::Version).add(1i64))
         .filter(Q::SessionId.eq(session_id));
@@ -2076,6 +2085,8 @@ pub struct QueueEdit {
     pub shuffle_indices_json: Option<String>,
     /// New playback position, when it changes.
     pub position_ms: Option<i64>,
+    /// New `played_count`, when it changes.
+    pub played_count: Option<i64>,
 }
 
 pub async fn apply_queue_edit(
@@ -2201,29 +2212,34 @@ pub async fn apply_queue_edit(
     if let Some(position_ms) = edit.position_ms {
         queue_update = queue_update.col_expr(Q::PositionMs, Expr::value(position_ms));
     }
+    if let Some(played_count) = edit.played_count {
+        queue_update = queue_update.col_expr(Q::PlayedCount, Expr::value(played_count));
+    }
     queue_update.exec(&tx).await?;
 
     tx.commit().await?;
     Ok(())
 }
 
-/// Update the queue cursor and playback position.
+/// Update the queue cursor and playback position (and `played_count`, when given).
 pub async fn update_queue_cursor_by_session(
     database: &Database,
     session_id: &str,
     current_index: i64,
     position_ms: i64,
+    played_count: Option<i64>,
 ) -> crate::error::Result<bool> {
     use entity::play_queues::Column as Q;
-    let result = entity::play_queues::Entity::update_many()
+    let mut update = entity::play_queues::Entity::update_many()
         .col_expr(Q::CurrentIndex, Expr::value(current_index))
         .col_expr(Q::PositionMs, Expr::value(position_ms))
         .col_expr(Q::UpdatedAt, Expr::current_timestamp())
         .col_expr(Q::Version, Expr::col(Q::Version).add(1i64))
-        .filter(Q::SessionId.eq(session_id))
-        .exec(database.conn())
-        .await?;
-    Ok(result.rows_affected > 0)
+        .filter(Q::SessionId.eq(session_id));
+    if let Some(played_count) = played_count {
+        update = update.col_expr(Q::PlayedCount, Expr::value(played_count));
+    }
+    Ok(update.exec(database.conn()).await?.rows_affected > 0)
 }
 
 pub async fn get_disabled_song_ids_for_user(

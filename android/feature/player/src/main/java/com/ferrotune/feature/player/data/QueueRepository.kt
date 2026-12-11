@@ -29,6 +29,8 @@ data class QueueSnapshot(
     val totalCount: Int,
     val upNextCount: Int,
     val currentIndex: Int,
+    /** Where this play-through started: rows from here to [currentIndex] were played, earlier ones never were. */
+    val historyStart: Int,
     val isShuffled: Boolean,
     val repeatMode: String,
     val sourceName: String?,
@@ -49,10 +51,16 @@ class QueueRepository @Inject constructor(
     /** Number of up-next songs (the rows right after the current track), updated from every queue page load. */
     val upNextCount: StateFlow<Int> = _upNextCount.asStateFlow()
 
+    private val _historyStart = MutableStateFlow(0)
+
+    /** Queue position where this play-through started (see [QueueSnapshot.historyStart]), from every page load. */
+    val historyStart: StateFlow<Int> = _historyStart.asStateFlow()
+
     /** Paged view of the whole queue for the queue sheet. */
     fun queuePages(sessionId: String): QueuePagingSource =
         QueuePagingSource(apiProvider, sessionId) { snapshot ->
             _upNextCount.value = snapshot.upNextCount
+            _historyStart.value = snapshot.historyStart
         }
 
     suspend fun removeEntry(sessionId: String, position: Long) {
@@ -97,6 +105,7 @@ fun GetQueueResponse.toSnapshot(): QueueSnapshot = QueueSnapshot(
     totalCount = totalCount.toInt(),
     upNextCount = upNextCount.toInt(),
     currentIndex = currentIndex.toInt(),
+    historyStart = historyStart.toInt(),
     isShuffled = isShuffled,
     repeatMode = repeatMode,
     sourceName = source.name,

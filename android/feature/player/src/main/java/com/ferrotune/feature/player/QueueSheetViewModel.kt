@@ -44,6 +44,11 @@ data class QueueSheetUiState(
     val sourceType: String? = null,
     val sourceId: String? = null,
     val upNextCount: Int = 0,
+    /**
+     * Where this play-through started: the rows from here to [currentIndex]
+     * were played, the ones before it never were (a playlist started halfway).
+     */
+    val historyStart: Int = 0,
     val isShuffled: Boolean = false,
     val repeatMode: String = "off",
     /** The engine's playing track, shown above the list. */
@@ -81,7 +86,8 @@ class QueueSheetViewModel @Inject constructor(
     val uiState: StateFlow<QueueSheetUiState> = combine(
         playbackStarter.state,
         queueRepository.upNextCount,
-    ) { state, upNextCount ->
+        queueRepository.historyStart,
+    ) { state, upNextCount, historyStart ->
         QueueSheetUiState(
             sessionId = state.sessionId,
             currentIndex = state.queueIndex,
@@ -90,6 +96,7 @@ class QueueSheetViewModel @Inject constructor(
             sourceType = state.sourceType,
             sourceId = state.sourceId,
             upNextCount = upNextCount,
+            historyStart = historyStart.coerceIn(0, state.queueIndex.coerceAtLeast(0)),
             isShuffled = state.isShuffled,
             repeatMode = state.repeatMode,
             track = state.track,

@@ -1401,6 +1401,142 @@ HTTP 400
 [Asserts]
 jsonpath "$.error" exists
 
+# ============================================================================
+# HISTORY START - Only songs played since the queue started count as played
+# ============================================================================
+
+# Starting at the fourth song leaves the three above it unplayed
+POST {{base_url}}/api/queue/start
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{
+  "sessionId": "{{test_session_id}}",
+  "sourceType": "other",
+  "songIds": ["{{song_1}}", "{{song_2}}", "{{song_3}}", "{{song_4}}", "{{song_5}}", "{{song_6}}", "{{song_7}}"],
+  "startIndex": 3,
+  "shuffle": false,
+  "clientId": "hurl-owner",
+  "clientName": "hurl-test"
+}
+HTTP 200
+
+GET {{base_url}}/api/queue?sessionId={{test_session_id}}
+Authorization: Basic {{auth_basic}}
+HTTP 200
+[Asserts]
+jsonpath "$.currentIndex" == 3
+jsonpath "$.historyStart" == 3
+
+# Playing on keeps where the play-through started
+POST {{base_url}}/api/queue/position
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{
+  "sessionId": "{{test_session_id}}",
+  "clientId": "hurl-owner",
+  "currentIndex": 4,
+  "positionMs": 0
+}
+HTTP 200
+
+POST {{base_url}}/api/queue/position
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{
+  "sessionId": "{{test_session_id}}",
+  "clientId": "hurl-owner",
+  "currentIndex": 5,
+  "positionMs": 0
+}
+HTTP 200
+
+GET {{base_url}}/api/queue?sessionId={{test_session_id}}
+Authorization: Basic {{auth_basic}}
+HTTP 200
+[Asserts]
+jsonpath "$.currentIndex" == 5
+jsonpath "$.historyStart" == 3
+
+# Removing a played song shortens the history, not the unplayed songs
+DELETE {{base_url}}/api/queue/4?sessionId={{test_session_id}}
+Authorization: Basic {{auth_basic}}
+HTTP 200
+
+GET {{base_url}}/api/queue?sessionId={{test_session_id}}
+Authorization: Basic {{auth_basic}}
+HTTP 200
+[Asserts]
+jsonpath "$.currentIndex" == 4
+jsonpath "$.historyStart" == 3
+
+# Going back above the start makes that song the start
+POST {{base_url}}/api/queue/position
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{
+  "sessionId": "{{test_session_id}}",
+  "clientId": "hurl-owner",
+  "currentIndex": 1,
+  "positionMs": 0
+}
+HTTP 200
+
+GET {{base_url}}/api/queue?sessionId={{test_session_id}}
+Authorization: Basic {{auth_basic}}
+HTTP 200
+[Asserts]
+jsonpath "$.currentIndex" == 1
+jsonpath "$.historyStart" == 1
+
+# Shuffling starts a new play-through
+POST {{base_url}}/api/queue/shuffle
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{
+  "sessionId": "{{test_session_id}}",
+  "enabled": true
+}
+HTTP 200
+
+GET {{base_url}}/api/queue?sessionId={{test_session_id}}
+Authorization: Basic {{auth_basic}}
+HTTP 200
+[Asserts]
+jsonpath "$.currentIndex" == 0
+jsonpath "$.historyStart" == 0
+
+# Live queues (the library) track it the same way
+POST {{base_url}}/api/queue/start
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{
+  "sessionId": "{{test_session_id}}",
+  "sourceType": "library",
+  "startIndex": 2,
+  "shuffle": false,
+  "clientId": "hurl-owner",
+  "clientName": "hurl-test"
+}
+HTTP 200
+
+POST {{base_url}}/api/queue/position
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{
+  "sessionId": "{{test_session_id}}",
+  "clientId": "hurl-owner",
+  "currentIndex": 3,
+  "positionMs": 0
+}
+HTTP 200
+
+GET {{base_url}}/api/queue?sessionId={{test_session_id}}
+Authorization: Basic {{auth_basic}}
+HTTP 200
+[Asserts]
+jsonpath "$.currentIndex" == 3
+jsonpath "$.historyStart" == 2
+
 # Clean up - clear queue
 DELETE {{base_url}}/api/queue?sessionId={{test_session_id}}
 Authorization: Basic {{auth_basic}}
