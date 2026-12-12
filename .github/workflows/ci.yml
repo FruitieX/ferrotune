@@ -55,7 +55,7 @@ jobs:
       # sometimes slow enough that two updates plus ffmpeg's recommends
       # took 27 minutes.
       - name: Install ffmpeg and native build dependencies
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg cmake libclang-dev libopus-dev ninja-build pkg-config
+        run: bash .github/scripts/apt-install.sh --no-install-recommends ffmpeg cmake libclang-dev libopus-dev ninja-build pkg-config
       - name: Run backend CI
         run: env -u FERROTUNE_DATABASE_URL moon run ferrotune:ci${{ matrix.database == 'postgres' && '-postgres' || '' }}
 
@@ -82,7 +82,7 @@ jobs:
           cache: "pnpm"
           cache-dependency-path: client/pnpm-lock.yaml
       - name: Install ffmpeg and native build dependencies
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg cmake google-chrome-stable libclang-dev libopus-dev ninja-build pkg-config
+        run: bash .github/scripts/apt-install.sh --no-install-recommends ffmpeg cmake google-chrome-stable libclang-dev libopus-dev ninja-build pkg-config
       - name: Run client CI
         run: env -u FERROTUNE_DATABASE_URL moon run client:ci
       - name: Upload Playwright failure artifacts
@@ -188,13 +188,8 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Install musl tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y musl-tools
-
       - name: Install build dependencies
-        run: sudo apt-get update && sudo apt-get install -y cmake libclang-dev libopus-dev ninja-build pkg-config
+        run: bash .github/scripts/apt-install.sh cmake libclang-dev libopus-dev musl-tools ninja-build pkg-config
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
@@ -332,8 +327,7 @@ jobs:
       - name: Install Linux desktop dependencies
         if: matrix.platform == 'linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
+          bash .github/scripts/apt-install.sh \
             build-essential \
             cmake \
             curl \
