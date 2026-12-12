@@ -2,3 +2,8 @@
 # while keeping the main crate in debug mode for faster compile times
 [profile.dev.package."*"]
 opt-level = 3
+
+# audiopus_sys builds its bundled Opus (used for musl builds) with a
+# CMakeLists.txt that declares a CMake version older than CMake 4 accepts.
+[env]
+CMAKE_POLICY_VERSION_MINIMUM = "3.5"
