@@ -103,7 +103,7 @@ tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", features = ["env-filter"] }
 
 # Date/Time
-chrono = { version = "=0.4.45", features = ["serde"] }
+chrono = { version = "=0.4.46", features = ["serde"] }
 
 # URL encoding
 serde_urlencoded = "=0.7.1"
