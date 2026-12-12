@@ -19,6 +19,18 @@ async function openAlbumDetails(page: Page) {
   await expect(page).toHaveURL(/\/library\/albums\/details/);
 }
 
+// A detail page can still be re-rendering when the first click lands, which
+// leaves the menu closed; click again until it opens.
+async function openSortMenu(page: Page) {
+  const menu = page.locator('[data-slot="dropdown-menu-content"]');
+  await expect(async () => {
+    if (!(await menu.isVisible())) {
+      await page.getByRole("button", { name: /sort options/i }).click();
+    }
+    await expect(menu).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 10_000 });
+}
+
 async function openArtistDetails(page: Page) {
   await page.goto("/library/artists");
   await waitForPageReady(page);
@@ -470,7 +482,7 @@ test.describe("Sorting and Filtering", () => {
   }) => {
     await openAlbumDetails(page);
 
-    await page.getByRole("button", { name: /sort options/i }).click();
+    await openSortMenu(page);
     await expect(
       page.getByRole("menuitem", { name: /last played/i }),
     ).toBeVisible();
@@ -478,7 +490,7 @@ test.describe("Sorting and Filtering", () => {
 
     await openArtistDetails(page);
 
-    await page.getByRole("button", { name: /sort options/i }).click();
+    await openSortMenu(page);
     await expect(
       page.getByRole("menuitem", { name: /last played/i }),
     ).toBeVisible();
