@@ -160,6 +160,7 @@ class PlaybackSessionStarterTest {
         totalCount = total,
         upNextCount = 0,
         currentIndex = index,
+        historyStart = 0,
         positionMs = positionMs,
         isShuffled = false,
         repeatMode = "off",

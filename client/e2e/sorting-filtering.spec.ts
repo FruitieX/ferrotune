@@ -449,17 +449,20 @@ test.describe("Sorting and Filtering", () => {
     await expect(page.getByText("150 songs")).toBeVisible();
     expect(requestedOffsets).toContain("0");
 
-    const nextPage = page.waitForRequest((request) => {
-      const url = new URL(request.url());
-      return (
-        url.pathname === "/api/history" &&
-        url.searchParams.get("offset") === "100"
-      );
-    });
-    await page.locator("#main-scroll-container").evaluate((element) => {
-      element.scrollTop = element.scrollHeight;
-    });
-    await nextPage;
+    // The list may still be sizing itself to the reported total when the
+    // first scroll lands, so keep scrolling to the end until the next page
+    // is requested.
+    await expect
+      .poll(
+        async () => {
+          await page.locator("#main-scroll-container").evaluate((element) => {
+            element.scrollTop = element.scrollHeight;
+          });
+          return requestedOffsets;
+        },
+        { timeout: 10_000 },
+      )
+      .toContain("100");
   });
 
   test("album and artist detail views can sort by last played", async ({
