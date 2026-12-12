@@ -59,7 +59,7 @@ audiopus = "=0.3.0-rc.0"
 ogg = "=0.9.2"
 
 # Audio resampling (for transcoding to 48kHz for Opus)
-rubato = "=5.1.0"
+rubato = "=5.1.1"
 
 # Audio loudness measurement (EBU R128 for ReplayGain)
 ebur128 = "=0.1.11"
