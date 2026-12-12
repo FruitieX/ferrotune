@@ -19,8 +19,7 @@ env:
 jobs:
   backend:
     name: Backend (${{ matrix.database }})
-    # Hurl's .deb depends on libxml2, which newer Ubuntu releases renamed.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -45,15 +44,18 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "lts/*"
+      # Hurl from the flake's nixpkgs (the version the dev shell uses): its
+      # .deb depends on libxml2, which newer Ubuntu releases renamed.
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
       - name: Install Hurl
-        run: |
-          curl -LO https://github.com/Orange-OpenSource/hurl/releases/download/8.1.0/hurl_8.1.0_amd64.deb
-          sudo apt-get install -y ./hurl_8.1.0_amd64.deb
+        run: nix profile add --inputs-from . nixpkgs#hurl
       # One apt-get update and no recommends: GitHub's Ubuntu mirror is
       # sometimes slow enough that two updates plus ffmpeg's recommends
       # took 27 minutes.
       - name: Install ffmpeg and native build dependencies
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg cmake libclang-dev libopus-dev ninja-build pkg-config
+        run: bash .github/scripts/apt-install.sh --no-install-recommends ffmpeg cmake libclang-dev libopus-dev ninja-build pkg-config
       - name: Run backend CI
         run: env -u FERROTUNE_DATABASE_URL moon run ferrotune:ci${{ matrix.database == 'postgres' && '-postgres' || '' }}
 
@@ -80,7 +82,7 @@ jobs:
           cache: "pnpm"
           cache-dependency-path: client/pnpm-lock.yaml
       - name: Install ffmpeg and native build dependencies
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg cmake google-chrome-stable libclang-dev libopus-dev ninja-build pkg-config
+        run: bash .github/scripts/apt-install.sh --no-install-recommends ffmpeg cmake google-chrome-stable libclang-dev libopus-dev ninja-build pkg-config
       - name: Run client CI
         run: env -u FERROTUNE_DATABASE_URL moon run client:ci
       - name: Upload Playwright failure artifacts
@@ -170,8 +172,7 @@ jobs:
 
   build-image:
     name: Build & (optionally) push image
-    # audiopus_sys bundles an Opus that CMake 4 (newer Ubuntu) refuses to build.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     # Only publish (and deploy) an image whose backend checks (unit tests and
     # the Hurl API suite against SQLite and Postgres) passed. The client E2E
@@ -187,13 +188,8 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Install musl tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y musl-tools
-
       - name: Install build dependencies
-        run: sudo apt-get update && sudo apt-get install -y cmake libclang-dev libopus-dev ninja-build pkg-config
+        run: bash .github/scripts/apt-install.sh cmake libclang-dev libopus-dev musl-tools ninja-build pkg-config
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
@@ -331,8 +327,7 @@ jobs:
       - name: Install Linux desktop dependencies
         if: matrix.platform == 'linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
+          bash .github/scripts/apt-install.sh \
             build-essential \
             cmake \
             curl \
