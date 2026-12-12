@@ -26,7 +26,7 @@ tauri-plugin-log = "=2.10.2"
 
 # Embedded server dependencies
 ferrotune = { path = "../.." }
-tokio = { version = "=1.54.1", features = ["full"] }
+tokio = { version = "=1.54.2", features = ["full"] }
 dirs = "=7.0.0"
 rand = "=0.10.5"
 tower = "=0.5.3"
