@@ -256,8 +256,22 @@ pub async fn create_playlist(
     is_public: bool,
     folder_id: Option<&str>,
 ) -> crate::error::Result<()> {
+    playlist_model(id, name, owner_id, comment, is_public, folder_id)
+        .insert(database.conn())
+        .await?;
+    Ok(())
+}
+
+fn playlist_model(
+    id: &str,
+    name: &str,
+    owner_id: i64,
+    comment: Option<&str>,
+    is_public: bool,
+    folder_id: Option<&str>,
+) -> entity::playlists::ActiveModel {
     let now = chrono::Utc::now().fixed_offset();
-    let active = entity::playlists::ActiveModel {
+    entity::playlists::ActiveModel {
         id: Set(id.to_string()),
         name: Set(name.to_string()),
         comment: Set(comment.map(|s| s.to_string())),
@@ -270,9 +284,43 @@ pub async fn create_playlist(
         updated_at: Set(now),
         position: Set(0),
         last_played_at: Set(None),
-    };
-    active.insert(database.conn()).await?;
-    Ok(())
+    }
+}
+
+/// Save an ordered snapshot atomically. Repeated songs get independent entry IDs.
+pub(crate) async fn create_queue_playlist(
+    database: &Database,
+    owner: i64,
+    name: &str,
+    ids: &[String],
+    duration: i64,
+) -> crate::error::Result<String> {
+    let id = format!("pl-{}", Uuid::new_v4());
+    let mut playlist = playlist_model(&id, name, owner, None, false, None);
+    playlist.song_count = Set(ids.len() as i64);
+    playlist.duration = Set(duration);
+    let tx = database.conn().begin().await?;
+    playlist.insert(&tx).await?;
+    let now = chrono::Utc::now().fixed_offset();
+    for (batch, chunk) in ids.chunks(QUEUE_ROW_BATCH).enumerate() {
+        let entries =
+            chunk
+                .iter()
+                .enumerate()
+                .map(|(i, song)| entity::playlist_songs::ActiveModel {
+                    playlist_id: Set(id.clone()),
+                    song_id: Set(Some(song.clone())),
+                    position: Set((batch * QUEUE_ROW_BATCH + i) as i64),
+                    added_at: Set(now),
+                    entry_id: Set(Some(Uuid::new_v4().to_string())),
+                    ..Default::default()
+                });
+        entity::playlist_songs::Entity::insert_many(entries)
+            .exec(&tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(id)
 }
 
 /// Update playlist metadata

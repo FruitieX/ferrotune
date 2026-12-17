@@ -4,10 +4,24 @@ import com.ferrotune.core.network.dto.MoveInQueueRequest
 import com.ferrotune.core.network.dto.RepeatModeRequest
 import com.ferrotune.core.network.dto.ShuffleRequest
 import com.ferrotune.core.network.generated.GetQueueResponse
+import com.ferrotune.core.network.generated.QueueToolsResponse
 import com.ferrotune.core.network.generated.QueueSuccessResponse
 import com.ferrotune.core.testing.FakeFerrotuneApi
 
 internal class FakeQueueApi : FakeFerrotuneApi() {
+    var saved: Map<String, String>? = null
+    var searched: Map<String, String>? = null
+
+    override suspend fun queueTools(params: Map<String, String>): QueueToolsResponse {
+        searched = params
+        return QueueToolsResponse(remainingSeconds = 120, upNextSeconds = 30, matchCount = 0, matches = emptyList())
+    }
+
+    override suspend fun saveQueuePlaylist(request: Map<String, String>): com.ferrotune.core.network.generated.ImportPlaylistResponse {
+        saved = request
+        return com.ferrotune.core.network.generated.ImportPlaylistResponse("new", 3, 0)
+    }
+
     var queueParams: Map<String, String>? = null
     var queueHandler: (suspend (Map<String, String>) -> GetQueueResponse)? = null
     var removedPosition: Long? = null

@@ -58,6 +58,7 @@ import com.ferrotune.core.network.generated.FerrotuneSongResponse
 import com.ferrotune.core.network.generated.FerrotuneStarredResponse
 import com.ferrotune.core.network.generated.GetPreferenceResponse
 import com.ferrotune.core.network.generated.GetQueueResponse
+import com.ferrotune.core.network.generated.QueueToolsResponse
 import com.ferrotune.core.network.generated.HomeContinueListeningSection
 import com.ferrotune.core.network.generated.HomeForgottenFavoritesSection
 import com.ferrotune.core.network.generated.HomePageResponse
@@ -208,6 +209,10 @@ open class FakeFerrotuneApi(
     override suspend fun uploadDiagnostics(sessionId: String, requestId: String, gzippedBundle: RequestBody) {
         uploadedDiagnostics += sessionId to requestId
     }
+
+    override suspend fun queueTools(params: Map<String, String>): QueueToolsResponse = error("unused")
+
+    override suspend fun saveQueuePlaylist(request: Map<String, String>): ImportPlaylistResponse = error("unused")
 
     override suspend fun undoQueue(request: Map<String, String>): Unit = error("unused")
 

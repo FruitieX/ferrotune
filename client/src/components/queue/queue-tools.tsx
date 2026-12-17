@@ -1,0 +1,310 @@
+import { useState } from "react";
+import { useAtomValue, useSetAtom } from "jotai";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ListPlus, Play, Search } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { getClient } from "@/lib/api/client";
+import { invalidatePlaylistQueries } from "@/lib/api/cache-invalidation";
+import { useDebounce } from "@/lib/hooks/use-debounce";
+import {
+  currentTimeAtom,
+  effectivePlaybackStateAtom,
+} from "@/lib/store/player";
+import { effectiveSessionIdAtom } from "@/lib/store/session";
+import {
+  playAtIndexAtom,
+  serverQueueStateAtom,
+  type ServerQueueState,
+} from "@/lib/store/server-queue";
+import { formatDuration } from "@/lib/utils/format";
+
+type Props = { session: string; queue: ServerQueueState };
+
+function useQueueTools(
+  { session, queue }: Props,
+  query = "",
+  offset = 0,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: [
+      "queue-tools",
+      session,
+      queue.source.instanceId,
+      queue.currentIndex,
+      queue.totalCount,
+      queue.upNextCount,
+      queue.isShuffled,
+      query,
+      offset,
+    ],
+    queryFn: () => getClient()!.queueTools(session, query, offset),
+    enabled,
+    retry: false,
+    gcTime: 0,
+  });
+}
+
+function QueueTime(props: Props) {
+  const { data } = useQueueTools(props);
+  const elapsed = useAtomValue(currentTimeAtom);
+  const playing = useAtomValue(effectivePlaybackStateAtom) === "playing";
+  if (!data) return <span className="flex-1" />;
+  const remaining = Math.max(0, data.remainingSeconds - Math.floor(elapsed));
+  const now = new Date();
+  const finish = new Date(now.getTime() + remaining * 1000);
+  const ends = finish.toLocaleString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+    ...(finish.toDateString() === now.toDateString()
+      ? {}
+      : { month: "short", day: "numeric" }),
+  });
+  return (
+    <div className="flex-1 text-xs tabular-nums text-muted-foreground">
+      <div>
+        {formatDuration(remaining)} left
+        {playing && props.queue.repeatMode === "off" && <> · Ends {ends}</>}
+      </div>
+      {props.queue.upNextCount > 0 && (
+        <div>Up next · {formatDuration(data.upNextSeconds)}</div>
+      )}
+    </div>
+  );
+}
+
+function QueueSearch(props: Props & { close: () => void }) {
+  const [input, setInput] = useState("");
+  const [offset, setOffset] = useState(0);
+  const query = useDebounce(input.trim(), 250);
+  const { data, isError, refetch } = useQueueTools(
+    props,
+    query,
+    offset,
+    !!query,
+  );
+  const play = useSetAtom(playAtIndexAtom);
+  return (
+    <>
+      <DialogTitle>Search queue</DialogTitle>
+      <DialogDescription>
+        Search all {props.queue.totalCount} tracks by title, artist or album.
+        Choose a result to play it.
+      </DialogDescription>
+      <Input
+        aria-label="Search queue"
+        placeholder="Title, artist or album"
+        value={input}
+        onChange={(event) => {
+          setInput(event.target.value);
+          setOffset(0);
+        }}
+      />
+      {input.trim() &&
+        (query !== input.trim() ? null : isError ? (
+          <Button variant="outline" onClick={() => refetch()}>
+            Search failed. Retry
+          </Button>
+        ) : !data ? (
+          <p>Searching…</p>
+        ) : data.matchCount === 0 ? (
+          <p>No matching tracks</p>
+        ) : (
+          <>
+            <div key={offset} className="max-h-[42dvh] overflow-y-auto">
+              {data.matches.map((match) => (
+                <button
+                  key={match.position}
+                  className="flex w-full items-center gap-3 p-2 text-left hover:bg-muted focus-visible:bg-muted rounded-md"
+                  onClick={() => {
+                    props.close();
+                    void play(match.position);
+                  }}
+                >
+                  <Play className="size-4 shrink-0" />
+                  <span className="tabular-nums text-muted-foreground">
+                    {match.position + 1}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block truncate">{match.title}</span>
+                    <span className="block truncate text-xs text-muted-foreground">
+                      {[match.artist, match.album].filter(Boolean).join(" · ")}
+                    </span>
+                  </span>
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center justify-between text-xs">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!offset}
+                onClick={() => setOffset(offset - 25)}
+              >
+                Previous
+              </Button>
+              {offset + 1}–{offset + data.matches.length} of {data.matchCount}
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={offset + data.matches.length >= data.matchCount}
+                onClick={() => setOffset(offset + data.matches.length)}
+              >
+                Next
+              </Button>
+            </div>
+          </>
+        ))}
+    </>
+  );
+}
+
+function SaveQueue({ queue, session, close }: Props & { close: () => void }) {
+  const [name, setName] = useState("");
+  const [scope, setScope] = useState<"entire" | "remaining" | "upNext">(
+    "entire",
+  );
+  const cache = useQueryClient();
+  const save = useMutation({
+    mutationFn: () =>
+      getClient()!.saveQueuePlaylist(session, name.trim(), scope),
+    onSuccess: (result) => {
+      invalidatePlaylistQueries(cache);
+      close();
+      toast.success(
+        `Saved ${result.matchedCount} ${result.matchedCount === 1 ? "track" : "tracks"} to “${name.trim()}”`,
+      );
+    },
+  });
+  const options = [
+    ["entire", "Entire queue", queue.totalCount],
+    [
+      "remaining",
+      "Current track to end",
+      queue.totalCount - queue.currentIndex,
+    ],
+    ["upNext", "Up next only", queue.upNextCount],
+  ] as const;
+  return (
+    <>
+      <DialogTitle>Save queue as playlist</DialogTitle>
+      <DialogDescription>
+        Keep the current playback order, including repeated tracks.
+      </DialogDescription>
+      <form
+        className="grid gap-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!save.isPending && name.trim()) save.mutate();
+        }}
+      >
+        <Input
+          aria-label="Playlist name"
+          disabled={save.isPending}
+          placeholder="Playlist name"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+        />
+        <fieldset className="grid gap-2">
+          {options.map(([value, label, count]) => (
+            <label
+              key={value}
+              className="flex items-center gap-3 text-sm has-disabled:opacity-50"
+            >
+              <input
+                type="radio"
+                name="scope"
+                checked={scope === value}
+                disabled={!count || save.isPending}
+                onChange={() => setScope(value)}
+              />
+              {label}
+              <span className="ml-auto tabular-nums">{count}</span>
+            </label>
+          ))}
+        </fieldset>
+        {save.isError && (
+          <p role="alert" className="text-sm text-destructive">
+            Couldn’t save this selection. Check the queue and try again.
+          </p>
+        )}
+        <Button
+          disabled={
+            !name.trim() ||
+            save.isPending ||
+            (scope === "upNext" && !queue.upNextCount)
+          }
+        >
+          {save.isPending ? "Saving…" : "Save playlist"}
+        </Button>
+      </form>
+    </>
+  );
+}
+
+export function QueueTools() {
+  const session = useAtomValue(effectiveSessionIdAtom);
+  const queue = useAtomValue(serverQueueStateAtom);
+  if (!session || !queue?.totalCount) return null;
+  return (
+    <Tools
+      key={session + queue.source.instanceId}
+      session={session}
+      queue={queue}
+    />
+  );
+}
+
+function Tools(props: Props) {
+  const [mode, setMode] = useState<"search" | "save" | null>(null);
+  const close = () => setMode(null);
+  return (
+    <div className="flex shrink-0 items-center gap-1 border-b px-4 py-1">
+      <QueueTime {...props} />
+      <Button
+        size="icon"
+        variant="ghost"
+        aria-label="Search queue"
+        title="Search queue"
+        onClick={() => setMode("search")}
+      >
+        <Search />
+      </Button>
+      <Button
+        size="icon"
+        variant="ghost"
+        aria-label="Save queue as playlist"
+        title="Save queue as playlist"
+        onClick={() => setMode("save")}
+      >
+        <ListPlus />
+      </Button>
+      <Dialog
+        open={mode !== null}
+        onOpenChange={(open) => {
+          if (!open) close();
+        }}
+      >
+        <DialogContent
+          overlayClassName="z-[80]"
+          className="z-[81] sm:max-w-md"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {mode === "search" ? (
+            <QueueSearch {...props} close={close} />
+          ) : (
+            <SaveQueue {...props} close={close} />
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

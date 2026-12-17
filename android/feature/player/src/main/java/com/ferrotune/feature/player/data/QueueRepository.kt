@@ -8,6 +8,7 @@ import com.ferrotune.core.network.dto.RepeatModeRequest
 import com.ferrotune.core.network.dto.SessionParams
 import com.ferrotune.core.network.dto.ShuffleRequest
 import com.ferrotune.core.network.generated.GetQueueResponse
+import com.ferrotune.core.network.generated.QueueToolsResponse
 import com.ferrotune.core.network.generated.SongResponse
 import com.ferrotune.core.network.toQueryMap
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -62,6 +63,16 @@ class QueueRepository @Inject constructor(
             _upNextCount.value = snapshot.upNextCount
             _historyStart.value = snapshot.historyStart
         }
+
+    suspend fun tools(sessionId: String, query: String, offset: Int): QueueToolsResponse =
+        apiProvider.requireApi().queueTools(
+            mapOf("sessionId" to sessionId, "query" to query, "offset" to offset.toString()),
+        )
+
+    suspend fun savePlaylist(sessionId: String, name: String, scope: String): Int =
+        apiProvider.requireApi().saveQueuePlaylist(
+            mapOf("sessionId" to sessionId, "name" to name.trim(), "scope" to scope),
+        ).matchedCount
 
     suspend fun removeEntry(sessionId: String, position: Long): String? =
         apiProvider.requireApi().removeFromQueue(

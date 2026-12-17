@@ -56,6 +56,7 @@ import com.ferrotune.core.network.generated.FerrotuneSongResponse
 import com.ferrotune.core.network.generated.FerrotuneStarredResponse
 import com.ferrotune.core.network.generated.GetPreferenceResponse
 import com.ferrotune.core.network.generated.GetQueueResponse
+import com.ferrotune.core.network.generated.QueueToolsResponse
 import com.ferrotune.core.network.generated.HomeContinueListeningSection
 import com.ferrotune.core.network.generated.HomeForgottenFavoritesSection
 import com.ferrotune.core.network.generated.HomePageResponse
@@ -181,6 +182,12 @@ interface FerrotuneApi {
         @Path("requestId") requestId: String,
         @Body gzippedBundle: RequestBody,
     )
+
+    @GET("api/queue/tools")
+    suspend fun queueTools(@QueryMap params: Map<String, String>): QueueToolsResponse
+
+    @POST("api/queue/playlist")
+    suspend fun saveQueuePlaylist(@Body request: Map<String, String>): ImportPlaylistResponse
 
     @POST("api/queue/undo")
     suspend fun undoQueue(@Body request: Map<String, String>)

@@ -139,6 +139,12 @@ class QueueSheetViewModel @Inject constructor(
         refreshes.value++
     }
 
+    suspend fun tools(session: String, query: String = "", offset: Int = 0) =
+        queueRepository.tools(session, query, offset)
+
+    suspend fun savePlaylist(session: String, name: String, scope: String) =
+        queueRepository.savePlaylist(session, name, scope)
+
     fun jumpTo(position: Int) {
         viewModelScope.launch {
             runCatching { playbackStarter.playAtIndex(position) }

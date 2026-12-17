@@ -47,6 +47,7 @@ import {
   VirtualizedQueueDisplay,
   type VirtualizedQueueDisplayHandle,
 } from "@/components/queue/virtualized-queue-display";
+import { QueueTools } from "./queue-tools";
 import { QueueClearMenu } from "@/components/queue/queue-clear-menu";
 
 const SHEET_WIDTH = 400; // px
@@ -518,6 +519,7 @@ export function MobileQueueSheet() {
                 setIsFullscreen(false);
               }}
             />
+            <QueueTools />
             <VirtualizedQueueDisplay
               ref={queueDisplayRef}
               key={queueState?.source?.instanceId ?? "no-queue"}

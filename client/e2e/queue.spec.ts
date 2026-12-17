@@ -124,6 +124,46 @@ test.describe.serial("Queue Management", () => {
     await expect(earlier).toBeVisible();
   });
 
+  test("queue tools search the whole list and save from the current track", async ({
+    authenticatedPage: page,
+  }) => {
+    await playFilteredFlacTrack(page);
+    const panel = await openQueuePanel(page);
+    await expect(panel.getByText(/left.*Ends/)).toBeVisible();
+    await pausePlayback(page);
+    await expect(panel.getByText(/left.*Ends/)).toHaveCount(0);
+    await panel.getByRole("button", { name: "Search queue" }).click();
+    const dialog = page.getByRole("dialog", { name: "Search queue" });
+    await dialog.getByRole("textbox").fill("no such result");
+    await expect(dialog.getByText("No matching tracks")).toBeVisible();
+    await dialog.getByRole("textbox").fill("track two");
+    await dialog.getByRole("button", { name: /FLAC Track Two/ }).click();
+    await expect(page.getByTestId("player-bar")).toContainText(
+      "FLAC Track Two",
+    );
+    await panel.getByRole("button", { name: "Save queue as playlist" }).click();
+    const save = page.getByRole("dialog", { name: "Save queue as playlist" });
+    await expect(
+      save.getByRole("radio", { name: /Up next only/ }),
+    ).toBeDisabled();
+    await save.getByRole("radio", { name: /Current track to end/ }).check();
+    await save.getByRole("textbox").fill("From here");
+    const result = page.waitForResponse((r) =>
+      r.url().endsWith("/api/queue/playlist"),
+    );
+    await save.getByRole("button", { name: "Save playlist" }).click();
+    const response = await result;
+    expect(response.ok()).toBe(true);
+    expect(response.request().postDataJSON()).toMatchObject({
+      scope: "remaining",
+      name: "From here",
+    });
+    await expect(save).toHaveCount(0);
+    await expect(page.getByTestId("player-bar")).toContainText(
+      "FLAC Track Two",
+    );
+  });
+
   test("Undo returns to the previous source after replacing the queue", async ({
     authenticatedPage: page,
   }) => {
@@ -612,6 +652,12 @@ test.describe.serial("Queue Management", () => {
     await expect(queuePanel.getByText("First Song")).toBeVisible();
     await expect(queuePanel.getByText("Second Song")).toBeVisible();
     await expect(queuePanel.getByText("Third Song")).toBeVisible();
+    await queuePanel.getByRole("button", { name: "Search queue" }).click();
+    const search = page.getByRole("dialog", { name: "Search queue" });
+    await search.getByRole("textbox").fill("third");
+    await expect(
+      search.getByRole("button", { name: /Third Song/ }),
+    ).toBeInViewport();
   });
 
   test("dragging a queue row by its handle reorders the queue", async ({

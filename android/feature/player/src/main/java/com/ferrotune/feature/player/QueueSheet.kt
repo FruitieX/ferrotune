@@ -131,9 +131,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.paging.compose.LazyPagingItems
 import com.ferrotune.core.designsystem.components.formatCount
-import com.ferrotune.core.designsystem.components.formatTotalDuration
 import com.ferrotune.core.designsystem.components.inlineCoverModel
 import com.ferrotune.core.media.TrackInfo
 import kotlinx.coroutines.coroutineScope
@@ -439,6 +437,11 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
                             description = "Play something to fill the queue.",
                         )
                     } else {
+                        state.sessionId?.let { session ->
+                            androidx.compose.runtime.key(session) {
+                                QueueToolsBar(session, entries.itemCount, state, viewModel, playerViewModel)
+                            }
+                        }
                         QueueNowPlaying(
                             track = state.track,
                             isPlaying = state.isPlaying,
@@ -519,7 +522,7 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
                             QueueSection.EARLIER -> formatCount(historyStart, "song")
                             QueueSection.PLAYED -> formatCount(state.currentIndex - historyStart, "song")
                             QueueSection.NOW_PLAYING -> null
-                            QueueSection.UP_NEXT -> upNextDetail(entries, header.position, state.upNextCount)
+                            QueueSection.UP_NEXT -> formatCount(state.upNextCount, "song")
                             QueueSection.SOURCE -> formatCount(entries.itemCount - header.position, "song")
                         }
                         // The section scrolled past the top keeps its header pinned there.
@@ -685,14 +688,6 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
 
 private const val QUEUE_ENTRY_TYPE = "queue-entry"
 private const val SECTION_HEADER_TYPE = "section-header"
-
-/** "3 songs · 11 min"; the duration only once every up-next row is loaded. */
-private fun upNextDetail(entries: LazyPagingItems<QueueEntry>, start: Int, count: Int): String {
-    val songs = formatCount(count, "song")
-    val durations = (start until start + count).map { entries.peek(it)?.song?.duration }
-    if (durations.any { it == null }) return songs
-    return "$songs · ${formatTotalDuration(durations.sumOf { it ?: 0L })}"
-}
 
 @Composable
 private fun QueueHeader(

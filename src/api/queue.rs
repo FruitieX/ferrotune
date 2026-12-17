@@ -36,6 +36,7 @@ use rand::{rngs::StdRng, seq::SliceRandom, SeedableRng};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use ts_rs::TS;
+pub(super) mod tools;
 
 // ============================================================================
 // Request/Response Types

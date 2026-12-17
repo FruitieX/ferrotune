@@ -1618,6 +1618,77 @@ pub async fn list_user_songs_by_path_prefix(
         .map_err(Into::into)
 }
 
+/// Only join descriptive metadata when searching. Timing and playlist saves
+/// need just IDs and durations, never the per-song statistics or artwork.
+pub(crate) struct QueueMetadata {
+    pub duration: i64,
+    pub labels: Option<QueueLabels>,
+}
+
+pub(crate) struct QueueLabels {
+    pub title: String,
+    pub artist: String,
+    pub album: Option<String>,
+}
+
+pub(crate) async fn queue_metadata(
+    database: &Database,
+    user_id: i64,
+    ids: &[String],
+    search: bool,
+) -> Result<HashMap<String, QueueMetadata>> {
+    use entity::songs::{Column as S, Entity, Relation};
+    let folders = users::get_enabled_accessible_music_folder_ids(database, user_id).await?;
+    let mut metadata = HashMap::with_capacity(ids.len());
+    for chunk in ids.chunks(ID_CHUNK) {
+        let query = Entity::find()
+            .select_only()
+            .columns([S::Id, S::Duration])
+            .filter(S::MarkedForDeletionAt.is_null())
+            .filter(S::MusicFolderId.is_in(folders.iter().copied()))
+            .filter(S::Id.is_in(chunk.iter().cloned()));
+        if search {
+            let rows = query
+                .column(S::Title)
+                .column_as(entity::artists::Column::Name, "artist")
+                .column_as(entity::albums::Column::Name, "album")
+                .join(JoinType::InnerJoin, Relation::Artists.def())
+                .join(JoinType::LeftJoin, Relation::Albums.def())
+                .into_tuple::<(String, i64, String, String, Option<String>)>()
+                .all(database.conn())
+                .await?;
+            for (id, duration, title, artist, album) in rows {
+                metadata.insert(
+                    id,
+                    QueueMetadata {
+                        duration,
+                        labels: Some(QueueLabels {
+                            title,
+                            artist,
+                            album,
+                        }),
+                    },
+                );
+            }
+        } else {
+            for (id, duration) in query
+                .into_tuple::<(String, i64)>()
+                .all(database.conn())
+                .await?
+            {
+                metadata.insert(
+                    id,
+                    QueueMetadata {
+                        duration,
+                        labels: None,
+                    },
+                );
+            }
+        }
+    }
+    Ok(metadata)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{

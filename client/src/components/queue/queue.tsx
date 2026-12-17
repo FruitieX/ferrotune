@@ -36,6 +36,7 @@ import {
   VirtualizedQueueDisplay,
   type VirtualizedQueueDisplayHandle,
 } from "@/components/queue/virtualized-queue-display";
+import { QueueTools } from "./queue-tools";
 import { QueueClearMenu } from "@/components/queue/queue-clear-menu";
 
 const QUEUE_SIDEBAR_WIDTH = 360;
@@ -228,6 +229,7 @@ function QueuePanelBody({
       </div>
 
       <QueueSourceDisplay />
+      <QueueTools />
       <VirtualizedQueueDisplay
         ref={queueDisplayRef}
         key={queueState?.source?.instanceId ?? "no-queue"}

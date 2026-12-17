@@ -1959,6 +1959,27 @@ export class FerrotuneClient {
     });
   }
 
+  async queueTools(
+    sessionId: string,
+    query = "",
+    offset = 0,
+  ): Promise<import("./generated").QueueToolsResponse> {
+    return this.request(
+      buildEndpoint("/api/queue/tools", { sessionId, query, offset }),
+    );
+  }
+
+  async saveQueuePlaylist(
+    sessionId: string,
+    name: string,
+    scope: "entire" | "remaining" | "upNext",
+  ): Promise<import("./generated").ImportPlaylistResponse> {
+    return this.request("/api/queue/playlist", {
+      method: "POST",
+      body: JSON.stringify({ sessionId, name, scope }),
+    });
+  }
+
   async undoQueueEdit(sessionId: string, token: string): Promise<void> {
     await this.request<void>("/api/queue/undo", {
       method: "POST",

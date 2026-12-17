@@ -62,6 +62,16 @@ internal fun testQueueResponse(
 class QueueRepositoryTest {
 
     @Test
+    fun `search offset and playlist scope are sent for the selected session`() = runTest {
+        val api = FakeQueueApi()
+        val repo = QueueRepository(FakeApiProvider(api))
+        assertEquals(120L, repo.tools("s", "artist", 25).remainingSeconds)
+        assertEquals(mapOf("sessionId" to "s", "query" to "artist", "offset" to "25"), api.searched)
+        assertEquals(3, repo.savePlaylist("s", "  Requests ", "upNext"))
+        assertEquals(mapOf("sessionId" to "s", "scope" to "upNext", "name" to "Requests"), api.saved)
+    }
+
+    @Test
     fun `queue edits carry the session id`() = runTest {
         val api = FakeQueueApi()
         val repository = QueueRepository(FakeApiProvider(api))
