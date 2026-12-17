@@ -21,7 +21,7 @@ export const rowActionButtonStyles = "h-8 w-8";
 // Shared actions container styles
 export const rowActionsContainerStyles = cn(
   "flex items-center gap-1",
-  "opacity-0 group-hover:opacity-100 transition-opacity shrink-0",
+  "opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0",
 );
 
 interface MediaRowProps {
@@ -141,11 +141,11 @@ export function MediaRow({
       {/* Checkbox - shows when selected or on hover in selection mode */}
       <div
         className={cn(
-          "absolute inset-0 flex items-center justify-center transition-opacity",
+          "peer absolute inset-0 flex items-center justify-center transition-opacity",
           isSelected || isSelectionMode
             ? "opacity-100"
             : hasFinePointer
-              ? "opacity-0 group-hover:opacity-100"
+              ? "opacity-0 group-hover:opacity-100 focus-within:opacity-100"
               : "hidden",
         )}
       >
@@ -172,7 +172,7 @@ export function MediaRow({
           isSelected || isSelectionMode
             ? "opacity-0 pointer-events-none"
             : hasFinePointer
-              ? "group-hover:opacity-0 group-hover:pointer-events-none"
+              ? "group-hover:opacity-0 peer-focus-within:opacity-0 group-hover:pointer-events-none"
               : "",
         )}
       >
@@ -202,6 +202,15 @@ export function MediaRow({
           : undefined
       }
     >
+      {href && (
+        <Link
+          tabIndex={-1}
+          aria-label={title}
+          to={href}
+          className="absolute inset-0 z-[1]"
+          onClick={(event) => event.stopPropagation()}
+        />
+      )}
       <CoverImage
         src={coverArt}
         inlineData={coverArtData}
@@ -216,11 +225,15 @@ export function MediaRow({
       {onPlay && (
         <button
           type="button"
+          data-media-primary={!href ? true : undefined}
+          aria-description={title}
           aria-label={isPlaying ? "Pause" : "Play"}
           className={cn(
             "absolute inset-0 items-center justify-center",
-            hasFinePointer ? "flex" : "hidden",
-            "bg-black/40 opacity-0 group-hover/cover:opacity-100 transition-opacity",
+            hasFinePointer
+              ? "flex"
+              : "flex pointer-events-none focus-visible:pointer-events-auto",
+            "z-[2] bg-black/40 opacity-0 group-hover/cover:opacity-100 focus-visible:opacity-100 transition-opacity",
             "cursor-pointer",
             coverShape === "circle" && "rounded-full",
           )}
@@ -252,6 +265,7 @@ export function MediaRow({
         {titleIcon}
         {href ? (
           <Link
+            data-media-primary
             to={href}
             className="hover:underline truncate"
             onClick={(e) => e.stopPropagation()}
@@ -292,13 +306,7 @@ export function MediaRow({
 
       {/* Cover art and content */}
       <div className="flex items-center gap-4 flex-1 min-w-0">
-        {href ? (
-          <Link to={href} onClick={(e) => e.stopPropagation()}>
-            {coverArtElement}
-          </Link>
-        ) : (
-          coverArtElement
-        )}
+        {coverArtElement}
         {mainContent}
       </div>
 

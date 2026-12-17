@@ -863,7 +863,7 @@ export function FullscreenPlayer() {
     if (!isOpen) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (!e.defaultPrevented && e.key === "Escape") {
         // Check if there are any overlays that should handle Escape first
         // (sheets, dialogs, menus, popovers, dropdown menus, queue panel)
         const higherPriorityOverlay = document.querySelector(

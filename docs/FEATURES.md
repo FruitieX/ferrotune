@@ -57,7 +57,8 @@
 - **Virtualized queue** with scroll-to-current, add next/end, remove, move, shuffle, repeat, clear, and source links
 - **Remote playback ownership** for taking over playback locally or controlling another connected client
 - **Chromecast casting** through a dedicated Cast client path
-- **Keyboard shortcuts** for common playback and navigation actions
+- **Command palette** on web with Ctrl+K or ⌘K and the sidebar Commands button. Search for songs, albums and artists, jump to a page or run playback and queue actions. Use ↑/↓ to move, Enter to choose and Escape to return. The / shortcut focuses search.
+- **Keyboard navigation** in media lists. Tab to a song’s play button or an album, artist or playlist title, then move with ↑/↓ in lists and the arrow keys in grids. Enter activates the focused control.
 - **Customizable Home dashboard** with configurable sections and per-account preferences
 - **Quick action tiles** that can open, play, or shuffle favorites, history, generated sections, playlists, smart playlists, and saved accounts
 - **Continue Listening shelf** for jumping back into recent albums, playlists, smart playlists, song radio, and generated queues

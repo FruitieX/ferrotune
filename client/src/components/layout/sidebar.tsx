@@ -4,6 +4,7 @@ import { motion } from "motion/react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { useQuery } from "@tanstack/react-query";
 import {
+  Command,
   Home,
   Search,
   Library,
@@ -37,6 +38,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import {
+  commandPaletteOpenAtom,
   sidebarCollapsedAtom,
   sidebarWidthAtom,
   playlistsSidebarExpandedAtom,
@@ -124,6 +126,7 @@ const librarySubItems = [
 
 export function Sidebar() {
   const { pathname } = useLocation();
+  const openPalette = useSetAtom(commandPaletteOpenAtom);
   const hydrated = useHydrated();
   const [collapsed, setCollapsed] = useAtom(sidebarCollapsedAtom);
   const sidebarWidth = useAtomValue(sidebarWidthAtom);
@@ -321,6 +324,28 @@ export function Sidebar() {
                 </Button>
               );
             })}
+            <Button
+              variant="ghost"
+              aria-label="Command palette"
+              aria-keyshortcuts="Control+k Meta+k"
+              title="Command palette (Ctrl/⌘ K)"
+              onClick={() => openPalette(true)}
+              className={cn(
+                sidebarNavItemBase,
+                sidebarNavItemInactive,
+                isCollapsed && "justify-center px-0",
+              )}
+            >
+              <Command className="size-5 shrink-0" />
+              {!isCollapsed && (
+                <>
+                  <span className="truncate">Commands</span>
+                  <kbd className="ml-auto text-xs text-muted-foreground">
+                    Ctrl K
+                  </kbd>
+                </>
+              )}
+            </Button>
           </div>
         </nav>
 

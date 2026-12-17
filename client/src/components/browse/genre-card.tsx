@@ -93,11 +93,13 @@ export function GenreCard({
               "absolute top-2 left-2 z-10 transition-opacity",
               isSelectionMode
                 ? "opacity-100"
-                : "opacity-0 group-hover:opacity-100",
+                : "opacity-0 group-hover:opacity-100 focus-within:opacity-100",
             )}
           >
             <button
               type="button"
+              aria-label={`Select ${genre.value}`}
+              aria-pressed={!!isSelected}
               className={cn(
                 "w-6 h-6 rounded-full flex items-center justify-center transition-colors",
                 isSelected
@@ -116,7 +118,7 @@ export function GenreCard({
         )}
 
         {/* Dropdown menu button */}
-        <div className="absolute top-2 right-2 z-10 opacity-0 group-hover:opacity-100 transition-opacity">
+        <div className="absolute top-2 right-2 z-10 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
           <GenreDropdownMenu
             genre={genre}
             trigger={
@@ -136,6 +138,7 @@ export function GenreCard({
         </div>
 
         <Link
+          data-media-primary
           to={`/library/genres/details?name=${encodeURIComponent(genre.value)}`}
           className="absolute inset-0 flex flex-col justify-end p-4 touch-feedback active:brightness-90"
           onClick={(e) => {

@@ -266,6 +266,7 @@ function VirtualQueueItem({
           />
           <button
             type="button"
+            data-media-primary
             aria-label={coverButtonLabel}
             className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 group-hover/cover:opacity-100 focus-visible:opacity-100 active:opacity-100 active:bg-black/60 transition-opacity rounded cursor-pointer"
             onClick={(event) => {
@@ -993,7 +994,11 @@ export const VirtualizedQueueDisplay = forwardRef<
       </div>
 
       {/* Virtualized list - touch-pan-y allows horizontal swipes to close mobile sheet */}
-      <div ref={parentRef} className="flex-1 overflow-auto touch-pan-y">
+      <div
+        data-media-list="rows"
+        ref={parentRef}
+        className="flex-1 overflow-auto touch-pan-y"
+      >
         <div
           className="relative px-2"
           style={{ height: virtualizer.getTotalSize() }}

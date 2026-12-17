@@ -2,6 +2,7 @@ import { useLocation } from "react-router-dom";
 import { Suspense } from "react";
 import { Providers } from "@/components/providers";
 import { SetupGuard } from "@/components/setup-guard";
+import { CommandPalette } from "@/components/layout/command-palette";
 import { Sidebar } from "@/components/layout/sidebar";
 import { MobileNav } from "@/components/layout/mobile-nav";
 import { CompactPlayerProvider } from "@/components/player/compact-player";
@@ -69,6 +70,7 @@ export default function RootLayout({
 
             {/* Fullscreen player - modal overlay */}
             <FullscreenPlayer />
+            <CommandPalette />
           </div>
         )}
       </SetupGuard>

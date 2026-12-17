@@ -636,3 +636,14 @@
   user-select: none;
   -webkit-user-select: none;
 }
+
+/* A cover button's own outline can be clipped by the artwork mask. */
+:is(.media-row, .media-card, [data-reorder-row]):has(:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+[data-media-primary] {
+  scroll-margin-block: 8rem 2rem;
+  scroll-margin-inline: 1rem;
+}

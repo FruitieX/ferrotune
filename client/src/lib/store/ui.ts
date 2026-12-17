@@ -20,6 +20,8 @@ import type {
   SongSortField,
 } from "@/lib/api/generated";
 
+export const commandPaletteOpenAtom = atom(false);
+
 // Sidebar state
 export const sidebarCollapsedAtom = atomWithServerStorage(
   "sidebar-collapsed",

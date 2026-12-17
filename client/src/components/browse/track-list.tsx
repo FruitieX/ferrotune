@@ -69,7 +69,7 @@ export function TrackList({
         className,
       )}
     >
-      <div className="space-y-1">
+      <div data-media-list="rows" className="space-y-1">
         {songs.map((song, index) => (
           <SongRow
             key={`${song.id}-${index}`}

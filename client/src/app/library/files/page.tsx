@@ -467,7 +467,7 @@ function FilesPageContent() {
               )}
             </div>
           ) : (
-            <div className="space-y-2">
+            <div data-media-list="rows" className="space-y-2">
               {filteredLibraries.map((library) => (
                 <LibraryCard key={library.id} library={library} />
               ))}
@@ -714,7 +714,11 @@ interface LibraryCardProps {
 
 function LibraryCard({ library }: LibraryCardProps) {
   return (
-    <Link to={`/library/files?libraryId=${library.id}`}>
+    <Link
+      data-media-primary
+      className="block"
+      to={`/library/files?libraryId=${library.id}`}
+    >
       <div
         className={cn(
           "flex items-center gap-3 px-3 py-2 rounded-lg h-14",
@@ -731,7 +735,7 @@ function LibraryCard({ library }: LibraryCardProps) {
             {library.songCount} songs • {formatBytes(library.totalSize)}
           </p>
         </div>
-        <ChevronRight className="w-5 h-5 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
+        <ChevronRight className="w-5 h-5 text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity" />
       </div>
     </Link>
   );
@@ -917,130 +921,140 @@ function DirectoryRow({
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
-        <Link to={dirUrl} onClick={handleClick}>
-          <div
+        <div
+          className={cn(
+            "relative flex items-center gap-3 px-3 py-2 rounded-lg h-14",
+            "hover:bg-muted/50 active:bg-muted/70 transition-colors cursor-pointer group touch-manipulation active:scale-[0.995]",
+            isSelected &&
+              "bg-primary/10 hover:bg-primary/15 active:bg-primary/20",
+          )}
+        >
+          {/* Selection checkbox */}
+          <button
+            type="button"
+            role="checkbox"
+            aria-label={`Select ${item.title}`}
+            aria-checked={isSelected}
             className={cn(
-              "flex items-center gap-3 px-3 py-2 rounded-lg h-14",
-              "hover:bg-muted/50 active:bg-muted/70 transition-colors cursor-pointer group touch-manipulation active:scale-[0.995]",
-              isSelected &&
-                "bg-primary/10 hover:bg-primary/15 active:bg-primary/20",
+              "relative z-10 w-5 h-5 rounded border-2 flex items-center justify-center shrink-0 transition-all cursor-pointer",
+              isSelected
+                ? "bg-primary border-primary text-primary-foreground"
+                : "border-muted-foreground/30 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:border-primary/50 active:border-primary/80 active:bg-accent/80",
             )}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onSelect(item.id, e, true);
+            }}
           >
-            {/* Selection checkbox */}
-            <div
+            {isSelected && <Check className="w-3 h-3" />}
+          </button>
+          {/* Cover art with play button overlay */}
+          <div className="group/cover relative z-10 shrink-0">
+            <CoverImage
+              src={coverUrl}
+              inlineData={coverArtData}
+              alt={item.title}
+              colorSeed={item.title}
+              type="folder"
+              size="sm"
+              className="rounded"
+            />
+            <button
+              type="button"
+              aria-label="Play folder"
+              aria-description={item.title}
               className={cn(
-                "w-5 h-5 rounded border-2 flex items-center justify-center shrink-0 transition-all cursor-pointer",
-                isSelected
-                  ? "bg-primary border-primary text-primary-foreground"
-                  : "border-muted-foreground/30 opacity-0 group-hover:opacity-100 hover:border-primary/50 active:border-primary/80 active:bg-accent/80",
+                "absolute inset-0 flex items-center justify-center rounded",
+                "bg-black/40 opacity-0 group-hover/cover:opacity-100 focus-visible:opacity-100 active:opacity-100 active:bg-black/60 transition-opacity",
+                "cursor-pointer",
               )}
               onClick={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
-                onSelect(item.id, e, true);
+                onPlay();
               }}
             >
-              {isSelected && <Check className="w-3 h-3" />}
-            </div>
-            {/* Cover art with play button overlay */}
-            <div className="group/cover relative shrink-0">
-              <CoverImage
-                src={coverUrl}
-                inlineData={coverArtData}
-                alt={item.title}
-                colorSeed={item.title}
-                type="folder"
-                size="sm"
-                className="rounded"
-              />
-              <button
-                type="button"
-                aria-label="Play folder"
-                className={cn(
-                  "absolute inset-0 flex items-center justify-center rounded",
-                  "bg-black/40 opacity-0 group-hover/cover:opacity-100 active:opacity-100 active:bg-black/60 transition-opacity",
-                  "cursor-pointer",
-                )}
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  onPlay();
-                }}
-              >
-                <Play className="w-5 h-5 ml-0.5 text-white" />
-              </button>
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="font-medium truncate flex items-center gap-2">
-                <Folder className="w-4 h-4 text-muted-foreground shrink-0" />
-                {item.title}
-              </p>
-            </div>
-            {/* Right-aligned columns for item count and size */}
-            <div className="flex items-center gap-4 text-sm text-muted-foreground shrink-0">
-              {visibleColumns.size && item.folderSize != null && (
-                <span className="hidden md:inline w-16 text-right">
-                  {formatBytes(item.folderSize)}
-                </span>
-              )}
-              {visibleColumns.duration && item.childCount != null && (
-                <span className="w-12 text-right">{item.childCount} items</span>
-              )}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    aria-label="More options"
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8 opacity-0 group-hover:opacity-100"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                    }}
-                  >
-                    <MoreHorizontal className="w-4 h-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem
-                    onClick={(e) => {
-                      e.preventDefault();
-                      onPlay();
-                    }}
-                  >
-                    <Play className="w-4 h-4 mr-2" />
-                    Play
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onClick={(e) => {
-                      e.preventDefault();
-                      onAddToQueue("next");
-                    }}
-                  >
-                    <ListPlus className="w-4 h-4 mr-2" />
-                    Play Next
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onClick={(e) => {
-                      e.preventDefault();
-                      onAddToQueue("end");
-                    }}
-                  >
-                    <ListEnd className="w-4 h-4 mr-2" />
-                    Add to Queue
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem asChild>
-                    <Link to={dirUrl}>
-                      <FolderPlus className="w-4 h-4 mr-2" />
-                      Open Folder
-                    </Link>
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
+              <Play className="w-5 h-5 ml-0.5 text-white" />
+            </button>
           </div>
-        </Link>
+          <div className="flex-1 min-w-0">
+            <p className="font-medium truncate flex items-center gap-2">
+              <Folder className="w-4 h-4 text-muted-foreground shrink-0" />
+              <Link
+                data-media-primary
+                to={dirUrl}
+                onClick={handleClick}
+                className="truncate after:absolute after:inset-0"
+              >
+                {item.title}
+              </Link>
+            </p>
+          </div>
+          {/* Right-aligned columns for item count and size */}
+          <div className="flex items-center gap-4 text-sm text-muted-foreground shrink-0">
+            {visibleColumns.size && item.folderSize != null && (
+              <span className="hidden md:inline w-16 text-right">
+                {formatBytes(item.folderSize)}
+              </span>
+            )}
+            {visibleColumns.duration && item.childCount != null && (
+              <span className="w-12 text-right">{item.childCount} items</span>
+            )}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  aria-label="More options"
+                  variant="ghost"
+                  size="icon"
+                  className="relative z-10 h-8 w-8 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                  }}
+                >
+                  <MoreHorizontal className="w-4 h-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onPlay();
+                  }}
+                >
+                  <Play className="w-4 h-4 mr-2" />
+                  Play
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onAddToQueue("next");
+                  }}
+                >
+                  <ListPlus className="w-4 h-4 mr-2" />
+                  Play Next
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onAddToQueue("end");
+                  }}
+                >
+                  <ListEnd className="w-4 h-4 mr-2" />
+                  Add to Queue
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem asChild>
+                  <Link to={dirUrl}>
+                    <FolderPlus className="w-4 h-4 mr-2" />
+                    Open Folder
+                  </Link>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </div>
       </ContextMenuTrigger>
       <ContextMenuContent className="w-48">
         {contextMenuContent}
@@ -1140,12 +1154,16 @@ function FileRow({
           )}
         >
           {/* Selection checkbox */}
-          <div
+          <button
+            type="button"
+            role="checkbox"
+            aria-label={`Select ${item.title}`}
+            aria-checked={isSelected}
             className={cn(
-              "w-5 h-5 rounded border-2 flex items-center justify-center shrink-0 transition-all cursor-pointer",
+              "relative z-10 w-5 h-5 rounded border-2 flex items-center justify-center shrink-0 transition-all cursor-pointer",
               isSelected
                 ? "bg-primary border-primary text-primary-foreground"
-                : "border-muted-foreground/30 opacity-0 group-hover:opacity-100 hover:border-primary/50 active:border-primary/80 active:bg-accent/80",
+                : "border-muted-foreground/30 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:border-primary/50 active:border-primary/80 active:bg-accent/80",
             )}
             onClick={(e) => {
               e.stopPropagation();
@@ -1153,7 +1171,7 @@ function FileRow({
             }}
           >
             {isSelected && <Check className="w-3 h-3" />}
-          </div>
+          </button>
 
           {/* Cover art with play button overlay */}
           <div className="group/cover relative shrink-0">
@@ -1168,10 +1186,12 @@ function FileRow({
             />
             <button
               type="button"
+              data-media-primary
+              aria-description={item.title}
               aria-label="Play"
               className={cn(
                 "absolute inset-0 flex items-center justify-center rounded",
-                "bg-black/40 opacity-0 group-hover/cover:opacity-100 active:opacity-100 active:bg-black/60 transition-opacity",
+                "bg-black/40 opacity-0 group-hover/cover:opacity-100 focus-visible:opacity-100 active:opacity-100 active:bg-black/60 transition-opacity",
                 "cursor-pointer",
               )}
               onClick={(e) => {
@@ -1216,7 +1236,7 @@ function FileRow({
                   aria-label="More options"
                   variant="ghost"
                   size="icon"
-                  className="h-8 w-8 opacity-0 group-hover:opacity-100"
+                  className="relative z-10 h-8 w-8 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
                   onClick={(e) => e.stopPropagation()}
                 >
                   <MoreHorizontal className="w-4 h-4" />

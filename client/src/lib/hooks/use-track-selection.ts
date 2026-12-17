@@ -75,7 +75,7 @@ export function useItemSelection<T extends SelectableItem>(
       id,
       items: itemsRef.current,
       shiftKey: event?.shiftKey ?? false,
-      ctrlKey: event?.ctrlKey ?? event?.metaKey ?? false,
+      ctrlKey: !!(event?.ctrlKey || event?.metaKey),
     });
   };
 
@@ -122,12 +122,24 @@ export function useItemSelection<T extends SelectableItem>(
   // Keyboard shortcuts for selection
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Ctrl/Cmd + A to select all (only when not in an input)
+      if (
+        e.defaultPrevented ||
+        e.isComposing ||
+        (e.key !== "Escape" && e.key !== "a")
+      )
+        return;
+      const target = e.composedPath()[0] ?? e.target;
+      // A nested dialog or menu owns Escape. Editing text must never select
+      // the media list behind the editor, including within a shadow root.
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+          target.closest(
+            'input, textarea, select, [role="textbox"], [role="combobox"], [role="dialog"], [role="alertdialog"], [role="menu"]',
+          ))
+      )
+        return;
       if ((e.ctrlKey || e.metaKey) && e.key === "a") {
-        const target = e.target as HTMLElement;
-        if (target.tagName === "INPUT" || target.tagName === "TEXTAREA") {
-          return;
-        }
         e.preventDefault();
         selectAllRef.current();
       }

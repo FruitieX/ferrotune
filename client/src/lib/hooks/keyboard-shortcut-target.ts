@@ -7,6 +7,7 @@
  * through menus, sliders, lists and dialogs.
  */
 export type ShortcutAction =
+  | "palette"
   | "search"
   | "togglePlay"
   | "seekBack"
@@ -90,7 +91,7 @@ export function resolveShortcut(
   const commandKey = event.ctrlKey || event.metaKey;
 
   if (commandKey && !event.altKey && event.key.toLowerCase() === "k") {
-    return "search";
+    return "palette";
   }
 
   // Media keys carry no text meaning, so they work everywhere.

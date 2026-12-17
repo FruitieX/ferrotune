@@ -1,6 +1,8 @@
 import { useNavigate } from "react-router-dom";
 import { useEffect } from "react";
-import { useAtomValue } from "jotai";
+import { isConnectedAtom } from "@/lib/store/auth";
+import { commandPaletteOpenAtom } from "@/lib/store/ui";
+import { useSetAtom, useAtomValue } from "jotai";
 import {
   useAudioEngine,
   useVolumeControl,
@@ -13,6 +15,7 @@ import {
   durationAtom,
 } from "@/lib/store/player";
 import { serverQueueStateAtom } from "@/lib/store/server-queue";
+import { moveMediaFocus } from "./media-navigation";
 import { resolveShortcut } from "@/lib/hooks/keyboard-shortcut-target";
 
 /**
@@ -28,9 +31,12 @@ import { resolveShortcut } from "@/lib/hooks/keyboard-shortcut-target";
  * - P / MediaTrackPrevious: Previous track
  * - S: Toggle shuffle
  * - R: Cycle repeat mode
- * - / or Ctrl+K: Focus search
+ * - /: Focus search
+ * - Ctrl/Cmd+K: Command palette
  */
 export function useKeyboardShortcuts() {
+  const setPalette = useSetAtom(commandPaletteOpenAtom);
+  const connected = useAtomValue(isConnectedAtom);
   const navigate = useNavigate();
   const playbackState = useAtomValue(playbackStateAtom);
   const audioElement = useAtomValue(audioElementAtom);
@@ -44,18 +50,23 @@ export function useKeyboardShortcuts() {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing) return;
       // event.target is retargeted to the host of a shadow root (e.g. the
       // feedback widget); the first path entry is the element really focused.
       const target = event.composedPath()[0] ?? event.target;
+      if (moveMediaFocus(event, target)) return;
       const action = resolveShortcut(
         event,
         target instanceof HTMLElement ? target : null,
       );
-      if (!action) return;
+      if (!action || (action === "palette" && !connected)) return;
       event.preventDefault();
 
       const seekAmount = event.shiftKey ? 30 : 5;
       switch (action) {
+        case "palette":
+          if (!event.repeat) setPalette((open) => !open);
+          break;
         case "search": {
           // Focus the page's search input, or open the search page.
           const searchInput = document.querySelector<HTMLInputElement>(
@@ -114,6 +125,8 @@ export function useKeyboardShortcuts() {
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [
+    connected,
+    setPalette,
     audioElement,
     duration,
     queueState,

@@ -106,6 +106,7 @@ export function VirtualizedHorizontalScroll<T>({
 
   return (
     <div
+      data-media-list="horizontal"
       ref={scrollRef}
       className={cn(
         "overflow-x-auto overflow-y-hidden scrollbar-hide",

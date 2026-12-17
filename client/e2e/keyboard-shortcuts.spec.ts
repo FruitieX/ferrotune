@@ -3,6 +3,7 @@
  * focused widgets' way.
  */
 
+import { openQueuePanel } from "./queue-helpers";
 import type { Page } from "@playwright/test";
 import { test, expect, resetState, waitForLibraryContent } from "./fixtures";
 
@@ -96,5 +97,204 @@ test.describe("Keyboard shortcuts", () => {
     await textarea.click();
     await page.keyboard.type("next song, mrps");
     await expect(textarea).toHaveValue("next song, mrps");
+  });
+});
+
+test.describe("Command palette and media focus", () => {
+  test.beforeEach(async ({ authenticatedPage: page, server }) => {
+    await resetState(page, server);
+    await page.goto("/library/songs");
+    await expect(page.getByTestId("song-row").first()).toBeVisible();
+  });
+
+  test("opens with Ctrl or Command, restores focus, and runs navigation and actions", async ({
+    authenticatedPage: page,
+  }) => {
+    const trigger = page.getByRole("button", { name: "Command palette" });
+    await trigger.focus();
+    await page.keyboard.press("Control+k");
+    const palette = page.getByRole("dialog", { name: "Command palette" });
+    const input = palette.getByRole("combobox");
+    await expect(input).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+    await page.keyboard.press("Meta+k");
+    await input.fill("mute");
+    await input.press("Enter");
+    await expect(
+      page.getByTestId("player-bar").getByRole("button", { name: "Unmute" }),
+    ).toBeVisible();
+    await expect(palette).toBeHidden();
+    await trigger.click();
+    await expect(input).toHaveValue("");
+    await input.fill("artists");
+    await input.press("Enter");
+    await expect(page).toHaveURL(/\/library\/artists/);
+  });
+
+  test("searches live music, clears stale hits and plays a result by keyboard", async ({
+    authenticatedPage: page,
+  }) => {
+    await page.keyboard.press("Control+k");
+    const palette = page.getByRole("dialog", { name: "Command palette" });
+    const input = palette.getByRole("combobox");
+    await input.fill("Test");
+    await expect(
+      palette.getByRole("option", { name: "Test Artist", exact: true }),
+    ).toBeVisible();
+    await expect(
+      palette.getByRole("option", { name: /Test Album · Test Artist/ }).first(),
+    ).toBeVisible();
+    await input.fill("First Song");
+    await expect(
+      palette.getByRole("option", { name: "Test Artist", exact: true }),
+    ).toHaveCount(0);
+    const result = palette.getByRole("option", { name: /Play First Song/ });
+    await expect(result).toBeVisible();
+    await input.press("ArrowDown");
+    await expect(result).toHaveAttribute("aria-selected", "true");
+    await input.press("Enter");
+    await expect(page.getByTestId("player-bar")).toContainText("First Song");
+    await expect(palette).toBeHidden();
+  });
+
+  test("slash keeps search focus and the palette can replace an existing search", async ({
+    authenticatedPage: page,
+  }) => {
+    await page.goto("/search?q=album");
+    const search = page.getByPlaceholder(/Search for artists/);
+    await expect(search).toHaveValue("album");
+    await search.blur();
+    await page.keyboard.press("/");
+    await expect(search).toBeFocused();
+    await page.keyboard.press("Control+k");
+    const input = page.getByRole("dialog").getByRole("combobox");
+    await input.fill("Second Song");
+    await input.press("Enter");
+    await expect(search).toHaveValue("Second Song");
+    await expect(page.getByTestId("song-row").first()).toContainText(
+      "Second Song",
+    );
+  });
+
+  test("keyboard reveals row controls, moves focus and activates the chosen song", async ({
+    authenticatedPage: page,
+  }) => {
+    const rows = page.getByTestId("song-row");
+    const first = rows.first().locator("[data-media-primary]");
+    const second = rows.nth(1).locator("[data-media-primary]");
+    await page.keyboard.press("Tab");
+    await first.focus();
+    await expect(first).toHaveCSS("opacity", "1");
+    await page.keyboard.press("ArrowDown");
+    await expect(second).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(first).toBeFocused();
+    const title = await first.getAttribute("aria-description");
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("player-bar")).toContainText(title!);
+    await expect(first).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(
+      page
+        .getByTestId("player-bar")
+        .getByRole("button", { name: "Play", exact: true }),
+    ).toBeVisible();
+  });
+
+  test("card links are separate from play buttons and horizontal arrows navigate the grid", async ({
+    authenticatedPage: page,
+  }) => {
+    await page.goto("/library/albums");
+    await waitForLibraryContent(page);
+    await page.getByRole("button", { name: /grid view/i }).click();
+    const cards = page.getByTestId("media-card");
+    await expect(cards.first()).toBeVisible();
+    await expect(cards.locator("a button")).toHaveCount(0);
+    await cards.first().locator("[data-media-primary]").focus();
+    await page.keyboard.press("ArrowRight");
+    const link = cards.nth(1).locator("[data-media-primary]");
+    await expect(link).toBeFocused();
+    const href = await link.getAttribute("href");
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(href!);
+  });
+
+  test("file browser exposes selection and folder links as separate controls", async ({
+    authenticatedPage: page,
+  }) => {
+    await page.goto("/library/files?libraryId=1");
+    const list = page.locator('[data-media-list="rows"]').first();
+    const folder = list.locator("a[data-media-primary]").first();
+    await expect(folder).toBeVisible();
+    await expect(list.locator("a button")).toHaveCount(0);
+    const checkbox = list.getByRole("checkbox").first();
+    await page.keyboard.press("Tab");
+    await checkbox.focus();
+    await expect(checkbox).toHaveCSS("opacity", "1");
+    await page.keyboard.press("Space");
+    await expect(checkbox).toBeChecked();
+    await page.keyboard.press("Space");
+    await expect(checkbox).not.toBeChecked();
+    await folder.focus();
+    const href = await folder.getAttribute("href");
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(href!);
+  });
+
+  test("Shift+F10 opens the focused song's actions and Escape returns to the row", async ({
+    authenticatedPage: page,
+  }) => {
+    const play = page
+      .getByTestId("song-row")
+      .first()
+      .locator("[data-media-primary]");
+    await play.focus();
+    await page.keyboard.press("Shift+F10");
+    const menu = page.getByRole("menu");
+    await expect(menu).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(play).toBeFocused();
+  });
+
+  test("palette editing and dismissal leave the library selection alone", async ({
+    authenticatedPage: page,
+  }) => {
+    const rows = page.getByTestId("song-row");
+    const selection = rows.first().getByRole("checkbox");
+    await selection.focus();
+    await page.keyboard.press("Space");
+    await expect(selection).toBeChecked();
+    await page.keyboard.press("Control+k");
+    const palette = page.getByRole("dialog", { name: "Command palette" });
+    const input = palette.getByRole("combobox");
+    await input.fill("search this");
+    await input.press("Control+a");
+    await page.keyboard.type("replacement");
+    await expect(input).toHaveValue("replacement");
+    await input.press("Escape");
+    await expect(selection).toBeFocused();
+    await expect(selection).toBeChecked();
+    await expect(rows.nth(1).getByRole("checkbox")).not.toBeChecked();
+    await page.keyboard.press("Escape");
+    await expect(selection).not.toBeChecked();
+  });
+
+  test("queue keyboard movement stays in the queue", async ({
+    authenticatedPage: page,
+  }) => {
+    const rows = page.getByTestId("song-row");
+    await rows.first().locator("[data-media-primary]").press("Enter");
+    const bar = page.getByTestId("player-bar");
+    await bar.getByRole("button", { name: "Pause", exact: true }).click();
+    const panel = await openQueuePanel(page);
+    const controls = panel
+      .getByTestId("queue-item")
+      .locator("[data-media-primary]");
+    await controls.first().focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(controls.nth(1)).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(controls.first()).toBeFocused();
   });
 });

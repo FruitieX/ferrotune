@@ -489,10 +489,10 @@ export function PlaylistDropdownMenu({
             className={
               inline
                 ? hasFinePointer
-                  ? "h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity"
+                  ? "h-8 w-8 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
                   : "hidden"
                 : hasFinePointer
-                  ? "h-8 w-8 absolute top-0 right-0 opacity-0 group-hover:opacity-100 transition-opacity"
+                  ? "h-8 w-8 absolute top-0 right-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
                   : "hidden"
             }
             onClick={(e) => {

@@ -522,10 +522,10 @@ export function SmartPlaylistDropdownMenu({
             className={
               inline
                 ? hasFinePointer
-                  ? "h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity mr-3"
+                  ? "h-8 w-8 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity mr-3"
                   : "hidden"
                 : hasFinePointer
-                  ? "h-8 w-8 absolute top-6 right-6 opacity-0 group-hover:opacity-100 transition-opacity"
+                  ? "h-8 w-8 absolute top-6 right-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
                   : "hidden"
             }
             onClick={(e) => {

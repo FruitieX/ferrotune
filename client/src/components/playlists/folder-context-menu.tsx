@@ -386,10 +386,10 @@ export function FolderDropdownMenu({
             className={
               inline
                 ? hasFinePointer
-                  ? "h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none group-hover:pointer-events-auto"
+                  ? "h-8 w-8 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity pointer-events-none group-hover:pointer-events-auto"
                   : "hidden"
                 : hasFinePointer
-                  ? "h-8 w-8 absolute top-6 right-6 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none group-hover:pointer-events-auto"
+                  ? "h-8 w-8 absolute top-6 right-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity pointer-events-none group-hover:pointer-events-auto"
                   : "hidden"
             }
             onClick={(e) => {

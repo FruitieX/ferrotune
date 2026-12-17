@@ -119,11 +119,18 @@ export function SearchPageContent() {
   // Restore scroll position when navigating back to this page
   useScrollRestoration();
 
-  const [query, setQuery] = useState(searchParams.get("q") ?? "");
+  const urlQuery = searchParams.get("q") ?? "";
+  const [query, setQuery] = useState(urlQuery);
+  const debouncedQuery = useDebounce(query, 300);
+  // A palette search can navigate here while this page is already mounted.
+  const [previousUrlQuery, setPreviousUrlQuery] = useState(urlQuery);
+  if (urlQuery !== previousUrlQuery) {
+    setPreviousUrlQuery(urlQuery);
+    if (urlQuery !== debouncedQuery) setQuery(urlQuery);
+  }
   const [activeTab, setActiveTab] = useState<
     "all" | "artists" | "albums" | "songs" | "genres" | "playlists"
   >("all");
-  const debouncedQuery = useDebounce(query, 300);
 
   // Clear filters when leaving search page
   useEffect(() => {
@@ -471,7 +478,7 @@ export function SearchPageContent() {
                     shown={searchResults.artist.length}
                     onShowAll={() => setActiveTab("artists")}
                   />
-                  <div className={OVERVIEW_GRID}>
+                  <div data-media-list="grid" className={OVERVIEW_GRID}>
                     {searchResults.artist.map((artist) => (
                       <ArtistCard
                         key={artist.id}
@@ -492,7 +499,7 @@ export function SearchPageContent() {
                     shown={searchResults.album.length}
                     onShowAll={() => setActiveTab("albums")}
                   />
-                  <div className={OVERVIEW_GRID}>
+                  <div data-media-list="grid" className={OVERVIEW_GRID}>
                     {searchResults.album.map((album) => (
                       <AlbumCard
                         key={album.id}
@@ -513,7 +520,10 @@ export function SearchPageContent() {
                     shown={searchResults.song.length}
                     onShowAll={() => setActiveTab("songs")}
                   />
-                  <div className="divide-y divide-border/50">
+                  <div
+                    data-media-list="rows"
+                    className="divide-y divide-border/50"
+                  >
                     {searchResults.song.map((song, index) => (
                       <SongRow
                         key={song.id}
@@ -539,7 +549,7 @@ export function SearchPageContent() {
                     shown={Math.min(genres.length, OVERVIEW_CARD_COUNT)}
                     onShowAll={() => setActiveTab("genres")}
                   />
-                  <div className={OVERVIEW_GRID}>
+                  <div data-media-list="grid" className={OVERVIEW_GRID}>
                     {genres.slice(0, OVERVIEW_CARD_COUNT).map((genre) => (
                       <GenreCard key={genre.value} genre={genre} />
                     ))}
@@ -556,7 +566,7 @@ export function SearchPageContent() {
                     shown={Math.min(playlistItems.length, OVERVIEW_CARD_COUNT)}
                     onShowAll={() => setActiveTab("playlists")}
                   />
-                  <div className={OVERVIEW_GRID}>
+                  <div data-media-list="grid" className={OVERVIEW_GRID}>
                     {playlistItems.slice(0, OVERVIEW_CARD_COUNT).map((item) => (
                       <PlaylistResultCard
                         key={playlistItemKey(item)}

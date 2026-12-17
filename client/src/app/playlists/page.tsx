@@ -1049,14 +1049,6 @@ function DroppableFolderGridCard({
           "group relative flex flex-col items-center text-left w-full rounded-lg transition-colors hover:bg-accent/50 active:bg-accent/70 p-4 cursor-pointer touch-manipulation active:scale-[0.98]",
           isOver && "bg-emerald-500/20 ring-2 ring-emerald-500",
         )}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            onNavigate(folder.path);
-          }
-        }}
       >
         <FolderDropdownMenu
           folder={folder}
@@ -1099,7 +1091,13 @@ function DroppableFolderGridCard({
                 isOver && "text-emerald-500",
               )}
             />
-            {folder.name}
+            <button
+              type="button"
+              data-media-primary
+              className="truncate text-left"
+            >
+              {folder.name}
+            </button>
           </h3>
           <p className="text-sm text-muted-foreground truncate">
             {folder.subfolders.length > 0 &&
@@ -1236,7 +1234,14 @@ function DroppableFolderListRow({
                 isOver && "text-emerald-500",
               )}
             />
-            {folder.name}
+            <button
+              type="button"
+              data-media-primary
+              aria-pressed={isSelectionMode ? !!isSelected : undefined}
+              className="truncate text-left"
+            >
+              {folder.name}
+            </button>
           </h3>
           <p className="text-xs text-muted-foreground truncate">
             {folder.subfolders.length > 0 &&

@@ -45,6 +45,7 @@ import {
   customAccentHueAtom,
   customAccentLightnessAtom,
   customAccentChromaAtom,
+  commandPaletteOpenAtom,
   fullscreenPlayerOpenAtom,
   queuePanelOpenAtom,
 } from "@/lib/store/ui";
@@ -198,6 +199,7 @@ function AccountSwitchStateResetter() {
   const previousAccountKeyRef = useRef<string | null | undefined>(undefined);
   const setStarredItems = useSetAtom(starredItemsAtom);
   const setCacheRestoreState = useSetAtom(cacheRestoreStateAtom);
+  const setPalette = useSetAtom(commandPaletteOpenAtom);
   const setQueuePanelOpen = useSetAtom(queuePanelOpenAtom);
   const setFullscreenPlayerOpen = useSetAtom(fullscreenPlayerOpenAtom);
   const resetLocalQueue = useSetAtom(resetLocalQueueAtom);
@@ -225,6 +227,7 @@ function AccountSwitchStateResetter() {
       accountKey: currentAccountKey ?? NO_ACCOUNT_QUERY_KEY,
       restored: false,
     });
+    setPalette(false);
     setQueuePanelOpen(false);
     setFullscreenPlayerOpen(false);
     resetLocalQueue();
@@ -241,6 +244,7 @@ function AccountSwitchStateResetter() {
     currentAccountKey,
     setStarredItems,
     setCacheRestoreState,
+    setPalette,
     setQueuePanelOpen,
     setFullscreenPlayerOpen,
     resetLocalQueue,

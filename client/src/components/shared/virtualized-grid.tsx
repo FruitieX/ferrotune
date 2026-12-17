@@ -259,7 +259,12 @@ export function VirtualizedGrid<T>({
   }, [loadedRows, isFetchingNextPage]);
 
   return (
-    <div ref={containerRef} className={cn("w-full", className)}>
+    <div
+      data-media-list="grid"
+      data-columns={columnCount}
+      ref={containerRef}
+      className={cn("w-full", className)}
+    >
       <div
         style={{
           height: virtualizer.getTotalSize(),
@@ -523,7 +528,11 @@ export function VirtualizedList<T>({
   }, [items.length, isFetchingNextPage]);
 
   return (
-    <div ref={containerRef} className={cn("w-full", className)}>
+    <div
+      data-media-list="rows"
+      ref={containerRef}
+      className={cn("w-full", className)}
+    >
       <div
         style={{
           height: virtualizer.getTotalSize(),

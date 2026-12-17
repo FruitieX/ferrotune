@@ -233,7 +233,7 @@ export function MobileQueueSheet() {
     if (!isOpen) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (!e.defaultPrevented && e.key === "Escape") {
         e.preventDefault();
         setIsOpen(false);
       }

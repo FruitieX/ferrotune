@@ -118,12 +118,14 @@ export function MediaCard({
               isSelected || isSelectionMode
                 ? "opacity-100"
                 : hasFinePointer
-                  ? "opacity-0 group-hover:opacity-100"
+                  ? "opacity-0 group-hover:opacity-100 focus-within:opacity-100"
                   : "hidden",
             )}
           >
             <button
               type="button"
+              aria-label={`Select ${title}`}
+              aria-pressed={!!isSelected}
               className={cn(
                 "w-6 h-6 rounded border-2 flex items-center justify-center transition-all",
                 "bg-black/50 hover:bg-black/70 active:bg-black/80 touch-manipulation active:scale-95",
@@ -143,57 +145,58 @@ export function MediaCard({
           </div>
         )}
 
-        {/* Cover art with play overlay - wrapped in Link */}
-        <Link
-          to={href}
-          className="block group/cover touch-feedback active:brightness-90"
-        >
-          <div
-            className={cn(
-              "relative aspect-square overflow-hidden",
-              "transform-gpu transition-transform duration-200 group-hover:scale-[1.05]",
-              coverShape === "circle" ? "rounded-full" : "rounded-md",
-              withGlow && "album-glow",
-            )}
+        <div className="group/cover relative">
+          <Link
+            tabIndex={-1}
+            to={href}
+            className="block touch-feedback active:brightness-90"
           >
-            <CoverImage
-              src={coverArt}
-              inlineData={coverArtData}
-              alt={title}
-              colorSeed={colorSeed ?? title}
-              type={coverType}
-              size="full"
-              className={coverShape === "circle" ? "rounded-full" : undefined}
-              showTypeOverlay={coverType === "smartPlaylist"}
-            />
-
-            {/* Play button overlay - only shows on cover hover, hidden on mobile */}
-            {onPlay && (
-              <div
-                className={cn(
-                  "absolute inset-0 items-center justify-center",
-                  hasFinePointer ? "flex" : "hidden",
-                  "bg-black/40 opacity-0 group-hover/cover:opacity-100 transition-opacity",
-                  coverShape === "circle" && "rounded-full",
-                )}
+            <div
+              className={cn(
+                "relative aspect-square overflow-hidden",
+                "transform-gpu transition-transform duration-200 group-hover:scale-[1.05]",
+                coverShape === "circle" ? "rounded-full" : "rounded-md",
+                withGlow && "album-glow",
+              )}
+            >
+              <CoverImage
+                src={coverArt}
+                inlineData={coverArtData}
+                alt={title}
+                colorSeed={colorSeed ?? title}
+                type={coverType}
+                size="full"
+                className={coverShape === "circle" ? "rounded-full" : undefined}
+                showTypeOverlay={coverType === "smartPlaylist"}
+              />
+            </div>
+          </Link>
+          {/* Play button overlay - only shows on cover hover, hidden on mobile */}
+          {onPlay && (
+            <div
+              className={cn(
+                "pointer-events-none absolute inset-0 items-center justify-center focus-within:opacity-100",
+                hasFinePointer ? "flex" : "hidden",
+                "bg-black/40 opacity-0 group-hover/cover:opacity-100 transition-opacity",
+                coverShape === "circle" && "rounded-full",
+              )}
+            >
+              <Button
+                aria-label={`Play ${title}`}
+                size="icon"
+                className="pointer-events-auto h-12 w-12 rounded-full shadow-lg"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  hapticConfirm();
+                  onPlay();
+                }}
               >
-                <Button
-                  aria-label={`Play ${title}`}
-                  size="icon"
-                  className="h-12 w-12 rounded-full shadow-lg"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    hapticConfirm();
-                    onPlay();
-                  }}
-                >
-                  <Play className="w-6 h-6 ml-0.5" />
-                </Button>
-              </div>
-            )}
-          </div>
-        </Link>
+                <Play className="w-6 h-6 ml-0.5" />
+              </Button>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Title and subtitle - separate from cover link to avoid nested anchors */}
@@ -201,6 +204,7 @@ export function MediaCard({
         className={cn("space-y-1", coverShape === "circle" && "text-center")}
       >
         <Link
+          data-media-primary
           to={href}
           className="block min-w-0 touch-feedback active:text-primary"
         >

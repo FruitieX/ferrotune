@@ -69,11 +69,14 @@ function TrackIndex({
   onSelect,
 }: TrackIndexProps) {
   const hasFinePointer = useHasFinePointer();
-  const showCheckbox = isSelected || isSelectionMode;
+  const showCheckbox = onSelect && (isSelected || isSelectionMode);
 
   return (
     <div
-      className="w-8 text-center shrink-0 relative cursor-pointer"
+      className={cn(
+        "w-8 text-center shrink-0 relative",
+        onSelect && "cursor-pointer",
+      )}
       onClick={(e) => {
         if (onSelect) {
           e.preventDefault();
@@ -83,31 +86,33 @@ function TrackIndex({
       }}
     >
       {/* Checkbox - shows when selected, in selection mode, or on hover (pointer devices only) */}
-      <div
-        className={cn(
-          "absolute inset-0 flex items-center justify-center transition-opacity",
-          showCheckbox
-            ? "opacity-100"
-            : hasFinePointer
-              ? "opacity-0 group-hover:opacity-100"
-              : "hidden",
-        )}
-      >
-        <button
-          type="button"
-          role="checkbox"
-          aria-checked={isSelected}
-          aria-label={`Select track ${trackNumber ?? index + 1}`}
+      {onSelect && (
+        <div
           className={cn(
-            "w-5 h-5 rounded border-2 flex items-center justify-center transition-all",
-            isSelected
-              ? "bg-primary border-primary text-primary-foreground"
-              : "border-muted-foreground/50 hover:border-primary/50",
+            "peer absolute inset-0 flex items-center justify-center transition-opacity",
+            showCheckbox
+              ? "opacity-100"
+              : hasFinePointer
+                ? "opacity-0 group-hover:opacity-100 focus-within:opacity-100"
+                : "hidden",
           )}
         >
-          {isSelected && <Check className="w-3 h-3" />}
-        </button>
-      </div>
+          <button
+            type="button"
+            role="checkbox"
+            aria-checked={isSelected}
+            aria-label={`Select track ${trackNumber ?? index + 1}`}
+            className={cn(
+              "w-5 h-5 rounded border-2 flex items-center justify-center transition-all",
+              isSelected
+                ? "bg-primary border-primary text-primary-foreground"
+                : "border-muted-foreground/50 hover:border-primary/50",
+            )}
+          >
+            {isSelected && <Check className="w-3 h-3" />}
+          </button>
+        </div>
+      )}
       {/* Track number or now playing indicator - hidden when checkbox is visible */}
       <span
         className={cn(
@@ -115,8 +120,8 @@ function TrackIndex({
           isCurrentTrack && "text-primary",
           showCheckbox
             ? "opacity-0 pointer-events-none"
-            : hasFinePointer
-              ? "group-hover:opacity-0 group-hover:pointer-events-none"
+            : onSelect && hasFinePointer
+              ? "group-hover:opacity-0 peer-focus-within:opacity-0 group-hover:pointer-events-none"
               : "",
         )}
       >
@@ -611,6 +616,19 @@ export function SongRow({
             isOfflineUnavailable && "opacity-40",
           )}
         >
+          {!showCover && (
+            <button
+              type="button"
+              data-media-primary
+              className="sr-only focus-visible:not-sr-only"
+              onClick={(event) => {
+                event.stopPropagation();
+                handlePlay();
+              }}
+            >
+              {isPlaying ? "Pause" : "Play"} {song.title}
+            </button>
+          )}
           {/* Custom content with clickable links */}
           <div className="min-w-0 flex flex-col flex-1">
             <span
