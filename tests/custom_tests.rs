@@ -1187,3 +1187,42 @@ fn bench_large_playlist_queue_start() {
     let _ = child.kill();
     let _ = child.wait();
 }
+
+#[test]
+fn concurrent_like_taps_cancel_each_other() {
+    let server = TestServer::new().unwrap();
+    server.scan_library().expect("scan song fixtures");
+    let client = reqwest::blocking::Client::new();
+    let songs: Value = client
+        .get(server.api_url("songs/random?size=1"))
+        .basic_auth(&server.admin_user, Some(&server.admin_password))
+        .send()
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .unwrap();
+    let id = songs["song"][0]["id"].as_str().unwrap();
+    let barrier = std::sync::Barrier::new(2);
+    let mut replies = std::thread::scope(|scope| {
+        let tap = || {
+            let req = client
+                .post(server.api_url(&format!("songs/{id}/like")))
+                .basic_auth(&server.admin_user, Some(&server.admin_password));
+            barrier.wait();
+            req.send()
+                .unwrap()
+                .error_for_status()
+                .unwrap()
+                .json::<Value>()
+                .unwrap()
+        };
+        let other = scope.spawn(tap);
+        [tap(), other.join().unwrap()]
+    });
+    replies.sort_by_key(|r| r["likeCount"].as_i64().unwrap());
+    assert_eq!(replies[0]["likeCount"], 0);
+    assert!(replies[0]["starred"].is_null());
+    assert_eq!(replies[1]["likeCount"], 1);
+    assert!(replies[1]["starred"].is_string());
+}

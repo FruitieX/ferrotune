@@ -5,10 +5,11 @@
 
 use std::collections::HashMap;
 
+use crate::config::DatabaseBackend;
 use chrono::{DateTime, TimeDelta, Utc};
 use sea_orm::entity::prelude::*;
-use sea_orm::ExprTrait;
 use sea_orm::{ActiveValue::Set, FromQueryResult, QueryOrder, QuerySelect};
+use sea_orm::{ExprTrait, TransactionTrait};
 
 use crate::db::entity;
 use crate::db::models::{ItemType, Song, SongWithLibraryStatus};
@@ -46,31 +47,60 @@ pub async fn toggle_song_like(
     song_id: &str,
     now: DateTime<Utc>,
 ) -> Result<SongLikeToggle> {
+    let tx = database.conn().begin().await?;
+    // Serialize even the first two likes, when there is no like row to lock.
+    // SQLite must take its write lock before reading the previous state.
+    if database.backend() == DatabaseBackend::Sqlite {
+        entity::users::Entity::update_many()
+            .col_expr(
+                entity::users::Column::IsAdmin,
+                Expr::col(entity::users::Column::IsAdmin),
+            )
+            .filter(entity::users::Column::Id.eq(user_id))
+            .exec(&tx)
+            .await?;
+    } else {
+        entity::users::Entity::find_by_id(user_id)
+            .lock_exclusive()
+            .one(&tx)
+            .await?;
+    }
     let newest = entity::song_likes::Entity::find()
         .filter(entity::song_likes::Column::UserId.eq(user_id))
         .filter(entity::song_likes::Column::SongId.eq(song_id))
         .order_by_desc(entity::song_likes::Column::LikedAt)
         .order_by_desc(entity::song_likes::Column::Id)
-        .one(database.conn())
+        .one(&tx)
         .await?;
-    let is_starred = song_starred_at(database, user_id, song_id).await?.is_some();
+    let is_starred = song_starred_at(&tx, user_id, song_id).await?.is_some();
     let song_ids = [song_id.to_string()];
 
     let liked = match newest {
         Some(like) if now.signed_duration_since(like.liked_at) < LIKE_UNDO_WINDOW => {
             entity::song_likes::Entity::delete_by_id(like.id)
-                .exec(database.conn())
+                .exec(&tx)
                 .await?;
             if like.starred_song && is_starred {
-                crate::db::repo::starring::unstar_items(database, user_id, &song_ids, &[], &[])
-                    .await?;
+                entity::starred::Entity::delete_by_id((
+                    user_id,
+                    ItemType::Song.as_str().to_owned(),
+                    song_id.to_owned(),
+                ))
+                .exec(&tx)
+                .await?;
             }
             false
         }
         _ => {
             if !is_starred {
-                crate::db::repo::starring::star_items(database, user_id, &song_ids, &[], &[])
-                    .await?;
+                entity::starred::ActiveModel {
+                    user_id: Set(user_id),
+                    item_id: Set(song_id.to_owned()),
+                    item_type: Set(ItemType::Song.as_str().to_owned()),
+                    starred_at: Set(now.fixed_offset()),
+                }
+                .insert(&tx)
+                .await?;
             }
             entity::song_likes::ActiveModel {
                 user_id: Set(user_id),
@@ -79,26 +109,28 @@ pub async fn toggle_song_like(
                 starred_song: Set(!is_starred),
                 ..Default::default()
             }
-            .insert(database.conn())
+            .insert(&tx)
             .await?;
             true
         }
     };
 
-    let stats = fetch_song_like_stats(database, user_id, &song_ids)
+    let stats = fetch_song_like_stats(&tx, user_id, &song_ids)
         .await?
         .into_iter()
         .next();
-    Ok(SongLikeToggle {
+    let result = SongLikeToggle {
         liked,
         like_count: stats.as_ref().map_or(0, |stats| stats.like_count),
         last_liked: stats.and_then(|stats| stats.last_liked),
-        starred_at: song_starred_at(database, user_id, song_id).await?,
-    })
+        starred_at: song_starred_at(&tx, user_id, song_id).await?,
+    };
+    tx.commit().await?;
+    Ok(result)
 }
 
 async fn song_starred_at(
-    database: &Database,
+    tx: &impl ConnectionTrait,
     user_id: i64,
     song_id: &str,
 ) -> Result<Option<DateTime<Utc>>> {
@@ -106,14 +138,14 @@ async fn song_starred_at(
         .filter(entity::starred::Column::UserId.eq(user_id))
         .filter(entity::starred::Column::ItemType.eq(ItemType::Song.as_str()))
         .filter(entity::starred::Column::ItemId.eq(song_id))
-        .one(database.conn())
+        .one(tx)
         .await?
         .map(|row| row.starred_at.with_timezone(&Utc)))
 }
 
 /// Like count and newest like per song, for the songs `user_id` has liked.
-pub async fn fetch_song_like_stats(
-    database: &Database,
+async fn fetch_song_like_stats(
+    tx: &impl ConnectionTrait,
     user_id: i64,
     song_ids: &[String],
 ) -> Result<Vec<SongLikeStats>> {
@@ -125,7 +157,7 @@ pub async fn fetch_song_like_stats(
         .filter(entity::song_likes::Column::SongId.is_in(song_ids.iter().cloned()))
         .group_by(entity::song_likes::Column::SongId)
         .into_model::<SongLikeStats>()
-        .all(database.conn())
+        .all(tx)
         .await?)
 }
 
@@ -135,7 +167,7 @@ pub async fn song_like_map(
     user_id: i64,
     song_ids: &[String],
 ) -> Result<HashMap<String, SongLikeStats>> {
-    Ok(fetch_song_like_stats(database, user_id, song_ids)
+    Ok(fetch_song_like_stats(database.conn(), user_id, song_ids)
         .await?
         .into_iter()
         .map(|stats| (stats.song_id.clone(), stats))
