@@ -48,6 +48,8 @@
 - **Desktop and mobile navigation** with sidebar, mobile nav, swipeable footer, and queue sheet layouts
 - **Persistent player bar** with now-playing metadata, cover art, progress, volume, shuffle, repeat, and queue controls
 - **Fullscreen player** with larger artwork, connected-client controls, Cast state, progress controls, and mobile-friendly playback actions
+- **Sleep timer** in the fullscreen player on web and Android. Pause after 5, 10, 15, 30, 45 or 60 minutes, at the end of the track, or before the next different album in queue order. Timers apply to local playback and clear on handoff.
+- **Fine seeking** on the waveform and simple seek bar. Hold still, then drag at one-tenth speed. Release to seek.
 - **Gapless web playback** using next-track prebuffering
 - **Audio quality controls** for ReplayGain, transcoding bitrate, seek behavior, clipping detection, and waveform scrubbing
 - **Virtualized queue** with scroll-to-current, add next/end, remove, move, shuffle, repeat, clear, and source links

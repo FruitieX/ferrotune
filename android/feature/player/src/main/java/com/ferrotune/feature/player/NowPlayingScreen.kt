@@ -185,6 +185,7 @@ fun NowPlayingScreen(
                             CastRouteButton()
                         }
                         Spacer(Modifier.weight(1f))
+                        SleepTimerButton(viewModel, state)
                         // Web shadcn `outline` button: foreground text on an `--input` border and fill.
                         val input = MaterialTheme.colorScheme.outlineVariant
                         OutlinedButton(

@@ -2,9 +2,6 @@ package com.ferrotune.core.designsystem.components
 
 import android.os.SystemClock
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,7 +24,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
@@ -148,6 +144,7 @@ fun WaveformBar(
     val tooltipHeight = if (showTooltips) 22.dp else 0.dp
 
     var scrubFraction by remember { mutableStateOf<Float?>(null) }
+    var fine by remember { mutableStateOf(false) }
     var scrubbing by remember { mutableStateOf(false) }
     var previewVisible by remember { mutableStateOf(false) }
     var previewGeneration by remember { mutableIntStateOf(0) }
@@ -234,7 +231,7 @@ fun WaveformBar(
                 labelStyle,
             )
             val scrubLayout = textMeasurer.measure(
-                AnnotatedString(formatClockDuration((scrubPercent * durationMs).toLong())),
+                AnnotatedString((if (fine) "Fine · " else "") + formatClockDuration((scrubPercent * durationMs).toLong())),
                 labelStyle,
             )
             val horizontalPadding = 6.dp.toPx()
@@ -289,30 +286,17 @@ fun WaveformBar(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .height(height)
-                    .pointerInput(onSeek) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            fun update(positionX: Float) {
-                                if (size.width <= 0) return
-                                scrubFraction = (positionX / size.width).coerceIn(0f, 1f)
-                                previewVisible = true
-                            }
-                            previewTimerEnabled = false
-                            scrubbing = true
-                            update(down.position.x)
-                            val released = drag(down.id) { change ->
-                                update(change.position.x)
-                                change.consume()
-                            }
-                            scrubbing = false
-                            // Seek once on release: every seek restarts the
-                            // stream download (and is a remote command when
-                            // following another device).
-                            if (released) scrubFraction?.let(onSeek)
-                            previewGeneration += 1
-                            previewTimerEnabled = true
+                    .seekGesture(trackKey, onPreview = { fraction, precise ->
+                        fine = precise
+                        scrubbing = fraction != null
+                        previewTimerEnabled = !scrubbing
+                        if (fraction != null) {
+                            scrubFraction = fraction
+                            previewVisible = true
+                        } else {
+                            previewGeneration++
                         }
-                    },
+                    }, onSeek = onSeek),
             )
         }
     }

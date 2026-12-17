@@ -113,6 +113,12 @@ private fun PlaybackClientsSheet(
         subtitle = "Choose where music plays",
         placeholder = Icons.Filled.Devices,
         extraContent = {
+            Text(
+                "Choosing a device moves the queue and playback position there. The previous device stops playing and can still control playback. Sleep timers are canceled.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+            )
             if (state.clients.isEmpty()) {
                 Text(
                     "Looking for connected clients…",

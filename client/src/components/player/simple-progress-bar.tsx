@@ -1,7 +1,7 @@
 import { useRef, useEffect, useState } from "react";
 import { useAtomValue } from "jotai";
 import { cn } from "@/lib/utils";
-import { hapticConfirm } from "@/lib/utils/haptic";
+import { useSeekGesture } from "./use-seek-gesture";
 import {
   currentTimeAtom,
   durationAtom,
@@ -19,10 +19,7 @@ import { useIsSmallScreen } from "@/lib/hooks/use-media-query";
 import { isRemoteControllingAtom } from "@/lib/store/session";
 import { ProgressTimeOverlay } from "@/components/player/progress-time-overlay";
 import { formatDuration } from "@/lib/utils/format";
-import {
-  PROGRESS_UPDATE_INTERVAL_MS,
-  TOUCH_PROGRESS_PREVIEW_DURATION_MS,
-} from "@/components/player/progress-constants";
+import { PROGRESS_UPDATE_INTERVAL_MS } from "@/components/player/progress-constants";
 
 interface SimpleProgressBarProps {
   className?: string;
@@ -47,12 +44,9 @@ export function SimpleProgressBar({
 
   const containerRef = useRef<HTMLDivElement>(null);
   const progressIndicatorRef = useRef<HTMLDivElement>(null);
-  const [hoverPercent, setHoverPercent] = useState<number | null>(null);
-  const [isHovering, setIsHovering] = useState(false);
+  const { hoverPercent, isDragging, isHovering, fine, handlers } =
+    useSeekGesture(currentTrack?.id, seekPercent);
   const [isFocused, setIsFocused] = useState(false);
-  const [isTouchPreviewVisible, setIsTouchPreviewVisible] = useState(false);
-  const touchPreviewTimerRef = useRef<number | null>(null);
-  const ignoreMouseUntilRef = useRef(0);
 
   const isEnded = playbackState === "ended";
   const atomProgress = isEnded
@@ -132,61 +126,6 @@ export function SimpleProgressBar({
     );
   }, [active, atomProgress, playbackState]);
 
-  useEffect(
-    () => () => {
-      if (touchPreviewTimerRef.current !== null) {
-        window.clearTimeout(touchPreviewTimerRef.current);
-      }
-    },
-    [],
-  );
-
-  const showTouchPreview = (clientX: number) => {
-    const container = containerRef.current;
-    if (!container) return;
-
-    const rect = container.getBoundingClientRect();
-    const percent = ((clientX - rect.left) / rect.width) * 100;
-    setHoverPercent(Math.max(0, Math.min(100, percent)));
-    setIsHovering(false);
-    setIsTouchPreviewVisible(true);
-    ignoreMouseUntilRef.current =
-      Date.now() + TOUCH_PROGRESS_PREVIEW_DURATION_MS;
-
-    if (touchPreviewTimerRef.current !== null) {
-      window.clearTimeout(touchPreviewTimerRef.current);
-    }
-    touchPreviewTimerRef.current = window.setTimeout(() => {
-      setIsTouchPreviewVisible(false);
-      setHoverPercent(null);
-      touchPreviewTimerRef.current = null;
-    }, TOUCH_PROGRESS_PREVIEW_DURATION_MS);
-  };
-
-  const handleClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const percent = ((e.clientX - rect.left) / rect.width) * 100;
-    hapticConfirm();
-    seekPercent(percent);
-  };
-
-  const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (Date.now() < ignoreMouseUntilRef.current) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const percent = ((e.clientX - rect.left) / rect.width) * 100;
-    setHoverPercent(Math.max(0, Math.min(100, percent)));
-  };
-
-  const handleMouseEnter = () => {
-    if (Date.now() < ignoreMouseUntilRef.current) return;
-    setIsHovering(true);
-  };
-
-  const handleMouseLeave = () => {
-    setIsHovering(false);
-    setHoverPercent(null);
-  };
-
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const step = e.shiftKey ? 10 : 2;
     if (e.key === "ArrowRight") {
@@ -205,7 +144,7 @@ export function SimpleProgressBar({
   const displayTime = isEnded ? 0 : currentTime;
   const displayDuration = isEnded ? 0 : duration;
   const timeOverlayVisible =
-    hasTrack && (isHovering || isFocused || isTouchPreviewVisible);
+    hasTrack && (isHovering || isDragging || isFocused);
 
   return (
     <div
@@ -215,11 +154,13 @@ export function SimpleProgressBar({
       aria-label="Playback progress"
       aria-valuemin={0}
       aria-valuemax={100}
-      aria-valuenow={Math.round(atomProgress)}
-      aria-valuetext={`${formatDuration(displayTime)} of ${formatDuration(displayDuration)}`}
+      aria-valuenow={Math.round(
+        isDragging ? (hoverPercent ?? atomProgress) : atomProgress,
+      )}
+      aria-valuetext={`${formatDuration(isDragging ? (hoverTime ?? displayTime) : displayTime)} of ${formatDuration(displayDuration)}`}
       tabIndex={hasTrack ? 0 : -1}
       className={cn(
-        "absolute left-0 right-0 cursor-pointer group",
+        "absolute left-0 right-0 touch-none select-none cursor-pointer group",
         "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background",
         !hasTrack && "opacity-50 cursor-default",
         className,
@@ -229,13 +170,7 @@ export function SimpleProgressBar({
         height: `${barHeight}px`,
         zIndex: 100,
       }}
-      onClick={hasTrack ? handleClick : undefined}
-      onPointerDown={(event) => {
-        event.stopPropagation();
-        if (hasTrack && event.pointerType === "touch") {
-          showTouchPreview(event.clientX);
-        }
-      }}
+      {...(hasTrack ? handlers : {})}
       onKeyDown={hasTrack ? handleKeyDown : undefined}
       onFocus={
         hasTrack
@@ -244,13 +179,15 @@ export function SimpleProgressBar({
           : undefined
       }
       onBlur={() => setIsFocused(false)}
-      onMouseMove={hasTrack ? handleMouseMove : undefined}
-      onMouseEnter={hasTrack ? handleMouseEnter : undefined}
-      onMouseLeave={handleMouseLeave}
     >
       {/* Expand click target area */}
       <div className="absolute inset-0 -top-3 -bottom-3" />
 
+      {fine && (
+        <span className="absolute left-1/2 -translate-x-1/2 bottom-full mb-7 rounded bg-primary px-2 py-1 text-xs text-primary-foreground whitespace-nowrap">
+          Fine seek · ⅒ speed
+        </span>
+      )}
       <ProgressTimeOverlay
         currentTime={displayTime}
         currentPercent={atomProgress}
@@ -282,7 +219,7 @@ export function SimpleProgressBar({
       </div>
 
       {/* Hover indicator line */}
-      {(isHovering || isTouchPreviewVisible) && hoverPercent !== null && (
+      {isHovering && hoverPercent !== null && (
         <div
           className="absolute top-1/2 -translate-y-1/2 w-0.5 h-4 md:h-3 bg-foreground/80 pointer-events-none"
           style={{ left: `${hoverPercent}%` }}

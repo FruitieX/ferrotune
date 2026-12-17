@@ -100,6 +100,8 @@ import kotlin.math.roundToLong
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -356,6 +358,8 @@ class PlaybackService : MediaSessionService() {
     private val appVisibilityObserver = object : DefaultLifecycleObserver {
         override fun onStart(owner: LifecycleOwner) {
             appVisible = true
+            // Handler delays use uptime, which excludes deep sleep.
+            if (timer.value is SleepTimer.Deadline) sleepDeadline.run()
             updateSessionSseDemand("app visible")
         }
 
@@ -370,6 +374,10 @@ class PlaybackService : MediaSessionService() {
     // server-backed session. Starts permissive so a fresh local play can claim
     // ownership before the first OwnerChanged snapshot arrives.
     private var nativeOwnsSession = true
+        set(value) {
+            field = value
+            if (!value && timer.value != null) setSleepTimer(null)
+        }
     private var lastLocalOwnershipClaimElapsedRealtimeMs: Long? = null
     private var sessionOwnerClientId: String? = null
 
@@ -999,6 +1007,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        setSleepTimer(null)
         val finalSessionConfig = apiClient.getSessionConfigSnapshot()
         Log.d(TAG, "PlaybackService destroyed")
         logPlaybackDiagnostic(
@@ -1243,6 +1252,40 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    // Owned by the service so the timer also runs with the screen off.
+    private val timer = MutableStateFlow<SleepTimer?>(null)
+    val sleepTimer = timer.asStateFlow()
+    private val sleepDeadline = object : Runnable {
+        override fun run() {
+            val deadline = timer.value as? SleepTimer.Deadline ?: return
+            handler.removeCallbacks(this)
+            val left = deadline.remainingMs(SystemClock.elapsedRealtime())
+            if (left > 0) {
+                handler.postDelayed(this, left)
+            } else {
+                setSleepTimer(null)
+                pause()
+            }
+        }
+    }
+
+    fun setSleepTimer(value: SleepTimer?) {
+        handler.removeCallbacks(sleepDeadline)
+        timer.value = value
+        refreshSleepBoundary()
+        if (value is SleepTimer.Deadline) sleepDeadline.run()
+    }
+
+    private fun refreshSleepBoundary() {
+        if (!::player.isInitialized) return
+        val stop = timer.value.stopsAfterItem(
+            currentTrack?.albumId,
+            queue.getOrNull(player.currentMediaItemIndex + 1)?.albumId,
+            repeatMode == "one",
+        )
+        if (player.pauseAtEndOfMediaItems != stop) player.pauseAtEndOfMediaItems = stop
+    }
+
     fun pause() {
         Log.d(TAG, "pause()")
         explicitQueuePlayPending = false
@@ -1258,6 +1301,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     fun stop() {
+        setSleepTimer(null)
         Log.d(TAG, "stop()")
         explicitQueuePlayPending = false
         logPlaybackDiagnostic(
@@ -5229,6 +5273,14 @@ class PlaybackService : MediaSessionService() {
     }
 
     private inner class PlayerListener : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) {
+            // Prefetch can reveal that the next item belongs to the same album.
+            if (timer.value != null && events.containsAny(
+                    Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_REPEAT_MODE_CHANGED,
+                )
+            ) refreshSleepBoundary()
+        }
+
         // Also covers holds that change neither play intent nor state: a call or
         // another app's sound suppresses playback and later lets it continue.
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -5295,6 +5347,11 @@ class PlaybackService : MediaSessionService() {
 
             // Handle end-of-loaded-queue
             if (playbackState == Player.STATE_ENDED) {
+                if (timer.value == SleepTimer.Track || timer.value == SleepTimer.Album) {
+                    setSleepTimer(null)
+                    pause()
+                    return
+                }
                 // Verify serverQueueIndex matches ExoPlayer's current position.
                 // onMediaItemTransition updates serverQueueIndex as ExoPlayer auto-advances,
                 // so by the time STATE_ENDED fires, serverQueueIndex should reflect the
@@ -5360,6 +5417,19 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            val deadline = timer.value
+            if (playWhenReady && deadline is SleepTimer.Deadline) {
+                // Rebase after a suspended pause. A timer that elapsed while
+                // already paused must not stop a new play request.
+                if (deadline.remainingMs(SystemClock.elapsedRealtime()) == 0L) setSleepTimer(null)
+                else sleepDeadline.run()
+            }
+            if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM &&
+                player.playbackState != Player.STATE_ENDED &&
+                (timer.value == SleepTimer.Track || timer.value == SleepTimer.Album)
+            ) {
+                setSleepTimer(null)
+            }
             val reasonName = playWhenReadyChangeReasonName(reason)
             Log.d(TAG, "onPlayWhenReadyChanged: $playWhenReady, reason: $reasonName")
             logPlaybackDiagnostic(

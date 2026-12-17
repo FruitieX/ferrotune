@@ -53,6 +53,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { CoverImage } from "@/components/shared/cover-image";
+import { SleepTimerButton } from "./sleep-timer";
+import { SimpleProgressBar } from "./simple-progress-bar";
 import { WaveformProgressBar } from "@/components/player/waveform-progress-bar";
 import {
   fullscreenPlayerOpenAtom,
@@ -264,14 +266,11 @@ export function FullscreenPlayer() {
   const [isClosedAnimationSettled, setIsClosedAnimationSettled] =
     useState(true);
 
-  const { togglePlayPause, seek, next, previous, previousForce } =
-    useAudioEngine();
+  const { togglePlayPause, next, previous, previousForce } = useAudioEngine();
   const { isStarred, toggleStar } = useStarred(
     currentTrack?.id ?? "",
     !!currentTrack?.starred,
   );
-  const [localProgress, setLocalProgress] = useState(0);
-  const [isDragging, setIsDragging] = useState(false);
 
   // Album art horizontal swipe state
   const queueWindow = useAtomValue(queueWindowAtom);
@@ -723,7 +722,6 @@ export function FullscreenPlayer() {
   });
 
   const duration = currentTrack?.duration ?? audioDuration ?? 0;
-  const progress = isDragging ? localProgress : currentTime;
 
   // Subscribe to the shared motion value to know when we're opening via gesture
   useEffect(() => {
@@ -967,16 +965,6 @@ export function FullscreenPlayer() {
   const coverArtInlineData = coverArtUrl
     ? undefined
     : currentTrack?.coverArtData;
-
-  const handleProgressChange = (value: number[]) => {
-    setLocalProgress(value[0]);
-    setIsDragging(true);
-  };
-
-  const handleProgressCommit = (value: number[]) => {
-    seek(value[0]);
-    setIsDragging(false);
-  };
 
   const cycleRepeat = () => {
     const modes: (typeof repeatMode)[] = ["off", "all", "one"];
@@ -1591,20 +1579,15 @@ export function FullscreenPlayer() {
                       className="absolute inset-x-0 top-1/2"
                     />
                   ) : (
-                    <Slider
-                      value={[isEnded ? 0 : progress]}
-                      max={duration}
-                      step={1}
-                      onValueChange={handleProgressChange}
-                      onValueCommit={handleProgressCommit}
-                      className="w-full cursor-pointer absolute inset-x-0 top-1/2 -translate-y-1/2"
-                      disabled={isEnded}
+                    <SimpleProgressBar
+                      active={isOverlayVisible && !queuePanelOpen}
+                      className="absolute inset-x-0 top-1/2"
                     />
                   )}
                 </div>
                 <div className="flex items-center justify-between text-xs text-muted-foreground">
                   <span className="tabular-nums">
-                    {formatDuration(isEnded ? 0 : Math.floor(progress))}
+                    {formatDuration(isEnded ? 0 : Math.floor(currentTime))}
                   </span>
                   <span className="tabular-nums">
                     {formatDuration(isEnded ? 0 : duration)}
@@ -1720,6 +1703,7 @@ export function FullscreenPlayer() {
                   />
                 )}
 
+                <SleepTimerButton />
                 {/* Queue button */}
                 <Button
                   variant="outline"

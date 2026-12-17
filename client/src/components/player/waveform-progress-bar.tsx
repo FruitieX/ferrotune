@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { useAtomValue } from "jotai";
 import { cn } from "@/lib/utils";
-import { hapticTap, hapticConfirm, hapticTick } from "@/lib/utils/haptic";
+import { useSeekGesture } from "./use-seek-gesture";
 import {
   currentTimeAtom,
   durationAtom,
@@ -20,10 +20,7 @@ import { SimpleProgressBar } from "@/components/player/simple-progress-bar";
 import { ProgressTimeOverlay } from "@/components/player/progress-time-overlay";
 import { formatDuration } from "@/lib/utils/format";
 import { isSettledInForeground } from "@/lib/utils/foreground";
-import {
-  PROGRESS_UPDATE_INTERVAL_MS,
-  TOUCH_PROGRESS_PREVIEW_DURATION_MS,
-} from "@/components/player/progress-constants";
+import { PROGRESS_UPDATE_INTERVAL_MS } from "@/components/player/progress-constants";
 
 interface WaveformProgressBarProps {
   className?: string;
@@ -104,18 +101,12 @@ export function WaveformProgressBar({
   const containerRef = useRef<HTMLDivElement>(null);
   const bufferedLayerRef = useRef<HTMLDivElement>(null);
   const progressLayerRef = useRef<HTMLDivElement>(null);
-  const [hoverPercent, setHoverPercent] = useState<number | null>(null);
-  const [isHovering, setIsHovering] = useState(false);
-  const [isDragging, setIsDragging] = useState(false);
+  const { hoverPercent, isDragging, isHovering, fine, handlers } =
+    useSeekGesture(currentTrack?.id, seekPercent);
   const [isFocused, setIsFocused] = useState(false);
-  const [isTouchPreviewVisible, setIsTouchPreviewVisible] = useState(false);
-  const touchPreviewTimerRef = useRef<number | null>(null);
-  const ignoreMouseUntilRef = useRef(0);
+
   const [isDarkMode, setIsDarkMode] = useState(true);
   const [containerWidth, setContainerWidth] = useState(0);
-
-  // Track last scrub position for continuous haptic feedback during scrubbing
-  const lastScrubPercentRef = useRef(0);
 
   // Animation state - simplified: just tracks wave positions and previous track's source data
   const anim = useRef({
@@ -464,147 +455,6 @@ export function WaveformProgressBar({
     drawRef.current();
   }, [active, containerWidth, primaryColor, isDarkMode, effectiveHeights]);
 
-  // Event handlers
-  const getPercentFromEvent = (clientX: number) => {
-    const container = containerRef.current;
-    if (!container) return 0;
-    const rect = container.getBoundingClientRect();
-    return Math.max(
-      0,
-      Math.min(100, ((clientX - rect.left) / rect.width) * 100),
-    );
-  };
-
-  const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return; // Only left click
-    e.preventDefault();
-    setIsDragging(true);
-    hapticTap();
-    const percent = getPercentFromEvent(e.clientX);
-    lastScrubPercentRef.current = percent;
-    setHoverPercent(percent);
-    seekPercent(percent);
-  };
-
-  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
-    const touch = e.touches[0];
-    if (!touch) return;
-    e.preventDefault(); // Prevent synthetic mouse events
-    setIsDragging(true);
-    setIsHovering(true);
-    setIsTouchPreviewVisible(true);
-    ignoreMouseUntilRef.current =
-      Date.now() + TOUCH_PROGRESS_PREVIEW_DURATION_MS;
-    if (touchPreviewTimerRef.current !== null) {
-      window.clearTimeout(touchPreviewTimerRef.current);
-      touchPreviewTimerRef.current = null;
-    }
-    hapticTap();
-    const percent = getPercentFromEvent(touch.clientX);
-    lastScrubPercentRef.current = percent;
-    setHoverPercent(percent);
-    seekPercent(percent);
-  };
-
-  const finishTouchInteraction = () => {
-    setIsDragging(false);
-    setIsHovering(false);
-    setIsTouchPreviewVisible(true);
-    if (touchPreviewTimerRef.current !== null) {
-      window.clearTimeout(touchPreviewTimerRef.current);
-    }
-    touchPreviewTimerRef.current = window.setTimeout(() => {
-      setIsTouchPreviewVisible(false);
-      setHoverPercent(null);
-      touchPreviewTimerRef.current = null;
-    }, TOUCH_PROGRESS_PREVIEW_DURATION_MS);
-  };
-
-  useEffect(
-    () => () => {
-      if (touchPreviewTimerRef.current !== null) {
-        window.clearTimeout(touchPreviewTimerRef.current);
-      }
-    },
-    [],
-  );
-
-  // Handle mouse/touch move during drag (global listeners)
-  useEffect(() => {
-    if (!isDragging) return;
-
-    const handleGlobalMouseMove = (e: MouseEvent) => {
-      const percent = getPercentFromEvent(e.clientX);
-      // Fire continuous haptic feedback while scrubbing (every ~1%)
-      const prev = lastScrubPercentRef.current;
-      if (Math.abs(percent - prev) >= 1) {
-        hapticTick();
-        lastScrubPercentRef.current = percent;
-      }
-      setHoverPercent(percent);
-      seekPercent(percent);
-    };
-
-    const handleGlobalTouchMove = (e: TouchEvent) => {
-      const touch = e.touches[0];
-      if (!touch) return;
-      e.preventDefault(); // Prevent scrolling during drag
-      const percent = getPercentFromEvent(touch.clientX);
-      // Fire continuous haptic feedback while scrubbing (every ~1%)
-      const prev = lastScrubPercentRef.current;
-      if (Math.abs(percent - prev) >= 1) {
-        hapticTick();
-        lastScrubPercentRef.current = percent;
-      }
-      setHoverPercent(percent);
-      seekPercent(percent);
-    };
-
-    const handleGlobalMouseUp = () => {
-      setIsDragging(false);
-      hapticConfirm();
-    };
-
-    const handleGlobalTouchEnd = () => {
-      setIsDragging(false);
-      setIsHovering(false);
-      setIsTouchPreviewVisible(true);
-      if (touchPreviewTimerRef.current !== null) {
-        window.clearTimeout(touchPreviewTimerRef.current);
-      }
-      touchPreviewTimerRef.current = window.setTimeout(() => {
-        setIsTouchPreviewVisible(false);
-        setHoverPercent(null);
-        touchPreviewTimerRef.current = null;
-      }, TOUCH_PROGRESS_PREVIEW_DURATION_MS);
-      hapticConfirm();
-    };
-
-    window.addEventListener("mousemove", handleGlobalMouseMove);
-    window.addEventListener("mouseup", handleGlobalMouseUp);
-    window.addEventListener("touchmove", handleGlobalTouchMove, {
-      passive: false,
-    });
-    window.addEventListener("touchend", handleGlobalTouchEnd);
-    window.addEventListener("touchcancel", handleGlobalTouchEnd);
-
-    return () => {
-      window.removeEventListener("mousemove", handleGlobalMouseMove);
-      window.removeEventListener("mouseup", handleGlobalMouseUp);
-      window.removeEventListener("touchmove", handleGlobalTouchMove);
-      window.removeEventListener("touchend", handleGlobalTouchEnd);
-      window.removeEventListener("touchcancel", handleGlobalTouchEnd);
-    };
-  }, [isDragging, seekPercent]);
-
-  const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (Date.now() < ignoreMouseUntilRef.current) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    setHoverPercent(
-      Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100)),
-    );
-  };
-
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const step = e.shiftKey ? 10 : 2;
     if (e.key === "ArrowRight") {
@@ -626,8 +476,7 @@ export function WaveformProgressBar({
   const displayTime = isEnded ? 0 : currentTime;
   const displayDuration = isEnded ? 0 : duration;
   const timeOverlayVisible =
-    hasTrack &&
-    (isHovering || isDragging || isFocused || isTouchPreviewVisible);
+    hasTrack && (isHovering || isDragging || isFocused);
 
   // Fall back to simple progress bar when no waveform data is available
   if (!isAvailable && !isLoading) {
@@ -642,11 +491,13 @@ export function WaveformProgressBar({
       aria-label="Playback progress"
       aria-valuemin={0}
       aria-valuemax={100}
-      aria-valuenow={Math.round(atomProgress)}
-      aria-valuetext={`${formatDuration(displayTime)} of ${formatDuration(displayDuration)}`}
+      aria-valuenow={Math.round(
+        isDragging ? (hoverPercent ?? atomProgress) : atomProgress,
+      )}
+      aria-valuetext={`${formatDuration(isDragging ? (hoverTime ?? displayTime) : displayTime)} of ${formatDuration(displayDuration)}`}
       tabIndex={hasTrack ? 0 : -1}
       className={cn(
-        "absolute left-0 right-0 cursor-pointer overflow-visible",
+        "absolute left-0 right-0 touch-none select-none cursor-pointer overflow-visible",
         "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background",
         !hasTrack && "opacity-50 cursor-default",
         isDragging && "cursor-grabbing",
@@ -657,11 +508,7 @@ export function WaveformProgressBar({
         height: `${waveformHeight}px`,
         zIndex: 10,
       }}
-      onPointerDown={(event) => event.stopPropagation()}
-      onMouseDown={hasTrack ? handleMouseDown : undefined}
-      onTouchStart={hasTrack ? handleTouchStart : undefined}
-      onTouchEnd={hasTrack ? finishTouchInteraction : undefined}
-      onTouchCancel={hasTrack ? finishTouchInteraction : undefined}
+      {...(hasTrack ? handlers : {})}
       onKeyDown={hasTrack ? handleKeyDown : undefined}
       onFocus={
         hasTrack
@@ -670,24 +517,13 @@ export function WaveformProgressBar({
           : undefined
       }
       onBlur={() => setIsFocused(false)}
-      onMouseMove={hasTrack && !isDragging ? handleMouseMove : undefined}
-      onMouseEnter={
-        hasTrack
-          ? () => {
-              if (Date.now() >= ignoreMouseUntilRef.current) {
-                setIsHovering(true);
-              }
-            }
-          : undefined
-      }
-      onMouseLeave={() => {
-        if (!isDragging) {
-          setIsHovering(false);
-          setHoverPercent(null);
-        }
-      }}
     >
       <div className="absolute inset-0 -top-2 -bottom-2" />
+      {fine && (
+        <span className="absolute left-1/2 -translate-x-1/2 bottom-full mb-7 rounded bg-primary px-2 py-1 text-xs text-primary-foreground whitespace-nowrap">
+          Fine seek · ⅒ speed
+        </span>
+      )}
       <ProgressTimeOverlay
         currentTime={displayTime}
         currentPercent={atomProgress}
@@ -733,13 +569,12 @@ export function WaveformProgressBar({
           style={{ imageRendering: "pixelated" }}
         />
       </div>
-      {(isHovering || isDragging || isTouchPreviewVisible) &&
-        hoverPercent !== null && (
-          <div
-            className="absolute top-1/2 z-10 h-6 w-0.5 -translate-y-1/2 bg-foreground/80 pointer-events-none"
-            style={{ left: `${hoverPercent}%` }}
-          />
-        )}
+      {(isHovering || isDragging) && hoverPercent !== null && (
+        <div
+          className="absolute top-1/2 z-10 h-6 w-0.5 -translate-y-1/2 bg-foreground/80 pointer-events-none"
+          style={{ left: `${hoverPercent}%` }}
+        />
+      )}
     </div>
   );
 }

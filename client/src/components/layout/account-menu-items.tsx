@@ -128,6 +128,11 @@ export function ConnectedClientsMenuItems({
         <div className="w-4 shrink-0" />
         Connected Clients
       </div>
+      <p className="max-w-64 px-3 pb-2 text-xs text-muted-foreground">
+        Choosing a device moves the queue and playback position there. The
+        previous device stops playing but keeps its controls. This cancels its
+        sleep timer.
+      </p>
       {connectedClients.map((client) => {
         const isMe = client.clientId === myClientId;
         const isOwner = client.clientId === ownerClientId;

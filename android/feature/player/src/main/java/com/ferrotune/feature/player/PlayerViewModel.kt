@@ -18,6 +18,7 @@ import com.ferrotune.core.media.PlaybackSettingsRepository
 import com.ferrotune.core.media.PlaybackStarter
 import com.ferrotune.core.media.PlaybackStatus
 import com.ferrotune.core.media.SessionRemoteControl
+import com.ferrotune.core.media.SleepTimer
 import com.ferrotune.core.media.TrackInfo
 import com.ferrotune.core.media.WaveformRepository
 import com.ferrotune.core.media.cast.CastConnectionState
@@ -48,6 +49,7 @@ data class PlayerUiState(
     val nextTrack: TrackInfo? = null,
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
+    val remotePlayback: Boolean = false,
     val queueIndex: Int = -1,
     val queueLength: Int = 0,
     val isShuffled: Boolean = false,
@@ -122,6 +124,12 @@ class PlayerViewModel @Inject constructor(
     private val messages: UserMessages,
 ) : ViewModel() {
 
+    val sleepTimer = repository.sleepTimer.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun setSleepTimer(timer: SleepTimer?) {
+        viewModelScope.launch { repository.setSleepTimer(timer) }
+    }
+
     private val isStartingQueue = MutableStateFlow(false)
     private val error = MutableStateFlow<String?>(null)
     private val waveform = MutableStateFlow(WaveformData())
@@ -142,6 +150,7 @@ class PlayerViewModel @Inject constructor(
                 playback.isFollowing -> playback.remote?.isPlaying == true
                 else -> playback.status == PlaybackStatus.PLAYING
             },
+            remotePlayback = playback.isFollowing || cast.isConnected,
             isBuffering = playback.status == PlaybackStatus.BUFFERING,
             queueIndex = playback.queueIndex,
             queueLength = playback.queueLength,

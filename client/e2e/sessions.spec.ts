@@ -1025,6 +1025,9 @@ test.describe.serial("Multi-Session Playback", () => {
       await expect(
         page.locator('[role="menuitem"]').filter({ hasText: "Chromecast" }),
       ).toBeVisible({ timeout: 10000 });
+      await expect(
+        page.getByText(/previous device stops playing/i),
+      ).toBeVisible();
       await page.keyboard.press("Escape");
     } finally {
       await closeSyntheticSessionClients(page);
@@ -1041,6 +1044,19 @@ test.describe.serial("Multi-Session Playback", () => {
 
     try {
       await playFirstSongAndPause(page);
+      const bar = page.getByTestId("player-bar");
+      await bar
+        .getByRole("button", { name: "Fullscreen", exact: true })
+        .click();
+      const sleep = page.getByRole("button", { name: /^Sleep timer/ });
+      await sleep.click();
+      await page
+        .getByRole("button", { name: "End of track", exact: true })
+        .click();
+      await expect(sleep).toHaveAccessibleName("Sleep timer, End of track");
+      await page
+        .getByRole("button", { name: "Close fullscreen player" })
+        .click();
       await connectSyntheticSessionClient(page, castClient);
       await sendTakeoverCommandForClient(page, castClient);
 
@@ -1053,6 +1069,7 @@ test.describe.serial("Multi-Session Playback", () => {
       const fullscreenPlayer = page.locator('[data-fullscreen-player="true"]');
       await expect(fullscreenPlayer).toBeVisible({ timeout: 10000 });
       await waitForFullscreenPlayerSettled(fullscreenPlayer);
+      await expect(sleep).toHaveAccessibleName("Sleep timer");
       const sessionButton = fullscreenPlayer.getByRole("button", {
         name: /playing on chromecast/i,
       });

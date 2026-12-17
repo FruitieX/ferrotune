@@ -6,7 +6,12 @@
  */
 
 import { useEffect, useRef } from "react";
-import { useSetAtom } from "jotai";
+import { useAtom, useSetAtom, useStore, useAtomValue } from "jotai";
+import { sleepAtBoundary, sleepTimerAtom } from "./sleep-timer";
+import {
+  effectiveSessionIdAtom,
+  isRemoteControllingAtom,
+} from "@/lib/store/session";
 import { audioElementAtom } from "@/lib/store/player";
 import {
   reportListeningOnPageHide,
@@ -16,7 +21,9 @@ import {
   audioElements,
   initializeWebAudio,
   getGlobalAudio,
+  getActiveAudio,
 } from "@/lib/audio/web-audio";
+import { setIsLoadingNewTrack } from "./engine-state";
 import { createWebAudioHandlers } from "./web-audio-handlers";
 import type { EngineStateSnapshot, EngineSetters } from "./engine-types";
 
@@ -32,6 +39,45 @@ export function useAudioInit({
   lastStreamUrlRef,
 }: AudioInitDeps) {
   const setAudioElement = useSetAtom(audioElementAtom);
+  const store = useStore();
+  const [timer, setTimer] = useAtom(sleepTimerAtom);
+  const remote = useAtomValue(isRemoteControllingAtom);
+  const sessionId = useAtomValue(effectiveSessionIdAtom);
+  useEffect(() => () => setTimer(null), [sessionId, setTimer]);
+  useEffect(() => {
+    if (!timer) return;
+    if (remote) {
+      setTimer(null);
+      return;
+    }
+    if (typeof timer !== "object") return;
+    const expire = () => {
+      if (store.get(sleepTimerAtom) !== timer || Date.now() < timer.deadline)
+        return;
+      setTimer(null);
+      setIsLoadingNewTrack(false);
+      getActiveAudio()?.pause();
+      settersRef.current.setPlaybackState("paused");
+    };
+    const id = window.setTimeout(
+      expire,
+      Math.max(0, timer.deadline - Date.now()),
+    );
+    // Background tabs can throttle JS timers. Check the same deadline on
+    // both audio elements, since a gapless transition swaps the active one.
+    const check = () => {
+      if (!getActiveAudio()?.ended) expire();
+    };
+    const elements = [...audioElements];
+    for (const element of elements)
+      element?.addEventListener("timeupdate", check);
+    return () => {
+      window.clearTimeout(id);
+      for (const element of elements)
+        element?.removeEventListener("timeupdate", check);
+    };
+  }, [timer, remote, setTimer, store, settersRef]);
+
   const initializedRef = useRef(false);
 
   useEffect(() => {
@@ -52,6 +98,12 @@ export function useAudioInit({
 
     // Create all web audio event handlers
     const { events, clearStallTimer } = createWebAudioHandlers({
+      consumeSleepTimer: () => {
+        if (!sleepAtBoundary(store.get(sleepTimerAtom), stateRef.current))
+          return false;
+        store.set(sleepTimerAtom, null);
+        return true;
+      },
       stateRef,
       settersRef,
       lastStreamUrlRef,

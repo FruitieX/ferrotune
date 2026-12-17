@@ -12,7 +12,11 @@ import {
   resetState,
 } from "./fixtures";
 import { setDocumentVisibility } from "./page-visibility";
-import { setServerPreference, waitForAuthenticatedHome } from "./app-helpers";
+import {
+  pausePlayback,
+  setServerPreference,
+  waitForAuthenticatedHome,
+} from "./app-helpers";
 
 interface AudioPlaybackSnapshot {
   isPlaying: boolean;
@@ -160,6 +164,112 @@ test.describe("Playback", () => {
     // Reload to ensure fresh state is loaded
     await page.reload();
   });
+
+  async function openTimer(page: Page) {
+    await playFirstSong(page);
+    await waitForPlayerReady(page);
+    await pausePlayback(page);
+    await page
+      .getByTestId("player-bar")
+      .getByRole("button", { name: "Fullscreen", exact: true })
+      .click();
+    const fullscreen = page.locator('[data-fullscreen-player="true"]');
+    const timer = fullscreen.getByRole("button", { name: /^Sleep timer/ });
+    const dialog = page.getByRole("dialog", { name: "Sleep timer" });
+    await timer.click();
+    return {
+      timer,
+      dialog,
+      play: fullscreen.getByRole("button", { name: "Play", exact: true }),
+    };
+  }
+
+  test("sleep timer cancels and pauses at the end of the current track", async ({
+    authenticatedPage: page,
+  }) => {
+    const { timer, dialog, play } = await openTimer(page);
+    await dialog.getByRole("button", { name: "30 min" }).click();
+    await expect(timer).toHaveAccessibleName(/Sleep timer, (30|29):/);
+    await timer.click();
+    await dialog.getByRole("button", { name: /Cancel timer/ }).click();
+    await expect(timer).toHaveAccessibleName("Sleep timer");
+    await timer.click();
+    await dialog.getByRole("button", { name: "End of track" }).click();
+    await play.click();
+    await expect(timer).toHaveAccessibleName("Sleep timer", { timeout: 10000 });
+    await expect(play).toBeVisible();
+    await expect(page.getByTestId("player-bar")).toContainText("First Song");
+    await expect
+      .poll(async () => (await getAudioPlaybackSnapshot(page)).isPlaying)
+      .toBe(false);
+  });
+
+  test("sleep timer follows consecutive album tracks and stops at the last", async ({
+    authenticatedPage: page,
+  }) => {
+    const { timer, dialog, play } = await openTimer(page);
+    await dialog.getByRole("button", { name: "End of album" }).click();
+    await play.click();
+    const playerBar = page.getByTestId("player-bar");
+    await expect(playerBar).toContainText("Second Song", { timeout: 10000 });
+    await expect(timer).toHaveAccessibleName("Sleep timer, End of album");
+    await expect(playerBar).toContainText("Third Song", { timeout: 10000 });
+    await expect(timer).toHaveAccessibleName("Sleep timer", { timeout: 10000 });
+    await expect(play).toBeVisible();
+    await expect(playerBar).toContainText("Third Song");
+  });
+
+  test("sleep timer deadline pauses audio", async ({
+    authenticatedPage: page,
+  }) => {
+    await page.clock.install();
+    const { timer, dialog, play } = await openTimer(page);
+    await dialog.getByRole("button", { name: "5 min", exact: true }).click();
+    await play.click();
+    await expect
+      .poll(async () => (await getAudioPlaybackSnapshot(page)).isPlaying)
+      .toBe(true);
+    await page.clock.fastForward(300_100);
+    await expect(timer).toHaveAccessibleName("Sleep timer");
+    await expect
+      .poll(async () => (await getAudioPlaybackSnapshot(page)).isPlaying)
+      .toBe(false);
+  });
+
+  for (const style of ["simple", "waveform"]) {
+    test(`long press uses fine seek on the ${style} bar`, async ({
+      authenticatedPage: page,
+    }) => {
+      await setServerPreference(page, "progress-bar-style", style);
+      await page.reload();
+      await waitForAuthenticatedHome(page);
+      await waitForServerPreference(page, "progress-bar-style", style);
+      await page.route("**/api/songs/*/waveform", (route) =>
+        route.fulfill({ json: { heights: Array(128).fill(0.5) } }),
+      );
+      await playFirstSong(page);
+      await waitForPlayerReady(page);
+      const bar = page.getByTestId("player-bar");
+      if (style === "waveform")
+        await expect(bar.getByTestId("waveform-progress-layer")).toBeVisible();
+      const slider = bar.getByRole("slider", { name: "Playback progress" });
+      const box = (await slider.boundingBox())!;
+      const y = box.y + box.height / 2;
+      await page.mouse.move(box.x + box.width * 0.4, y);
+      await page.mouse.down();
+      await expect(bar.getByText(/Fine seek/)).toBeVisible();
+      await page.mouse.move(box.x + box.width * 0.9, y);
+      await expect(slider).toHaveAttribute("aria-valuenow", "45");
+      await page.mouse.up();
+      await expect(bar.getByText(/Fine seek/)).toHaveCount(0);
+      await expect
+        .poll(async () => Number(await slider.getAttribute("aria-valuenow")))
+        .toBeGreaterThanOrEqual(44);
+      expect(Number(await slider.getAttribute("aria-valuenow"))).toBeLessThan(
+        60,
+      );
+    });
+  }
 
   test("player bar has all controls and can play/pause", async ({
     authenticatedPage: page,

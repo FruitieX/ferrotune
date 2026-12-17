@@ -1,6 +1,7 @@
 package com.ferrotune.feature.player
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.ferrotune.core.designsystem.components.seekGesture
 import com.ferrotune.core.designsystem.components.ValueSlider
 import com.ferrotune.core.designsystem.components.WaveformBar
 import com.ferrotune.core.designsystem.components.formatClockDuration
@@ -43,6 +45,8 @@ internal fun PlayerSeekBar(
     showTimes: Boolean = true,
 ) {
     val position by rememberPlaybackPosition(progress)
+    var fine by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableStateOf<Float?>(null) }
     Column(modifier = modifier.fillMaxWidth()) {
         if (showWaveform) {
             WaveformBar(
@@ -58,19 +62,27 @@ internal fun PlayerSeekBar(
             )
         } else {
             // While dragging, the thumb follows the finger; the seek is sent on release.
-            var dragFraction by remember { mutableStateOf<Float?>(null) }
-            ValueSlider(
-                value = dragFraction ?: fractionOf(position, progress.durationMs),
-                onValueChange = { dragFraction = it },
-                onValueChangeFinished = {
-                    dragFraction?.let(onSeek)
-                    dragFraction = null
-                },
-                enabled = progress.durationMs > 0,
-                colors = SliderDefaults.colors(
-                    inactiveTrackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
-                ),
-            )
+            Box {
+                ValueSlider(
+                    value = dragFraction ?: fractionOf(position, progress.durationMs),
+                    onValueChange = { dragFraction = it },
+                    onValueChangeFinished = {
+                        dragFraction?.let(onSeek)
+                        dragFraction = null
+                    },
+                    enabled = progress.durationMs > 0,
+                    colors = SliderDefaults.colors(
+                        inactiveTrackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
+                    ),
+                )
+                // Keep the slider's keyboard and accessibility actions.
+                if (progress.durationMs > 0) {
+                    Box(Modifier.matchParentSize().seekGesture(waveform.trackId, onPreview = { value, precise ->
+                        dragFraction = value
+                        fine = precise
+                    }, onSeek = onSeek))
+                }
+            }
         }
         if (showTimes) {
             Row(
@@ -79,7 +91,7 @@ internal fun PlayerSeekBar(
             ) {
                 val timeStyle = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
                 Text(
-                    formatClockDuration(position),
+                    (if (fine) "Fine · " else "") + formatClockDuration(dragFraction?.let { (it * progress.durationMs).toLong() } ?: position),
                     style = timeStyle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

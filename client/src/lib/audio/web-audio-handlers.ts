@@ -71,6 +71,7 @@ export function anotherClientOwnsAudio(
 }
 
 export interface WebAudioHandlerDeps {
+  consumeSleepTimer: () => boolean;
   stateRef: React.RefObject<EngineStateSnapshot>;
   settersRef: React.RefObject<EngineSetters>;
   lastStreamUrlRef: React.RefObject<string | null>;
@@ -84,6 +85,7 @@ export interface WebAudioHandlers {
 }
 
 export function createWebAudioHandlers({
+  consumeSleepTimer,
   stateRef,
   settersRef,
   lastStreamUrlRef,
@@ -156,6 +158,12 @@ export function createWebAudioHandlers({
     if (anotherClientOwnsAudio(stateRef.current, selfTakeoverPending.value)) {
       // Advancing would take the session over from its owner.
       console.debug("[Audio] Not advancing: another client owns the session");
+      settersRef.current.setPlaybackState("paused");
+      return;
+    }
+
+    if (consumeSleepTimer()) {
+      invalidatePreBuffer();
       settersRef.current.setPlaybackState("paused");
       return;
     }

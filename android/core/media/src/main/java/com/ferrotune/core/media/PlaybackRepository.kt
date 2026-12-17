@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -140,6 +142,10 @@ class PlaybackRepository @Inject constructor(
         awaitService().reportCastScrobble(songId, timestampMs)
 
     suspend fun play() = awaitService().play()
+
+    val sleepTimer: Flow<SleepTimer?> = flow { emitAll(awaitService().sleepTimer) }
+
+    suspend fun setSleepTimer(timer: SleepTimer?) = awaitService().setSleepTimer(timer)
 
     suspend fun pause() = awaitService().pause()
 
