@@ -1,7 +1,8 @@
-import { atom, useAtom, useSetAtom } from "jotai";
+import { atom, useAtom, useSetAtom, useStore, useAtomValue } from "jotai";
 import { atomFamily } from "jotai-family";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { accountKey, serverConnectionAtom } from "./auth";
 import { getClient } from "@/lib/api/client";
 import {
   getStarredItemKey,
@@ -46,7 +47,12 @@ export interface LikeableSong {
 /** The song's like count, whether a tap would undo, and the tap itself. */
 export function useSongLike(song: LikeableSong | null | undefined) {
   const songId = song?.id ?? "";
-  const [confirmed, setConfirmed] = useAtom(confirmedLikeAtomFamily(songId));
+  const store = useStore();
+  const connection = useAtomValue(serverConnectionAtom);
+  const account = connection ? accountKey(connection) : null;
+  const [confirmed, setConfirmed] = useAtom(
+    confirmedLikeAtomFamily(JSON.stringify([account, songId])),
+  );
   const setStarredItems = useSetAtom(starredItemsAtom);
   const queryClient = useQueryClient();
 
@@ -62,6 +68,8 @@ export function useSongLike(song: LikeableSong | null | undefined) {
 
     try {
       const result = await client.toggleSongLike(songId);
+      const active = store.get(serverConnectionAtom);
+      if (!active || accountKey(active) !== account) return;
       setConfirmed({
         likeCount: result.likeCount,
         lastLiked: result.lastLiked,

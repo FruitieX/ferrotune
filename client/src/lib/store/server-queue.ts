@@ -19,6 +19,7 @@ import type {
   QueueSourceInfo,
   QueueWindow,
   GetQueueResponse,
+  StartQueueResponse,
 } from "@/lib/api/types";
 import {
   getClient,
@@ -100,6 +101,7 @@ export interface ServerQueueState {
   totalCount: number;
   /** Number of songs in up next: the rows right after the current track. */
   upNextCount: number;
+  historyStart: number;
   currentIndex: number;
   positionMs: number;
   isShuffled: boolean;
@@ -162,14 +164,20 @@ function canRefreshQueueWithoutRestart(
  * `currentIndex`, or the app resolves a different song (and ReplayGain).
  */
 function queueStateFromResponse(
-  response: GetQueueResponse,
-  base: ServerQueueState | null,
+  response: GetQueueResponse | StartQueueResponse,
+  base: ServerQueueState | null = null,
 ): ServerQueueState {
   return {
     totalCount: response.totalCount,
     upNextCount: response.upNextCount,
+    historyStart:
+      "historyStart" in response
+        ? response.historyStart
+        : response.currentIndex,
     currentIndex: response.currentIndex,
-    positionMs: base?.positionMs ?? Number(response.positionMs),
+    positionMs:
+      base?.positionMs ??
+      ("positionMs" in response ? Number(response.positionMs) : 0),
     isShuffled: response.isShuffled,
     repeatMode: response.repeatMode as RepeatMode,
     source: response.source,
@@ -486,27 +494,14 @@ export const startQueueAtom = atom(
       if (isSeamlessSwap) {
         // Seamless swap: update queue state but preserve the current
         // playback position and don't trigger a track reload.
-        set(serverQueueStateAtom, {
-          totalCount: response.totalCount,
-          upNextCount: response.upNextCount,
-          currentIndex: response.currentIndex,
-          positionMs: currentQueueState.positionMs,
-          isShuffled: response.isShuffled,
-          repeatMode: response.repeatMode as RepeatMode,
-          source: response.source,
-        });
+        set(
+          serverQueueStateAtom,
+          queueStateFromResponse(response, currentQueueState),
+        );
         set(queueWindowAtom, response.window);
         // Don't increment trackChangeSignalAtom — keeps audio playing.
       } else {
-        set(serverQueueStateAtom, {
-          totalCount: response.totalCount,
-          upNextCount: response.upNextCount,
-          currentIndex: response.currentIndex,
-          positionMs: 0,
-          isShuffled: response.isShuffled,
-          repeatMode: response.repeatMode as RepeatMode,
-          source: response.source,
-        });
+        set(serverQueueStateAtom, queueStateFromResponse(response));
 
         set(queueWindowAtom, response.window);
 
@@ -569,13 +564,8 @@ export const fetchQueueAtom = atom(null, async (get, set) => {
     } else {
       const remotePositionMs = getRemoteTimelinePositionMs(get);
       set(serverQueueStateAtom, {
-        totalCount: response.totalCount,
-        upNextCount: response.upNextCount,
-        currentIndex: response.currentIndex,
+        ...queueStateFromResponse(response),
         positionMs: remotePositionMs ?? Number(response.positionMs),
-        isShuffled: response.isShuffled,
-        repeatMode: response.repeatMode as RepeatMode,
-        source: response.source,
       });
 
       set(queueWindowAtom, response.window);
@@ -628,15 +618,7 @@ export const fetchQueueAndRestoreAtom = atom(null, async (get, set) => {
       set(serverQueueStateAtom, null);
       set(queueWindowAtom, null);
     } else {
-      set(serverQueueStateAtom, {
-        totalCount: response.totalCount,
-        upNextCount: response.upNextCount,
-        currentIndex: response.currentIndex,
-        positionMs: Number(response.positionMs),
-        isShuffled: response.isShuffled,
-        repeatMode: response.repeatMode as RepeatMode,
-        source: response.source,
-      });
+      set(serverQueueStateAtom, queueStateFromResponse(response));
       set(queueWindowAtom, response.window);
       restoreQueueTimeline(set, response);
       pendingPlaybackPositionMs.value = Number(response.positionMs);
@@ -684,15 +666,7 @@ export const fetchQueueSilentAtom = atom(null, async (get, set) => {
       set(serverQueueStateAtom, null);
       set(queueWindowAtom, null);
     } else {
-      set(serverQueueStateAtom, {
-        totalCount: response.totalCount,
-        upNextCount: response.upNextCount,
-        currentIndex: response.currentIndex,
-        positionMs: Number(response.positionMs),
-        isShuffled: response.isShuffled,
-        repeatMode: response.repeatMode as RepeatMode,
-        source: response.source,
-      });
+      set(serverQueueStateAtom, queueStateFromResponse(response));
       set(queueWindowAtom, response.window);
     }
   } catch (error) {
@@ -742,15 +716,10 @@ export const fetchQueueAndPlayAtom = atom(
           );
 
         set(serverQueueStateAtom, {
-          totalCount: response.totalCount,
-          upNextCount: response.upNextCount,
-          currentIndex: response.currentIndex,
+          ...queueStateFromResponse(response),
           positionMs: canKeepPlayback
             ? (currentQueueState?.positionMs ?? Number(response.positionMs))
             : responsePositionMs,
-          isShuffled: response.isShuffled,
-          repeatMode: response.repeatMode as RepeatMode,
-          source: response.source,
         });
         set(queueWindowAtom, response.window);
         if (canKeepPlayback) {
@@ -875,6 +844,7 @@ export const goToNextAtom = atom(null, async (get, set) => {
     // Update local state immediately for responsive UI
     set(serverQueueStateAtom, {
       ...state,
+      historyStart: Math.min(state.historyStart, newIndex),
       currentIndex: newIndex,
       upNextCount: response.upNextCount ?? state.upNextCount,
       positionMs: 0,
@@ -945,6 +915,7 @@ export const goToPreviousAtom = atom(null, async (get, set) => {
 
     set(serverQueueStateAtom, {
       ...state,
+      historyStart: Math.min(state.historyStart, prevIndex),
       currentIndex: prevIndex,
       upNextCount: positionResponse.upNextCount ?? state.upNextCount,
       positionMs: 0,
@@ -1061,6 +1032,7 @@ export const playAtIndexAtom = atom(null, async (get, set, index: number) => {
       console.error("Failed to refetch queue after playAtIndex:", fetchError);
       set(serverQueueStateAtom, {
         ...state,
+        historyStart: Math.min(state.historyStart, newIndex),
         currentIndex: newIndex,
         upNextCount: positionResponse.upNextCount ?? state.upNextCount,
         positionMs: 0,
@@ -1088,10 +1060,7 @@ export const toggleShuffleAtom = atom(null, async (get, set) => {
   set(isQueueOperationPendingAtom, true);
 
   try {
-    const response = await client.toggleServerShuffle(
-      newShuffleState,
-      sessionId,
-    );
+    await client.toggleServerShuffle(newShuffleState, sessionId);
     if (!isCurrentSession(get, sessionId)) {
       return;
     }
@@ -1108,11 +1077,7 @@ export const toggleShuffleAtom = atom(null, async (get, set) => {
 
     // Update state and window atomically to avoid a transient mismatch
     // where currentIndex points to a different song in the old window
-    set(serverQueueStateAtom, {
-      ...state,
-      isShuffled: newShuffleState,
-      currentIndex: response.newIndex ?? state.currentIndex,
-    });
+    set(serverQueueStateAtom, queueStateFromResponse(queueResponse, state));
     set(queueWindowAtom, queueResponse.window);
   } catch (error) {
     console.error("Failed to toggle shuffle:", error);
@@ -1208,15 +1173,7 @@ export const addToQueueAtom = atom(
           return { success: false, addedCount: 0 };
         }
 
-        set(serverQueueStateAtom, {
-          totalCount: response.totalCount,
-          upNextCount: response.upNextCount,
-          currentIndex: response.currentIndex,
-          positionMs: 0,
-          isShuffled: response.isShuffled,
-          repeatMode: response.repeatMode as RepeatMode,
-          source: response.source,
-        });
+        set(serverQueueStateAtom, queueStateFromResponse(response));
         set(queueWindowAtom, response.window);
         set(trackChangeSignalAtom, get(trackChangeSignalAtom) + 1);
         return { success: true, addedCount: response.totalCount };
@@ -1264,15 +1221,7 @@ export const addToQueueAtom = atom(
 
       // Pull the authoritative queue metadata from the same response so local
       // state stays aligned with the server after queue mutations.
-      set(serverQueueStateAtom, {
-        totalCount: queueResponse.totalCount,
-        upNextCount: queueResponse.upNextCount,
-        currentIndex: queueResponse.currentIndex,
-        positionMs: Number(queueResponse.positionMs ?? 0),
-        isShuffled: queueResponse.isShuffled,
-        repeatMode: queueResponse.repeatMode as RepeatMode,
-        source: queueResponse.source,
-      });
+      set(serverQueueStateAtom, queueStateFromResponse(queueResponse));
       set(queueWindowAtom, queueResponse.window);
 
       return { success: true, addedCount: response.addedCount ?? 0 };
@@ -1485,7 +1434,7 @@ export const moveInQueueAtom = atom(
 // Clear queue
 export const clearQueueAtom = atom(null, async (get, set) => {
   const client = getClient();
-  if (!client) return;
+  if (!client) return false;
 
   const sessionId = get(effectiveSessionIdAtom) ?? undefined;
 
@@ -1498,8 +1447,10 @@ export const clearQueueAtom = atom(null, async (get, set) => {
     }
     set(serverQueueStateAtom, null);
     set(queueWindowAtom, null);
+    return true;
   } catch (error) {
     console.error("Failed to clear queue:", error);
+    return false;
   } finally {
     set(isQueueOperationPendingAtom, false);
   }
@@ -1508,14 +1459,16 @@ export const clearQueueAtom = atom(null, async (get, set) => {
 // Clear only the explicitly queued songs, keeping the playlist playing.
 export const clearUpNextAtom = atom(null, async (get, set) => {
   const client = getClient();
-  if (!client) return;
+  if (!client) return false;
 
   const sessionId = get(effectiveSessionIdAtom) ?? undefined;
 
   set(isQueueOperationPendingAtom, true);
 
+  let cleared = false;
   try {
     const response = await client.clearServerUpNext(sessionId);
+    cleared = true;
     if (!isCurrentSession(get, sessionId)) {
       return;
     }
@@ -1539,8 +1492,10 @@ export const clearUpNextAtom = atom(null, async (get, set) => {
       return;
     }
     set(queueWindowAtom, queueResponse.window);
+    return true;
   } catch (error) {
-    console.error("Failed to clear up next:", error);
+    console.error("Failed to clear up next or refresh its window:", error);
+    return cleared;
   } finally {
     set(isQueueOperationPendingAtom, false);
   }
@@ -1601,16 +1556,10 @@ export const previewSongAtom = atom(null, async (get, set, song: Song) => {
     }
 
     set(serverQueueStateAtom, {
-      totalCount: response.totalCount,
-      upNextCount: response.upNextCount,
-      currentIndex: response.currentIndex,
+      ...queueStateFromResponse(response),
       // Start at 30% of the song duration
       positionMs: Math.floor((song.duration || 0) * 1000 * 0.3),
-      isShuffled: response.isShuffled,
-      repeatMode: response.repeatMode as RepeatMode,
-      source: response.source,
     });
-
     set(queueWindowAtom, response.window);
     set(trackChangeSignalAtom, get(trackChangeSignalAtom) + 1);
   } catch (error) {

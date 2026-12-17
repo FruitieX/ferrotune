@@ -94,6 +94,36 @@ test.describe.serial("Queue Management", () => {
     await page.reload();
   });
 
+  test("a mid-list start leaves earlier tracks undimmed and failed clears preserve the queue", async ({
+    authenticatedPage: page,
+  }) => {
+    await playFilteredFlacTrack(page, "FLAC Track Two");
+    await pausePlayback(page);
+    const panel = await openQueuePanel(page);
+    const earlier = panel
+      .getByTestId("queue-item")
+      .filter({ hasText: "FLAC Track One" });
+    await expect(earlier).toBeVisible();
+    await expect(earlier).not.toHaveClass(/opacity-55/);
+    const more = earlier.getByRole("button", { name: "More options" });
+    await page.mouse.move(0, 0);
+    await page.keyboard.press("Tab");
+    await more.focus();
+    await expect(more).toHaveCSS("opacity", "1");
+    await page.route(/\/api\/queue(\?|$)/, (route) =>
+      route.request().method() === "DELETE"
+        ? route.fulfill({ status: 500, json: { error: "offline" } })
+        : route.continue(),
+    );
+    await panel.getByRole("button", { name: /^Clear/ }).click();
+    await page.getByRole("menuitem", { name: /clear all/i }).click();
+    await expect(
+      page.getByText("Failed to clear queue", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText(/Cleared .* from queue/)).toHaveCount(0);
+    await expect(earlier).toBeVisible();
+  });
+
   test("can open queue panel and see empty state", async ({
     authenticatedPage: page,
   }) => {

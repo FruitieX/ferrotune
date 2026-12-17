@@ -89,13 +89,13 @@
 - **Background playback** when the app is minimized or the screen is off
 - **System media controls** in notifications and on the lock screen
 - **Bluetooth and headset controls** with track metadata
-- **Autonomous native queue playback** for skip, shuffle, repeat, position sync, and queue-window prefetching without keeping the WebView in charge
+- **Autonomous native queue playback** for skip, shuffle, repeat, position sync, and queue-window prefetching
 - **Mobile scrobbling and listening progress** while playback continues in the background
-- **Native ReplayGain processing** with clipping callbacks back into the web UI
+- **Native ReplayGain processing** with clipping detection
 - **Synced playback settings** for transcoding, ReplayGain, scrobble threshold, shuffle, and repeat
 - **Resilient mobile streaming** with large buffers, retry handling, and a local stream cache
 - **Background session events** for ownership changes, remote commands, and queue updates
 - **Rich media artwork** in Android notifications and Wear-friendly fallback artwork
 - **Star from media controls** through the custom Android media-session action
 - **Edge-to-edge mobile UI** with safe-area handling and resume repaint fixes
-- **Plain-HTTP server support** for self-hosted LAN deployments from the secure Android WebView
+- **Plain-HTTP server support** for self-hosted LAN deployments

@@ -64,6 +64,7 @@ function toRepeatMode(mode: string): RepeatMode {
 function queueStateFromResponse(response: GetQueueResponse): ServerQueueState {
   return {
     totalCount: response.totalCount,
+    historyStart: response.historyStart,
     upNextCount: response.upNextCount,
     currentIndex: response.currentIndex,
     positionMs: Number(response.positionMs),

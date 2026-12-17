@@ -263,7 +263,7 @@ function VirtualQueueItem({
           <button
             type="button"
             aria-label={coverButtonLabel}
-            className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 group-hover/cover:opacity-100 active:opacity-100 active:bg-black/60 transition-opacity rounded cursor-pointer"
+            className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 group-hover/cover:opacity-100 focus-visible:opacity-100 active:opacity-100 active:bg-black/60 transition-opacity rounded cursor-pointer"
             onClick={(event) => {
               event.stopPropagation();
               hapticTap();
@@ -339,7 +339,7 @@ function VirtualQueueItem({
               aria-label="More options"
               variant="ghost"
               size="sm"
-              className="h-7 w-7 p-0 opacity-0 group-hover:opacity-100 text-muted-foreground shrink-0"
+              className="h-7 w-7 p-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 text-muted-foreground shrink-0"
               onClick={(e) => e.stopPropagation()}
             >
               <MoreHorizontal className="w-4 h-4" />
@@ -913,7 +913,9 @@ export const VirtualizedQueueDisplay = forwardRef<
           {virtualItems.map((virtualItem) => {
             const entry = songsByPosition.get(virtualItem.index);
             const isCurrent = virtualItem.index === currentIndex;
-            const isPlayed = virtualItem.index < currentIndex;
+            const isPlayed =
+              virtualItem.index >= (queueState?.historyStart ?? currentIndex) &&
+              virtualItem.index < currentIndex;
             const sectionLabel = sectionLabelAtPosition(virtualItem.index);
             // Use entry_id as key for stable React reconciliation (allows same song multiple times)
             const itemKey = entry

@@ -1269,6 +1269,28 @@ test.describe.serial("Multi-Session Playback", () => {
     await expect.poll(() => getAudioPauseProbeCount(page)).toBe(0);
   });
 
+  test("switching accounts isolates likes for the same song", async ({
+    authenticatedPage: page,
+    server,
+  }) => {
+    const secondary = await createSecondaryUser(page, server);
+    await addSecondarySavedAccount(page, server, secondary);
+    await waitForAuthenticatedHome(page);
+    await playAlbumTrackAndPause(page, "Test Album", "First Song");
+    const like = page.getByTestId("player-bar").getByTestId("like-button");
+    await like.click();
+    await expect(like).toHaveAttribute("aria-pressed", "true");
+    await switchToSavedAccount(
+      page,
+      /testadmin@/i,
+      secondary.label,
+      secondary.username,
+    );
+    await playAlbumTrackAndPause(page, "Test Album", "First Song");
+    await expect(like).toHaveAttribute("aria-pressed", "false");
+    await expect(like.getByTestId("like-count")).toHaveCount(0);
+  });
+
   test("switching accounts restores each user's loaded queue", async ({
     authenticatedPage: page,
     server,

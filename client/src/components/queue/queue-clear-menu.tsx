@@ -52,9 +52,14 @@ export function QueueClearMenu({ className }: { className?: string }) {
       <DropdownMenuContent align="end" className="w-52">
         <DropdownMenuItem
           disabled={upNext === 0}
-          onSelect={() => {
+          onSelect={async () => {
             hapticDestructive();
-            clearUpNext();
+            const cleared = await clearUpNext();
+            if (cleared === undefined) return;
+            if (!cleared) {
+              toast.error("Failed to clear up next");
+              return;
+            }
             toast.success(
               upNext === 1
                 ? "Cleared 1 track from up next"
@@ -66,9 +71,14 @@ export function QueueClearMenu({ className }: { className?: string }) {
         </DropdownMenuItem>
         <DropdownMenuItem
           className="text-destructive focus:text-destructive"
-          onSelect={() => {
+          onSelect={async () => {
             hapticDestructive();
-            clearQueue();
+            const cleared = await clearQueue();
+            if (cleared === undefined) return;
+            if (!cleared) {
+              toast.error("Failed to clear queue");
+              return;
+            }
             toast.success(
               total === 1
                 ? "Cleared 1 track from queue"
