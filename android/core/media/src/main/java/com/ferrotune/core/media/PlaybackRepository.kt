@@ -145,6 +145,8 @@ class PlaybackRepository @Inject constructor(
 
     val sleepTimer: Flow<SleepTimer?> = flow { emitAll(awaitService().sleepTimer) }
 
+    suspend fun playbackInfo() = awaitService().playbackInfo()
+
     suspend fun setSleepTimer(timer: SleepTimer?) = awaitService().setSleepTimer(timer)
 
     suspend fun pause() = awaitService().pause()

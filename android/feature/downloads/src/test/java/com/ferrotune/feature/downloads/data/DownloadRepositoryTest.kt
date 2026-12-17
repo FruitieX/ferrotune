@@ -335,6 +335,7 @@ class DownloadRepositoryTest {
         assertEquals(3, response.totalCount)
         assertEquals(1, response.currentIndex)
         assertEquals(listOf("a", "b", "c"), response.window.songs.map { it.song.id })
+        assertEquals("flac", response.window.songs[1].song.suffix)
         assertEquals("offline:b", response.window.songs[1].entryId)
         // Durations are seconds end to end (SongResponse -> entity -> queue song).
         assertEquals(180, response.window.songs[1].song.duration)

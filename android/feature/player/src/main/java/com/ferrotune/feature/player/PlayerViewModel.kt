@@ -126,6 +126,8 @@ class PlayerViewModel @Inject constructor(
 
     val sleepTimer = repository.sleepTimer.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    suspend fun playbackInfo() = repository.playbackInfo()
+
     fun setSleepTimer(timer: SleepTimer?) {
         viewModelScope.launch { repository.setSleepTimer(timer) }
     }

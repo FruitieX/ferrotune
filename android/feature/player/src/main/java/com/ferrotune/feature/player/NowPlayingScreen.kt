@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.CastConnected
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Pause
@@ -101,6 +102,10 @@ fun NowPlayingScreen(
     val songMenu = rememberSongMenuState()
     val haptics = LocalHapticFeedback.current
     val track = state.track
+    var showInfo by remember { mutableStateOf(false) }
+    if (showInfo) {
+        PlaybackInfoDialog(viewModel, track?.id, state.remotePlayback || state.cast.isConnected) { showInfo = false }
+    }
     val appActions = LocalMediaActions.current
     // Navigating from the player ("Go to album", song radio, ...) closes it first.
     val actions = remember(appActions, onBack) { appActions.closingBeforeNavigation(onBack) }
@@ -124,6 +129,7 @@ fun NowPlayingScreen(
                         sourceType = state.sourceType,
                         castDevice = state.cast.deviceName.takeIf { state.cast.isConnected },
                         onClose = onBack,
+                        onInfo = { showInfo = true },
                         onMore = { track?.let { songMenu.open(it.toMenuTarget()) } },
                     )
                     SwipeableArtwork(
@@ -258,6 +264,7 @@ private fun Header(
     sourceType: String?,
     castDevice: String?,
     onClose: () -> Unit,
+    onInfo: () -> Unit,
     onMore: () -> Unit,
 ) {
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -287,6 +294,9 @@ private fun Header(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+        IconButton(onClick = onInfo) {
+            Icon(Icons.Filled.Info, contentDescription = "Playback information")
         }
         IconButton(onClick = onMore) {
             Icon(Icons.Filled.MoreHoriz, contentDescription = "More options")

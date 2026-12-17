@@ -165,6 +165,69 @@ test.describe("Playback", () => {
     await page.reload();
   });
 
+  for (const transcode of [false, true]) {
+    test(`playback information shows ${transcode ? "transcoded" : "direct"} audio`, async ({
+      authenticatedPage: page,
+    }) => {
+      await setServerPreference(page, "transcodingEnabled", transcode);
+      await setServerPreference(page, "transcodingBitrate", 192);
+      await page.reload();
+      await waitForAuthenticatedHome(page);
+      await waitForServerPreference(page, "transcodingEnabled", transcode);
+      await waitForServerPreference(page, "transcodingBitrate", 192);
+      await page.route("**/api/transcode-cache/status*", (route) =>
+        route.fulfill({ json: { complete: true } }),
+      );
+      await playFirstSong(page);
+      await waitForPlayerReady(page);
+      await pausePlayback(page);
+      await page
+        .getByTestId("player-bar")
+        .getByRole("button", { name: "Playback information" })
+        .click();
+      const panel = page.getByRole("dialog", { name: "Playback information" });
+      await expect(panel).toContainText(
+        transcode ? "Opus · transcoded" : "MP3 · direct",
+      );
+      await expect(panel).toContainText("MP3");
+      await expect(panel).toContainText("ReplayGain");
+      await expect(panel).toContainText(transcode ? "Complete" : "Not needed");
+      if (transcode) await expect(panel).toContainText("192 kbps");
+    });
+  }
+
+  test("compact player controls the original session", async ({
+    authenticatedPage: page,
+  }) => {
+    await playFirstSong(page);
+    await waitForPlayerReady(page);
+    await pausePlayback(page);
+    await page.evaluate(() => {
+      Object.defineProperty(window, "documentPictureInPicture", {
+        value: undefined,
+        configurable: true,
+      });
+    });
+    const bar = page.getByTestId("player-bar");
+    const opened = page.waitForEvent("popup");
+    await bar.getByRole("button", { name: "Compact player" }).click();
+    const popup = await opened;
+    await expect(
+      popup.getByRole("button", { name: "Play", exact: true }),
+    ).toBeVisible();
+    await expect(popup.locator("audio")).toHaveCount(0);
+    // Native compact mode resizes the main window across the mobile breakpoint.
+    await page.setViewportSize({ width: 400, height: 168 });
+    await expect(page.getByTestId("mobile-nav")).toBeVisible();
+    await popup.getByRole("button", { name: "Next" }).click();
+    await expect(bar).toContainText("Second Song");
+    await expect(popup.locator("strong")).toHaveText("Second Song");
+    const closed = popup.waitForEvent("close");
+    await popup.getByRole("button", { name: "Return to full player" }).click();
+    await closed;
+    await expect(bar).toContainText("Second Song");
+  });
+
   async function openTimer(page: Page) {
     await playFirstSong(page);
     await waitForPlayerReady(page);
@@ -680,7 +743,7 @@ test.describe("Playback", () => {
     await expect(playerBar).toContainText("Not playing");
 
     // Click play to restart
-    await playerBar.getByRole("button", { name: /play/i }).click();
+    await playerBar.getByRole("button", { name: /^play$/i }).click();
     await expect(playerBar).toContainText("First Song");
   });
 

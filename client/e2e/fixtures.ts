@@ -798,7 +798,7 @@ export async function waitForPlayerReady(page: Page, timeout = 15000) {
   );
   await expect(playerBar).toBeVisible({ timeout });
   const playPauseButton = playerBar
-    .getByRole("button", { name: /play|pause/i })
+    .getByRole("button", { name: /^(play|pause)$/i })
     .first();
   await expect(playPauseButton).toBeEnabled({ timeout });
 }

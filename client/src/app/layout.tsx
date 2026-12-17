@@ -4,6 +4,7 @@ import { Providers } from "@/components/providers";
 import { SetupGuard } from "@/components/setup-guard";
 import { Sidebar } from "@/components/layout/sidebar";
 import { MobileNav } from "@/components/layout/mobile-nav";
+import { CompactPlayerProvider } from "@/components/player/compact-player";
 import { PlayerBar } from "@/components/layout/player-bar";
 import { SwipeableFooter } from "@/components/layout/swipeable-footer";
 import { QueueSidebar } from "@/components/queue/queue";
@@ -54,15 +55,17 @@ export default function RootLayout({
 
             {/* Footer section - player bar and mobile nav */}
             {/* Wrapped in SwipeableFooter to enable swipe-up to fullscreen on mobile */}
-            <SwipeableFooter>
-              {/* Player bar */}
-              <PlayerBar />
+            <CompactPlayerProvider>
+              <SwipeableFooter>
+                {/* Player bar */}
+                <PlayerBar />
 
-              {/* Mobile navigation - only on mobile */}
-              <div className="lg:hidden">
-                <MobileNav />
-              </div>
-            </SwipeableFooter>
+                {/* Mobile navigation - only on mobile */}
+                <div className="lg:hidden">
+                  <MobileNav />
+                </div>
+              </SwipeableFooter>
+            </CompactPlayerProvider>
 
             {/* Fullscreen player - modal overlay */}
             <FullscreenPlayer />

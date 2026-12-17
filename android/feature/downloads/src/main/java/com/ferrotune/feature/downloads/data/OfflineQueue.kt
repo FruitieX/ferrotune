@@ -55,6 +55,7 @@ fun materializeOfflineQueue(
                         originalReplayGainTrackGain = null,
                         artistId = song.artistId,
                         albumId = song.albumId,
+                        suffix = song.fileFormat,
                     ),
                 )
             },

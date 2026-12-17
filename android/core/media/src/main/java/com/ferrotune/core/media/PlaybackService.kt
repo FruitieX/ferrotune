@@ -1269,6 +1269,48 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    suspend fun playbackInfo(): PlaybackInfo? {
+        val song = exoIndexToQueueSong.getOrNull(player.currentMediaItemIndex) ?: return null
+        if (song.id != currentTrack?.id) return null
+        val item = player.currentMediaItem?.localConfiguration ?: return null
+        val spec = DataSpec.Builder().setUri(item.uri).setKey(item.customCacheKey).build()
+        val downloadKey = DownloadManagerHolder.cacheKeyFactory().buildCacheKey(spec)
+        val format = player.audioFormat
+        val offline = isOfflinePlaybackQueue
+        val gain = replayGainProcessor.appliedGainDb
+        val mode = playbackSettings.replayGainMode
+        val download = DownloadManagerHolder.downloadCache.coverage(downloadKey)
+        val streamed = if (offline) "Offline" else {
+            streamCache.coverage(StreamCacheKeyFactory().buildCacheKey(spec))?.label ?: "Unavailable"
+        }
+        // Pinned downloads can have a different bitrate than the requested stream.
+        val target = when {
+            format?.sampleMimeType != "audio/opus" || format.bitrate > 0 -> null
+            download != null && download.bytes > 0 -> withContext(Dispatchers.IO) {
+                runCatching {
+                    DownloadManagerHolder.manager?.downloadIndex?.getDownload(downloadKey)
+                        ?.request?.uri?.getQueryParameter("maxBitRate")?.toIntOrNull()
+                }.getOrNull()
+            }
+            offline -> null
+            else -> item.uri.getQueryParameter("maxBitRate")?.toIntOrNull()
+        }
+        return PlaybackInfo(
+            songId = song.id,
+            source = song.suffix?.uppercase(),
+            sourceKbps = song.bitRate,
+            codec = codecLabel(format?.sampleMimeType),
+            sampleRate = format?.sampleRate?.takeIf { it > 0 },
+            channels = format?.channelCount?.takeIf { it > 0 },
+            streamKbps = format?.bitrate?.takeIf { it > 0 }?.div(1000),
+            targetKbps = target,
+            gainMode = mode,
+            appliedGainDb = gain,
+            download = download?.label ?: "Unavailable",
+            streamCache = streamed,
+        )
+    }
+
     fun setSleepTimer(value: SleepTimer?) {
         handler.removeCallbacks(sleepDeadline)
         timer.value = value

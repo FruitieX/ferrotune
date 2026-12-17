@@ -48,6 +48,8 @@
 - **Desktop and mobile navigation** with sidebar, mobile nav, swipeable footer, and queue sheet layouts
 - **Persistent player bar** with now-playing metadata, cover art, progress, volume, shuffle, repeat, and queue controls
 - **Fullscreen player** with larger artwork, connected-client controls, Cast state, progress controls, and mobile-friendly playback actions
+- **Playback information** in the web player bar and the web and Android fullscreen players shows the source format, local stream, bitrate and ReplayGain. Web reports buffered time and server transcode cache status. Android shows decoder details and separate download and streaming cache coverage. A target bitrate is the requested encoding rate.
+- **Compact player** on desktop keeps the same playback session with transport controls and seeking. The desktop app temporarily pins and resizes its window. Browsers use picture-in-picture where available or a popup. Press Escape or use the return button to close it.
 - **Sleep timer** in the fullscreen player on web and Android. Pause after 5, 10, 15, 30, 45 or 60 minutes, at the end of the track, or before the next different album in queue order. Timers apply to local playback and clear on handoff.
 - **Fine seeking** on the waveform and simple seek bar. Hold still, then drag at one-tenth speed. Release to seek.
 - **Gapless web playback** using next-track prebuffering

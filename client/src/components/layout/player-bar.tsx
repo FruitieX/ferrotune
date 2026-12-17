@@ -1,3 +1,5 @@
+import { CompactPlayerButton } from "@/components/player/compact-player";
+import { PlaybackInfoButton } from "@/components/player/playback-info";
 import { Link, useLocation } from "react-router-dom";
 import {
   useEffect,
@@ -1440,6 +1442,8 @@ export function PlayerBar() {
           <CastButton />
           {/* Mobile more menu (includes queue, volume, etc.) */}
           <MobileMoreMenu />
+          <PlaybackInfoButton className="hidden md:flex size-8" />
+          <CompactPlayerButton />
           <FullscreenButton />
         </div>
       </div>

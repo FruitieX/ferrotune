@@ -1,3 +1,4 @@
+import { PlaybackInfoButton } from "./playback-info";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
   motion,
@@ -1703,6 +1704,7 @@ export function FullscreenPlayer() {
                   />
                 )}
 
+                <PlaybackInfoButton className="size-8" />
                 <SleepTimerButton />
                 {/* Queue button */}
                 <Button

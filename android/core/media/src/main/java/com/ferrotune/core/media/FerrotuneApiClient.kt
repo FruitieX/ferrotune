@@ -65,6 +65,8 @@ data class QueueSong(
     val albumId: String? = null,
     val likeCount: Int = 0,
     val lastLiked: String? = null,
+    val suffix: String? = null,
+    val bitRate: Int? = null,
 )
 
 /**
@@ -755,6 +757,8 @@ class FerrotuneApiClient {
             albumId = json.optNullableString("albumId"),
             likeCount = json.optInt("likeCount", 0),
             lastLiked = json.optNullableString("lastLiked"),
+            suffix = json.optNullableString("suffix"),
+            bitRate = json.optInt("bitRate", 0).takeIf { it > 0 },
         )
     }
 

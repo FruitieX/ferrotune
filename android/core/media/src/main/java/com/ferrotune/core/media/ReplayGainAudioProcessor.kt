@@ -38,6 +38,7 @@ class ReplayGainAudioProcessor : BaseAudioProcessor() {
     private var gainLinear: Float = 1f
     @Volatile
     private var gainDb: Float = 0f
+    val appliedGainDb: Float get() = gainDb
     @Volatile
     private var clippingCallback: ((peakOverDb: Float) -> Unit)? = null
     private var lastClipReportTime: Long = 0
