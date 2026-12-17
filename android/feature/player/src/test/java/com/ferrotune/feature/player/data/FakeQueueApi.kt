@@ -30,12 +30,12 @@ internal class FakeQueueApi : FakeFerrotuneApi() {
     ): QueueSuccessResponse {
         removedPosition = position
         removeParams = params
-        return QueueSuccessResponse(success = true)
+        return QueueSuccessResponse(success = true, undoToken = "remove-token")
     }
 
     override suspend fun clearQueue(params: Map<String, String>): QueueSuccessResponse {
         cleared = true
-        return QueueSuccessResponse(success = true)
+        return QueueSuccessResponse(success = true, undoToken = "clear-token")
     }
 
     override suspend fun moveInQueue(request: MoveInQueueRequest): QueueSuccessResponse {

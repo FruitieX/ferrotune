@@ -24,6 +24,7 @@ pub mod music_folders;
 pub mod oidc_identities;
 pub mod playlists;
 pub mod push_devices;
+pub(crate) mod queue_undo;
 pub mod recycle_bin;
 pub mod scanner;
 pub mod scrobbles;

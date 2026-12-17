@@ -8,6 +8,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class QueueSuccessResponse(
+    val undoToken: String? = null,
     val success: Boolean,
     val newIndex: Long? = null,
     val totalCount: Long? = null,

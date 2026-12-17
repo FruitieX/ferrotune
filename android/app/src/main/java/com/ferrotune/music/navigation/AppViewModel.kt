@@ -8,6 +8,7 @@ import com.ferrotune.core.datastore.Accounts
 import com.ferrotune.core.datastore.ThemePreferencesRepository
 import com.ferrotune.core.designsystem.theme.OklchColor
 import com.ferrotune.core.media.PlaybackStarter
+import com.ferrotune.core.media.QueueUndo
 import com.ferrotune.core.model.Account
 import com.ferrotune.core.model.ThemeMode
 import com.ferrotune.core.network.AccountSwitchResult
@@ -48,7 +49,7 @@ class AppViewModel @Inject constructor(
     private val playbackStarter: PlaybackStarter,
     private val serverPreferences: ServerPreferences,
     private val pushRegistrar: PushRegistrar,
-    userMessages: UserMessages,
+    private val userMessages: UserMessages,
     themePreferencesRepository: ThemePreferencesRepository,
     connectivityMonitor: ConnectivityMonitor,
 ) : ViewModel() {
@@ -57,6 +58,14 @@ class AppViewModel @Inject constructor(
 
     /** Confirmations and errors from actions anywhere in the app. */
     val messages: SharedFlow<UserMessage> = userMessages.messages
+    val queueUndo = playbackStarter.queueUndo.actions
+
+    fun undoQueue(edit: QueueUndo) {
+        viewModelScope.launch {
+            runCatching { playbackStarter.undoQueue(edit) }
+                .onFailure { userMessages.failure("Couldn’t restore the queue", it) }
+        }
+    }
 
     val uiState: StateFlow<AppUiState> = combine(
         combine(

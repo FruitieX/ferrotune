@@ -182,6 +182,9 @@ interface FerrotuneApi {
         @Body gzippedBundle: RequestBody,
     )
 
+    @POST("api/queue/undo")
+    suspend fun undoQueue(@Body request: Map<String, String>)
+
     @POST("api/queue/start")
     suspend fun startQueue(@Body request: StartQueueRequest): StartQueueResponse
 

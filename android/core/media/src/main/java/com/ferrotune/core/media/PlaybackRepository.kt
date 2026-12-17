@@ -167,9 +167,9 @@ class PlaybackRepository @Inject constructor(
     }
 
     /** Reloads the upcoming tracks after a queue edit; see [PlaybackService.refreshQueueAfterEdit]. */
-    suspend fun refreshQueue(reason: String) {
+    suspend fun refreshQueue(reason: String, restored: Boolean = false) {
         val service = awaitService()
-        withContext(Dispatchers.Main.immediate) { service.refreshQueueAfterEdit(reason) }
+        withContext(Dispatchers.Main.immediate) { service.refreshQueueAfterEdit(reason, restored) }
     }
 
     suspend fun startOfflinePlayback(

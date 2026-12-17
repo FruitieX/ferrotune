@@ -1681,7 +1681,7 @@ class PlaybackService : MediaSessionService() {
                                 handleQueueWindowResponse(
                                     response,
                                     response.currentIndex,
-                                    0,
+                                    response.positionMs,
                                     shouldContinuePlayback,
                                     playbackIntentGenerationAtStart,
                                 )
@@ -2285,6 +2285,14 @@ class PlaybackService : MediaSessionService() {
 
         val sortedEntries = response.window.songs.sortedBy { it.position }
         if (sortedEntries.isEmpty()) {
+            if (response.totalCount == 0) {
+                // A clear keeps the session alive so the owner can undo it.
+                serverQueueIndex = 0
+                exoIndexToServerPosition.clear()
+                exoIndexToQueueSong.clear()
+                stop()
+                return
+            }
             Log.w(TAG, "Empty queue window received")
             return
         }
@@ -2941,7 +2949,7 @@ class PlaybackService : MediaSessionService() {
      * QueueUpdated event and directly after this app's own edits, so the
      * upcoming tracks are right even when the SSE event is late or lost.
      */
-    fun refreshQueueAfterEdit(reason: String) {
+    fun refreshQueueAfterEdit(reason: String, restored: Boolean = false) {
         if (!nativeOwnsSession) return
         val versionAtStart = invalidateVersion
         val generation = nextQueueLoadGeneration(reason)
@@ -2950,6 +2958,19 @@ class PlaybackService : MediaSessionService() {
                 val response = apiClient.getQueueWindow(QUEUE_WINDOW_RADIUS)
                 handler.post {
                     if (!isQueueLoadGenerationCurrent(generation, reason)) return@post
+                    if (restored || response.totalCount == 0) {
+                        // Undo selects the saved cursor even when the song we
+                        // just replaced is also somewhere in the restored list.
+                        queueSourceType = response.sourceType
+                        queueSourceName = response.sourceName
+                        queueSourceId = response.sourceId
+                        if (isCurrentTrackAtTarget(response, response.currentIndex)) {
+                            syncQueueWithoutRestart(response, response.currentIndex, emitQueueState = true)
+                        } else {
+                            handleQueueWindowResponse(response, response.currentIndex, response.positionMs, player.playWhenReady)
+                        }
+                        return@post
+                    }
                     // Check if the currently playing track is still the track
                     // at the target position. If not (e.g., current track was
                     // removed), do a full reload to start the new current track.

@@ -291,6 +291,7 @@ pub fn create_router(state: Arc<AppState>) -> Router {
             post(disabled_songs::bulk_set_disabled),
         )
         // Server-side queue endpoints
+        .route("/queue/undo", post(queue::undo))
         .route("/queue/start", post(queue::start_queue))
         .route("/queue", get(queue::get_queue).delete(queue::clear_queue))
         .route("/queue/current-window", get(queue::get_current_window))

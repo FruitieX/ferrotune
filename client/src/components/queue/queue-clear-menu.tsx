@@ -54,17 +54,16 @@ export function QueueClearMenu({ className }: { className?: string }) {
           disabled={upNext === 0}
           onSelect={async () => {
             hapticDestructive();
-            const cleared = await clearUpNext();
+            const cleared = await clearUpNext(
+              upNext === 1
+                ? "Cleared 1 track from up next"
+                : `Cleared ${upNext} tracks from up next`,
+            );
             if (cleared === undefined) return;
             if (!cleared) {
               toast.error("Failed to clear up next");
               return;
             }
-            toast.success(
-              upNext === 1
-                ? "Cleared 1 track from up next"
-                : `Cleared ${upNext} tracks from up next`,
-            );
           }}
         >
           Clear up next{upNext > 0 ? ` (${upNext})` : ""}
@@ -73,17 +72,16 @@ export function QueueClearMenu({ className }: { className?: string }) {
           className="text-destructive focus:text-destructive"
           onSelect={async () => {
             hapticDestructive();
-            const cleared = await clearQueue();
+            const cleared = await clearQueue(
+              total === 1
+                ? "Cleared 1 track from queue"
+                : `Cleared ${total} tracks from queue`,
+            );
             if (cleared === undefined) return;
             if (!cleared) {
               toast.error("Failed to clear queue");
               return;
             }
-            toast.success(
-              total === 1
-                ? "Cleared 1 track from queue"
-                : `Cleared ${total} tracks from queue`,
-            );
           }}
         >
           Clear all

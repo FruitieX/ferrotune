@@ -26,6 +26,7 @@ use crate::db::models::{
 };
 use crate::db::queries;
 use crate::db::repo;
+use crate::db::repo::queue_undo::After;
 use crate::error::{Error, FerrotuneApiError, FerrotuneApiResult};
 use axum::{
     extract::{Path, Query, State},
@@ -117,6 +118,9 @@ pub struct QueueSourceRequest {
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../client/src/lib/api/generated/")]
 pub struct StartQueueResponse {
+    /// Single-use recovery token for a destructive edit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub undo_token: Option<String>,
     /// Total number of songs in the queue (source list + up next)
     pub total_count: usize,
     /// Current index in the queue (display order, shuffle-aware)
@@ -372,6 +376,9 @@ pub struct RepeatModeRequest {
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../client/src/lib/api/generated/")]
 pub struct QueueSuccessResponse {
+    /// Single-use recovery token for a destructive edit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub undo_token: Option<String>,
     pub success: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub new_index: Option<usize>,
@@ -1239,6 +1246,11 @@ pub async fn start_queue(
     })?;
 
     let session_id = require_session_id(request.session_id.as_deref())?;
+    let mut edit = state
+        .session_manager
+        .queue_history
+        .lock(user.user_id, session_id)
+        .await;
     let repeat_mode = request.repeat_mode.as_deref().unwrap_or("off").to_string();
     let filters_json = request.filters.as_ref().map(|f| f.to_string());
     let sort_json = request.sort.as_ref().map(|s| s.to_string());
@@ -1268,6 +1280,10 @@ pub async fn start_queue(
     } else {
         None
     };
+    queries::get_session(&state.database, session_id, user.user_id)
+        .await?
+        .ok_or_else(|| Error::NotFound("Session not found".into()))?;
+    let before = edit.before(&state, user.user_id, session_id, false).await?;
     let live_started = match live_source {
         Some(source) => start_live_queue(&state, user.user_id, &request, &settings, source).await?,
         None => None,
@@ -1408,6 +1424,7 @@ pub async fn start_queue(
     }
 
     Ok(Json(StartQueueResponse {
+        undo_token: edit.save(before, After::Replaced(queue.instance_id.clone())),
         total_count,
         current_index,
         up_next_count: 0,
@@ -2003,6 +2020,11 @@ pub async fn add_to_queue(
     Json(request): Json<AddToQueueRequest>,
 ) -> FerrotuneApiResult<Json<QueueSuccessResponse>> {
     let session_id = require_session_id(request.session_id.as_deref())?;
+    let mut edit = state
+        .session_manager
+        .queue_history
+        .lock(user.user_id, session_id)
+        .await;
     let ResolvedQueue {
         queue,
         source_total,
@@ -2034,6 +2056,7 @@ pub async fn add_to_queue(
         let layout =
             UpNextLayout::new(queries::list_up_next_by_session(&state.database, session_id).await?);
         return Ok(Json(QueueSuccessResponse {
+            undo_token: None,
             success: true,
             new_index: Some(queue.current_index.max(0) as usize),
             total_count: Some(layout.total(source_total)),
@@ -2067,6 +2090,7 @@ pub async fn add_to_queue(
         rows.push((entry_id, song_id, 0));
     }
 
+    edit.invalidate();
     match &request.position {
         AddPosition::Named(name) if name == "next" => {
             // Prepend the batch, preserving the selection order.
@@ -2130,6 +2154,7 @@ pub async fn add_to_queue(
     broadcast_queue_updated(&state, session_id).await;
 
     Ok(Json(QueueSuccessResponse {
+        undo_token: None,
         success: true,
         new_index: Some(new_current_index),
         total_count: Some(total_count),
@@ -2146,6 +2171,11 @@ pub async fn remove_from_queue(
     Query(params): Query<SessionParams>,
 ) -> FerrotuneApiResult<Json<QueueSuccessResponse>> {
     let session_id = require_session_id(params.session_id.as_deref())?;
+    let mut edit = state
+        .session_manager
+        .queue_history
+        .lock(user.user_id, session_id)
+        .await;
     let ResolvedQueue {
         queue,
         source_total,
@@ -2161,6 +2191,14 @@ pub async fn remove_from_queue(
     let mut new_source_total = source_total;
     let mut new_source_index = current_source_index;
 
+    let before = edit
+        .before(
+            &state,
+            user.user_id,
+            session_id,
+            matches!(item, QueueDisplayItem::UpNext(_)),
+        )
+        .await?;
     match item {
         QueueDisplayItem::Source(source_index) => {
             let queue =
@@ -2219,6 +2257,12 @@ pub async fn remove_from_queue(
     broadcast_queue_updated(&state, session_id).await;
 
     Ok(Json(QueueSuccessResponse {
+        undo_token: edit.save(
+            before,
+            After::Edited {
+                keep_position: position != current_source_index,
+            },
+        ),
         success: true,
         new_index: Some(new_source_index),
         total_count: Some(layout.total(new_source_total)),
@@ -2234,6 +2278,11 @@ pub async fn move_in_queue(
     Json(request): Json<MoveInQueueRequest>,
 ) -> FerrotuneApiResult<Json<QueueSuccessResponse>> {
     let session_id = require_session_id(request.session_id.as_deref())?;
+    let mut edit = state
+        .session_manager
+        .queue_history
+        .lock(user.user_id, session_id)
+        .await;
     let ResolvedQueue {
         queue,
         source_total,
@@ -2254,6 +2303,7 @@ pub async fn move_in_queue(
 
     let unchanged = |new_index| {
         Ok(Json(QueueSuccessResponse {
+            undo_token: None,
             success: true,
             new_index: Some(new_index),
             total_count: Some(display_total),
@@ -2265,6 +2315,7 @@ pub async fn move_in_queue(
         return unchanged(current_index);
     }
 
+    edit.invalidate();
     // Describe the queue without the moved row, then place it by where it
     // lands (`to_position` is its display index after the move). The playing
     // track moves within the source list and up next stays right after it.
@@ -2444,6 +2495,7 @@ pub async fn move_in_queue(
     broadcast_queue_updated(&state, session_id).await;
 
     Ok(Json(QueueSuccessResponse {
+        undo_token: None,
         success: true,
         new_index: Some(new_current_index),
         total_count: Some(layout.total(source_total)),
@@ -2459,6 +2511,12 @@ pub async fn toggle_shuffle(
     Json(request): Json<ShuffleRequest>,
 ) -> FerrotuneApiResult<Json<QueueSuccessResponse>> {
     let session_id = require_session_id(request.session_id.as_deref())?;
+    let mut edit = state
+        .session_manager
+        .queue_history
+        .lock(user.user_id, session_id)
+        .await;
+    edit.invalidate();
     let ResolvedQueue {
         queue,
         source_total: total_count,
@@ -2513,6 +2571,7 @@ pub async fn toggle_shuffle(
             UpNextLayout::new(queries::list_up_next_by_session(database, session_id).await?);
         broadcast_queue_updated(&state, session_id).await;
         return Ok(Json(QueueSuccessResponse {
+            undo_token: None,
             success: true,
             new_index: Some(new_index),
             total_count: Some(layout.total(total_count)),
@@ -2575,6 +2634,7 @@ pub async fn toggle_shuffle(
         broadcast_queue_updated(&state, session_id).await;
 
         Ok(Json(QueueSuccessResponse {
+            undo_token: None,
             success: true,
             new_index: Some(0),
             total_count: Some(layout.total(total_count)),
@@ -2621,6 +2681,7 @@ pub async fn toggle_shuffle(
         broadcast_queue_updated(&state, session_id).await;
 
         Ok(Json(QueueSuccessResponse {
+            undo_token: None,
             success: true,
             new_index: Some(original_index),
             total_count: Some(layout.total(total_count)),
@@ -2637,6 +2698,11 @@ pub async fn update_position(
     Json(request): Json<UpdatePositionRequest>,
 ) -> FerrotuneApiResult<Json<QueueSuccessResponse>> {
     let session_id = require_session_id(request.session_id.as_deref())?;
+    let mut edit = state
+        .session_manager
+        .queue_history
+        .lock(user.user_id, session_id)
+        .await;
     let request_client_id = request
         .client_id
         .as_deref()
@@ -2715,6 +2781,10 @@ pub async fn update_position(
         )));
     }
 
+    if request.reshuffle || request.current_index != current_source_index {
+        edit.invalidate();
+    }
+
     // Handle reshuffle (e.g., repeat-all wrap-around in shuffle mode)
     if request.reshuffle && queue.is_shuffled {
         let seed = rand::random::<u64>() as i64;
@@ -2769,6 +2839,7 @@ pub async fn update_position(
         broadcast_queue_changed(&state, session_id).await;
 
         return Ok(Json(QueueSuccessResponse {
+            undo_token: None,
             success: true,
             new_index: Some(0),
             total_count: Some(layout.total(source_total)),
@@ -2861,6 +2932,7 @@ pub async fn update_position(
     broadcast_position_updated(&state, session_id, request_client_id).await;
 
     Ok(Json(QueueSuccessResponse {
+        undo_token: None,
         success: true,
         new_index: Some(new_index),
         total_count: Some(display_total),
@@ -2876,6 +2948,11 @@ pub async fn update_repeat_mode(
     Json(request): Json<RepeatModeRequest>,
 ) -> FerrotuneApiResult<Json<QueueSuccessResponse>> {
     let session_id = require_session_id(request.session_id.as_deref())?;
+    let mut edit = state
+        .session_manager
+        .queue_history
+        .lock(user.user_id, session_id)
+        .await;
     // Verify session belongs to user
     queries::get_session(&state.database, session_id, user.user_id)
         .await?
@@ -2886,12 +2963,14 @@ pub async fn update_repeat_mode(
         .parse()
         .map_err(|_| Error::InvalidRequest(format!("Invalid repeat mode: {}", request.mode)))?;
 
+    edit.invalidate();
     queries::update_queue_repeat_mode_by_session(&state.database, session_id, mode.as_str())
         .await?;
 
     broadcast_queue_updated(&state, session_id).await;
 
     Ok(Json(QueueSuccessResponse {
+        undo_token: None,
         success: true,
         new_index: None,
         total_count: None,
@@ -2907,21 +2986,59 @@ pub async fn clear_queue(
     Query(params): Query<SessionParams>,
 ) -> FerrotuneApiResult<Json<QueueSuccessResponse>> {
     let session_id = require_session_id(params.session_id.as_deref())?;
+    let mut edit = state
+        .session_manager
+        .queue_history
+        .lock(user.user_id, session_id)
+        .await;
     // Verify session belongs to user
     queries::get_session(&state.database, session_id, user.user_id)
         .await?
         .ok_or_else(|| Error::NotFound("Session not found".to_string()))?;
+    let before = edit.before(&state, user.user_id, session_id, false).await?;
     queries::clear_queue_by_session(&state.database, session_id).await?;
 
     broadcast_queue_changed(&state, session_id).await;
 
     Ok(Json(QueueSuccessResponse {
+        undo_token: edit.save(before, After::Cleared),
         success: true,
         new_index: None,
         total_count: Some(0),
         added_count: None,
         up_next_count: Some(0),
     }))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UndoRequest {
+    session_id: String,
+    token: String,
+}
+
+pub async fn undo(
+    user: FerrotuneAuthenticatedUser,
+    State(state): State<Arc<AppState>>,
+    Json(request): Json<UndoRequest>,
+) -> FerrotuneApiResult<axum::http::StatusCode> {
+    let session_id = &request.session_id;
+    let mut edit = state
+        .session_manager
+        .queue_history
+        .lock(user.user_id, session_id)
+        .await;
+    queries::get_session(&state.database, session_id, user.user_id)
+        .await?
+        .ok_or_else(|| Error::NotFound("Session not found".into()))?;
+    let keep_playing = edit.restore(&state, &request.token).await?;
+    invalidate_shuffle_cache(&state, user.user_id).await;
+    if keep_playing {
+        broadcast_queue_updated(&state, session_id).await;
+    } else {
+        broadcast_queue_changed(&state, session_id).await;
+    }
+    Ok(axum::http::StatusCode::NO_CONTENT)
 }
 
 /// DELETE /api/queue/up-next - Clear the explicitly queued songs
@@ -2934,11 +3051,17 @@ pub async fn clear_up_next(
     Query(params): Query<SessionParams>,
 ) -> FerrotuneApiResult<Json<QueueSuccessResponse>> {
     let session_id = require_session_id(params.session_id.as_deref())?;
+    let mut edit = state
+        .session_manager
+        .queue_history
+        .lock(user.user_id, session_id)
+        .await;
     let ResolvedQueue {
         queue,
         source_total,
         ..
     } = require_queue(&state.database, user.user_id, session_id).await?;
+    let before = edit.before(&state, user.user_id, session_id, true).await?;
     queries::delete_up_next_by_session(&state.database, session_id).await?;
 
     let layout =
@@ -2948,6 +3071,12 @@ pub async fn clear_up_next(
     broadcast_queue_updated(&state, session_id).await;
 
     Ok(Json(QueueSuccessResponse {
+        undo_token: edit.save(
+            before,
+            After::Edited {
+                keep_position: true,
+            },
+        ),
         success: true,
         new_index: Some(new_index),
         total_count: Some(layout.total(source_total)),

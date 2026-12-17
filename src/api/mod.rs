@@ -33,6 +33,7 @@ mod push_devices;
 pub mod query;
 mod queue;
 mod queue_live;
+mod queue_undo;
 pub mod recycle_bin;
 mod routes;
 mod scan;
@@ -347,6 +348,7 @@ struct SessionState {
 
 /// Manages per-session broadcast channels and connected clients for real-time SSE updates.
 pub struct SessionManager {
+    queue_history: queue_undo::History,
     /// Map of session_id -> session state
     sessions: RwLock<HashMap<String, SessionState>>,
     diagnostics_requests: RwLock<HashMap<String, DiagnosticsRequestState>>,
@@ -408,6 +410,7 @@ impl Default for SessionManager {
         Self {
             sessions: RwLock::new(HashMap::new()),
             diagnostics_requests: RwLock::new(HashMap::new()),
+            queue_history: Default::default(),
         }
     }
 }

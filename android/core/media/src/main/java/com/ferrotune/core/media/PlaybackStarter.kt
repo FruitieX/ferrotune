@@ -1,7 +1,22 @@
 package com.ferrotune.core.media
 
 import com.ferrotune.core.network.generated.QueueSourceRequest
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+
+data class QueueUndo(val sessionId: String, val token: String, val message: String)
+
+/** A transient action, never replayed after switching accounts. */
+class QueueUndoActions {
+    private val pending = MutableSharedFlow<QueueUndo>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    val actions = pending.asSharedFlow()
+
+    fun offer(sessionId: String, token: String, message: String) {
+        pending.tryEmit(QueueUndo(sessionId, token, message))
+    }
+}
 
 /** Where newly added queue entries land relative to the current track. */
 enum class QueueAddPosition {
@@ -24,6 +39,9 @@ data class QueueAddSpec(
  * fake.
  */
 interface PlaybackStarter {
+    val queueUndo: QueueUndoActions
+    suspend fun undoQueue(edit: QueueUndo)
+
     suspend fun startQueue(spec: QueueStartSpec)
 
     /** Reattaches to the server session and loads its queue paused; see [PlaybackSessionStarter.restoreSession]. */

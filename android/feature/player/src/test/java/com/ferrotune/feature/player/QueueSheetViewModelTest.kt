@@ -104,7 +104,12 @@ class QueueSheetViewModelTest {
     @Test
     fun `remove, clear, and move go through the API for the session`() {
         val api = FakeQueueApi()
-        val viewModel = viewModel(api)
+        val starter = starter()
+        val viewModel = viewModel(api, starter)
+        val offers = mutableListOf<com.ferrotune.core.media.QueueUndo>()
+        val observer = TestScope(UnconfinedTestDispatcher()).launch {
+            starter.queueUndo.actions.collect { offers += it }
+        }
 
         viewModel.remove(entry(1))
         assertEquals(1L, api.removedPosition)
@@ -116,6 +121,9 @@ class QueueSheetViewModelTest {
 
         viewModel.clear()
         assertTrue(api.cleared)
+        assertEquals(listOf("remove-token", "clear-token"), offers.map { it.token })
+        assertTrue(offers.all { it.sessionId == "session-1" })
+        observer.cancel()
     }
 
     @Test

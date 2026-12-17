@@ -7,6 +7,10 @@ import type { QueueWindow } from "./QueueWindow";
  */
 export type StartQueueResponse = { 
 /**
+ * Single-use recovery token for a destructive edit.
+ */
+undoToken: string | null, 
+/**
  * Total number of songs in the queue (source list + up next)
  */
 totalCount: number, 

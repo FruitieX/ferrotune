@@ -1,6 +1,8 @@
 package com.ferrotune.core.testing
 
 import com.ferrotune.core.media.PlaybackStarter
+import com.ferrotune.core.media.QueueUndo
+import com.ferrotune.core.media.QueueUndoActions
 import com.ferrotune.core.media.PlaybackState
 import com.ferrotune.core.media.QueueAddPosition
 import com.ferrotune.core.media.QueueAddSpec
@@ -15,6 +17,9 @@ data class AlbumStart(
 )
 
 class FakePlaybackStarter(private val failure: String? = null) : PlaybackStarter {
+    override val queueUndo = QueueUndoActions()
+    val undone = mutableListOf<QueueUndo>()
+    override suspend fun undoQueue(edit: QueueUndo) { undone += edit }
     val specs = mutableListOf<QueueStartSpec>()
     val albumStarts = mutableListOf<AlbumStart>()
     val playedAtIndex = mutableListOf<Int>()

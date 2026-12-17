@@ -1306,7 +1306,7 @@ pub async fn get_queue_song_ids_by_session(
 
 /// Rows per `INSERT` when storing queue rows: six bound values each, under
 /// SQLite's 32766 and Postgres' 65535 parameter limits.
-const QUEUE_ROW_BATCH: usize = 2000;
+pub(crate) const QUEUE_ROW_BATCH: usize = 2000;
 
 /// Insert source rows `(song_id, source_entry_id)` at positions `0..`.
 async fn insert_queue_entry_rows<C: sea_orm::ConnectionTrait>(
@@ -1338,7 +1338,7 @@ async fn insert_queue_entry_rows<C: sea_orm::ConnectionTrait>(
     Ok(())
 }
 
-async fn delete_session_queue<C: sea_orm::ConnectionTrait>(
+pub(crate) async fn delete_session_queue<C: sea_orm::ConnectionTrait>(
     conn: &C,
     session_id: &str,
 ) -> crate::error::Result<()> {

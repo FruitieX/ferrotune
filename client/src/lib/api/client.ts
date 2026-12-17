@@ -1959,6 +1959,13 @@ export class FerrotuneClient {
     });
   }
 
+  async undoQueueEdit(sessionId: string, token: string): Promise<void> {
+    await this.request<void>("/api/queue/undo", {
+      method: "POST",
+      body: JSON.stringify({ sessionId, token }),
+    });
+  }
+
   /**
    * Clear the entire queue
    */

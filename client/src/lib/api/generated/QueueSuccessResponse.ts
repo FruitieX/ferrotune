@@ -3,7 +3,11 @@
 /**
  * Generic success response
  */
-export type QueueSuccessResponse = { success: boolean, newIndex: number | null, totalCount: number | null, 
+export type QueueSuccessResponse = { 
+/**
+ * Single-use recovery token for a destructive edit.
+ */
+undoToken: string | null, success: boolean, newIndex: number | null, totalCount: number | null, 
 /**
  * Number of songs added (only for add operations)
  */

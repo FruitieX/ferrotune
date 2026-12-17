@@ -124,6 +124,43 @@ test.describe.serial("Queue Management", () => {
     await expect(earlier).toBeVisible();
   });
 
+  test("Undo returns to the previous source after replacing the queue", async ({
+    authenticatedPage: page,
+  }) => {
+    await playFirstSong(page);
+    await waitForPlayerReady(page);
+    await pausePlayback(page);
+    await playFilteredFlacTrack(page);
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(page.getByTestId("player-bar")).toContainText("First Song");
+    const panel = await openQueuePanel(page);
+    await expect(panel.getByTestId("queue-item").nth(1)).toContainText(
+      "Second Song",
+    );
+  });
+
+  test("Undo restores a cleared queue from the server", async ({
+    authenticatedPage: page,
+  }) => {
+    await playFilteredFlacTrack(page, "FLAC Track Two");
+    await pausePlayback(page);
+    const panel = await openQueuePanel(page);
+    await panel.getByRole("button", { name: /^Clear/ }).click();
+    await page.getByRole("menuitem", { name: /clear all/i }).click();
+    await expect(panel.getByText("Your queue is empty")).toBeVisible();
+    const restored = page.waitForResponse((r) =>
+      r.url().endsWith("/api/queue/undo"),
+    );
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    expect((await restored).status()).toBe(204);
+    await expect(
+      panel.getByTestId("queue-item").filter({ hasText: "FLAC Track Two" }),
+    ).toHaveAttribute("data-current", "true");
+    await expect(
+      panel.getByTestId("queue-item").filter({ hasText: "FLAC Track One" }),
+    ).toBeVisible();
+  });
+
   test("can open queue panel and see empty state", async ({
     authenticatedPage: page,
   }) => {
@@ -206,6 +243,9 @@ test.describe.serial("Queue Management", () => {
     await expect(rows.first()).toContainText("First Song");
     await expect(rows.nth(1)).toContainText("Second Song");
     await expect(queuePanel.getByText("FLAC Track One")).toHaveCount(0);
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(rows.nth(1)).toContainText("FLAC Track One");
+    await expect(rows.nth(2)).toContainText("FLAC Track Two");
     await expect(page.locator("footer")).toContainText("First Song");
   });
 
@@ -518,6 +558,9 @@ test.describe.serial("Queue Management", () => {
         .locator('[data-testid="queue-item"]')
         .filter({ hasText: "First Song" }),
     ).toHaveCount(0);
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(firstQueueItem).toBeVisible();
+    await expect(playerBar).toContainText("Second Song");
   });
 
   test("queue panel renders visible rows without requiring a scroll nudge", async ({

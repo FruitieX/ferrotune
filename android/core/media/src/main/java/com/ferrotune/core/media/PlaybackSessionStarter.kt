@@ -57,6 +57,16 @@ class PlaybackSessionStarter @Inject constructor(
 ) : PlaybackStarter, CastHandoffPlayback {
     /** Serializes explicit queue starts with launch-time session restores. */
     private val sessionMutex = Mutex()
+    override val queueUndo = QueueUndoActions()
+
+    override suspend fun undoQueue(edit: QueueUndo) {
+        sessionMutex.withLock {
+            check(state.value.sessionId == edit.sessionId) { "Playback session changed" }
+            val api = apiProvider.requireApi()
+            apiCall { api.undoQueue(mapOf("sessionId" to edit.sessionId, "token" to edit.token)) }
+            repository.refreshQueue("queue undo", restored = true)
+        }
+    }
 
     @Volatile
     private var explicitStarts = 0L
@@ -176,6 +186,7 @@ class PlaybackSessionStarter @Inject constructor(
             // queue (QueueChanged on its stream); the phone only shows it.
             playWhenReady = !castRoute.isCasting.value,
         )
+        queue.undoToken?.let { queueUndo.offer(session.id, it, "Queue replaced") }
     }
 
     /**

@@ -169,7 +169,7 @@ class QueueSheetViewModel @Inject constructor(
     }
 
     fun remove(entry: QueueEntry) {
-        mutate("Couldn't remove from queue") { session -> queueRepository.removeEntry(session, entry.position) }
+        mutate("Couldn't remove from queue", success = "Removed from queue") { session -> queueRepository.removeEntry(session, entry.position) }
     }
 
     fun clear() {
@@ -197,6 +197,7 @@ class QueueSheetViewModel @Inject constructor(
         // right below the playing track or the last up-next song.
         mutate("Couldn't move the track", refreshInPlace = true) { session ->
             queueRepository.moveEntry(session, entry.position, target)
+            null
         }
     }
 
@@ -204,13 +205,17 @@ class QueueSheetViewModel @Inject constructor(
         failure: String,
         success: String? = null,
         refreshInPlace: Boolean = false,
-        block: suspend (String) -> Unit,
+        block: suspend (String) -> String?,
     ) {
         val session = uiState.value.sessionId ?: playbackStarter.state.value.sessionId ?: return
         viewModelScope.launch {
             runCatching { block(session) }
-                .onSuccess {
-                    success?.let(messages::show)
+                .onSuccess { token ->
+                    if (success != null && token != null) {
+                        playbackStarter.queueUndo.offer(session, token, success)
+                    } else {
+                        success?.let(messages::show)
+                    }
                     if (refreshInPlace) _pageRefreshes.tryEmit(Unit) else reload()
                     // Don't wait for the server's queue event: skipping right
                     // after a move must play the new next track.

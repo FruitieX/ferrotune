@@ -22,6 +22,9 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -209,6 +212,19 @@ private fun FerrotuneAppContent(
         viewModel.messages.collect { message ->
             snackbarHostState.currentSnackbarData?.dismiss()
             snackbarHostState.showSnackbar(message.text, withDismissAction = message.isError)
+        }
+    }
+
+    val undoHost = remember { SnackbarHostState() }
+    LaunchedEffect(viewModel, state.activeAccount?.id) {
+        viewModel.queueUndo.collectLatest { edit ->
+            val result = undoHost.showSnackbar(
+                message = edit.message,
+                actionLabel = "Undo",
+                duration = SnackbarDuration.Long,
+                withDismissAction = true,
+            )
+            if (result == SnackbarResult.ActionPerformed) viewModel.undoQueue(edit)
         }
     }
 
@@ -494,6 +510,11 @@ private fun FerrotuneAppContent(
             onOpenChange = { nowPlayingOpen = it },
         )
         QueuePanelHost(state = queuePanel)
+        SnackbarHost(
+            hostState = undoHost,
+            modifier = Modifier.align(Alignment.BottomCenter)
+                .padding(bottom = if (queuePanel.isOpen || nowPlayingOpen) 48.dp else 164.dp),
+        )
         // Above the bottom navigation and mini player, clear of the mini
         // player's waveform scrubber, where it stays out of the way.
         FeedbackOverlay(

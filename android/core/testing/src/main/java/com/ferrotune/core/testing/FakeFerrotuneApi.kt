@@ -209,6 +209,8 @@ open class FakeFerrotuneApi(
         uploadedDiagnostics += sessionId to requestId
     }
 
+    override suspend fun undoQueue(request: Map<String, String>): Unit = error("unused")
+
     override suspend fun startQueue(request: StartQueueRequest): StartQueueResponse = error("unused")
 
     override suspend fun addToQueue(request: AddToQueueRequest): QueueSuccessResponse =

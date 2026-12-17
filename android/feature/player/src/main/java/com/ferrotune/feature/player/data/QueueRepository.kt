@@ -63,20 +63,17 @@ class QueueRepository @Inject constructor(
             _historyStart.value = snapshot.historyStart
         }
 
-    suspend fun removeEntry(sessionId: String, position: Long) {
+    suspend fun removeEntry(sessionId: String, position: Long): String? =
         apiProvider.requireApi().removeFromQueue(
             position,
             SessionParams(sessionId = sessionId).toQueryMap(),
-        )
-    }
+        ).undoToken
 
-    suspend fun clear(sessionId: String) {
-        apiProvider.requireApi().clearQueue(SessionParams(sessionId = sessionId).toQueryMap())
-    }
+    suspend fun clear(sessionId: String): String? =
+        apiProvider.requireApi().clearQueue(SessionParams(sessionId = sessionId).toQueryMap()).undoToken
 
-    suspend fun clearUpNext(sessionId: String) {
-        apiProvider.requireApi().clearUpNext(SessionParams(sessionId = sessionId).toQueryMap())
-    }
+    suspend fun clearUpNext(sessionId: String): String? =
+        apiProvider.requireApi().clearUpNext(SessionParams(sessionId = sessionId).toQueryMap()).undoToken
 
     suspend fun moveEntry(sessionId: String, fromPosition: Long, toPosition: Long) {
         apiProvider.requireApi().moveInQueue(

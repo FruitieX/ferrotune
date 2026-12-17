@@ -491,6 +491,7 @@ export const startQueueAtom = atom(
         return;
       }
 
+      offerQueueUndo(get, set, sessionId, response.undoToken, "Queue replaced");
       if (isSeamlessSwap) {
         // Seamless swap: update queue state but preserve the current
         // playback position and don't trigger a track reload.
@@ -1234,6 +1235,40 @@ export const addToQueueAtom = atom(
   },
 );
 
+// Keep the receipt on the action that produced it. A delayed click must
+// never undo another edit or target a newly selected account or session.
+function offerQueueUndo(
+  get: Getter,
+  set: Setter,
+  sessionId: string | undefined,
+  token: string | null | undefined,
+  message: string,
+) {
+  const client = getClient();
+  if (!sessionId || !client || !token) return;
+  toast.success(message, {
+    id: "queue-undo",
+    duration: 8000,
+    action: {
+      label: "Undo",
+      onClick: async () => {
+        if (!isCurrentSession(get, sessionId) || client !== getClient()) {
+          toast.error("Playback session changed");
+          return;
+        }
+        try {
+          await client.undoQueueEdit(sessionId, token);
+          if (isCurrentSession(get, sessionId)) await set(fetchQueueAtom);
+        } catch {
+          toast.error(
+            "Couldn’t restore the queue. It may have changed or undo expired.",
+          );
+        }
+      },
+    },
+  });
+}
+
 // Remove song at position
 export const removeFromQueueAtom = atom(
   null,
@@ -1254,6 +1289,13 @@ export const removeFromQueueAtom = atom(
         return;
       }
 
+      offerQueueUndo(
+        get,
+        set,
+        sessionId,
+        response.undoToken,
+        "Removed from queue",
+      );
       // Optimistically update BOTH window and state synchronously to prevent
       // a transient mismatch where currentSongAtom resolves against a stale
       // window, triggering track-loader to clear/reload audio.
@@ -1432,7 +1474,7 @@ export const moveInQueueAtom = atom(
 );
 
 // Clear queue
-export const clearQueueAtom = atom(null, async (get, set) => {
+export const clearQueueAtom = atom(null, async (get, set, message?: string) => {
   const client = getClient();
   if (!client) return false;
 
@@ -1441,10 +1483,12 @@ export const clearQueueAtom = atom(null, async (get, set) => {
   set(isQueueOperationPendingAtom, true);
 
   try {
-    await client.clearServerQueue(sessionId);
+    const response = await client.clearServerQueue(sessionId);
     if (!isCurrentSession(get, sessionId)) {
       return;
     }
+    if (message)
+      offerQueueUndo(get, set, sessionId, response.undoToken, message);
     set(serverQueueStateAtom, null);
     set(queueWindowAtom, null);
     return true;
@@ -1457,7 +1501,7 @@ export const clearQueueAtom = atom(null, async (get, set) => {
 });
 
 // Clear only the explicitly queued songs, keeping the playlist playing.
-export const clearUpNextAtom = atom(null, async (get, set) => {
+export const clearUpNextAtom = atom(null, async (get, set, message: string) => {
   const client = getClient();
   if (!client) return false;
 
@@ -1473,6 +1517,7 @@ export const clearUpNextAtom = atom(null, async (get, set) => {
       return;
     }
 
+    offerQueueUndo(get, set, sessionId, response.undoToken, message);
     const state = get(serverQueueStateAtom);
     if (state) {
       set(serverQueueStateAtom, {
