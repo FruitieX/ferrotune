@@ -1,3 +1,4 @@
+import { PinMenuItem } from "@/components/shared/library-pins";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Suspense, useState } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
@@ -101,6 +102,7 @@ function SmartPlaylistPageContent() {
     items: songs,
     totalCount,
     isLoading,
+    isError,
     ensureRange,
     refresh: refreshSmartPlaylistData,
     metadata,
@@ -138,7 +140,11 @@ function SmartPlaylistPageContent() {
   });
 
   // Also fetch the smart playlist details for editing
-  const { data: smartPlaylist } = useQuery({
+  const {
+    data: smartPlaylist,
+    isError: detailsError,
+    refetch: retryDetails,
+  } = useQuery({
     queryKey: ["smartPlaylist", id],
     queryFn: async () => {
       const client = getClient();
@@ -349,6 +355,24 @@ function SmartPlaylistPageContent() {
     );
   }
 
+  if (detailsError || isError) {
+    return (
+      <EmptyState
+        title="Couldn’t load playlist"
+        action={
+          <Button
+            onClick={() => {
+              if (detailsError) void retryDetails();
+              if (isError) refreshSmartPlaylistData();
+            }}
+          >
+            Try again
+          </Button>
+        }
+      />
+    );
+  }
+
   return (
     <div className="min-h-dvh">
       <DetailHeader
@@ -419,6 +443,16 @@ function SmartPlaylistPageContent() {
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
+            {smartPlaylist && (
+              <PinMenuItem
+                Item={DropdownMenuItem}
+                pin={{
+                  type: "smartPlaylist",
+                  id: smartPlaylist.id,
+                  name: displayName,
+                }}
+              />
+            )}
             <DropdownMenuItem onClick={() => setEditDialogOpen(true)}>
               <Pencil className="w-4 h-4 mr-2" />
               Edit Playlist
@@ -505,12 +539,17 @@ function SmartPlaylistPageContent() {
           <EmptyState
             icon={Sparkles}
             title="No matching songs"
-            description="No songs match your filter. Try adjusting your search."
+            action={<Button onClick={() => setFilter("")}>Clear filter</Button>}
           />
         ) : (
           <EmptyState
             icon={Sparkles}
             title="No matching songs"
+            action={
+              <Button onClick={() => setEditDialogOpen(true)}>
+                Edit rules
+              </Button>
+            }
             description="No songs match the rules for this smart playlist. Try adjusting the filters."
           />
         )}

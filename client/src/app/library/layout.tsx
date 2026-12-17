@@ -1,3 +1,4 @@
+import { SavedViews } from "@/components/shared/saved-views";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
 import { useAtom, useSetAtom, useAtomValue } from "jotai";
@@ -456,6 +457,13 @@ export default function LibraryLayout({
                     </Button>
                   )}
                 </div>
+                {showAdvancedFilters && (
+                  <SavedViews
+                    scope={filterViewType}
+                    query={filter}
+                    onApply={setFilter}
+                  />
+                )}
                 {/* Advanced filters - desktop only */}
                 {showAdvancedFilters && (
                   <AdvancedFilterDialog

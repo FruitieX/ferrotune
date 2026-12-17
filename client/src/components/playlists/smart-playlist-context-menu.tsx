@@ -1,3 +1,4 @@
+import { PinMenuItem } from "@/components/shared/library-pins";
 import { useNavigate } from "react-router-dom";
 import { useState } from "react";
 import { useSetAtom } from "jotai";
@@ -237,6 +238,14 @@ export function SmartPlaylistContextMenu({
           <ListEnd className="w-4 h-4 mr-2" />
           Add to Queue
         </Item>
+        <PinMenuItem
+          Item={Item}
+          pin={{
+            type: "smartPlaylist",
+            id: smartPlaylist.id,
+            name: getSmartPlaylistDisplayName(smartPlaylist),
+          }}
+        />
         <Separator />
         {Sub && SubTrigger && SubContent && (
           <Sub>
@@ -559,6 +568,14 @@ export function SmartPlaylistDropdownMenu({
             <ListEnd className="w-4 h-4 mr-2" />
             Add to Queue
           </DropdownMenuItem>
+          <PinMenuItem
+            Item={DropdownMenuItem}
+            pin={{
+              type: "smartPlaylist",
+              id: smartPlaylist.id,
+              name: getSmartPlaylistDisplayName(smartPlaylist),
+            }}
+          />
           <DropdownMenuSeparator />
           <DropdownMenuSub>
             <DropdownMenuSubTrigger>

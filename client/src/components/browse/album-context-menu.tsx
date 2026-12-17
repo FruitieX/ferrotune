@@ -54,7 +54,7 @@ export function AlbumContextMenu({ album, children }: AlbumContextMenuProps) {
         setDetailsOpen,
       }}
       state={{ isStarred }}
-      album={{ artistId: album.artistId }}
+      album={album}
     />
   );
 
@@ -148,7 +148,7 @@ export function AlbumDropdownMenu({
         setDetailsOpen,
       }}
       state={{ isStarred }}
-      album={{ artistId: album.artistId }}
+      album={album}
     />
   );
 

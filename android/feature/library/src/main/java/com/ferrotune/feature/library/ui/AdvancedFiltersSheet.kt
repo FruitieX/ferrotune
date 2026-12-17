@@ -307,7 +307,12 @@ fun AdvancedFiltersSheet(
                 TextButton(onClick = close) { Text("Cancel") }
                 Button(
                     onClick = {
-                        onApply(draft.toFilters().forScope(scope).merged(filters, scope))
+                        onApply(draft.toFilters().copy(
+                            musicFolderId = filters.musicFolderId,
+                            artistFilter = filters.artistFilter,
+                            titleFilter = filters.titleFilter,
+                            albumFilter = filters.albumFilter,
+                        ).forScope(scope).merged(filters, scope))
                         close()
                     },
                     enabled = draft.isValid,
@@ -360,11 +365,13 @@ private fun LibraryFilters.merged(previous: LibraryFilters, scope: FilterScope):
         minYear = minYear,
         maxYear = maxYear,
         genre = genre,
+        musicFolderId = musicFolderId,
+        artistFilter = artistFilter,
         minRating = minRating,
         maxRating = maxRating,
         starredOnly = starredOnly,
     )
-    FilterScope.ARTISTS -> previous.copy(minRating = minRating, maxRating = maxRating, starredOnly = starredOnly)
+    FilterScope.ARTISTS -> previous.copy(musicFolderId = musicFolderId, artistFilter = artistFilter, minRating = minRating, maxRating = maxRating, starredOnly = starredOnly)
 }
 
 /** Removable chips for the active filters below the library tabs (web `ActiveFilterBadges`). */
@@ -374,7 +381,7 @@ fun ActiveFilterChips(
     filters: LibraryFilters,
     scope: FilterScope,
     onChange: (LibraryFilters) -> Unit,
-    onEdit: () -> Unit,
+    onEdit: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val badges = filters.forScope(scope).badges()
@@ -387,7 +394,7 @@ fun ActiveFilterChips(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        InputChip(
+        if (onEdit != null) InputChip(
             selected = true,
             onClick = onEdit,
             label = { Text("Filters") },

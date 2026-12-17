@@ -5,6 +5,7 @@ import com.ferrotune.core.testing.FakeApiProvider
 import com.ferrotune.core.testing.FakeFerrotuneApi
 import com.ferrotune.core.testing.FakePlaybackStarter
 import com.ferrotune.feature.library.data.LibraryRepository
+import com.ferrotune.feature.library.data.LibraryFilters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -66,5 +67,16 @@ class SearchViewModelTest {
         assertEquals("song-4", spec.startSongId)
         assertEquals(3, spec.startIndex)
         assertEquals("beach house", (spec.filters["query"] as JsonPrimitive).content)
+    }
+
+    @Test
+    fun `a saved filter without text applies to playback and suppresses unrelated tabs`() {
+        val starter = FakePlaybackStarter()
+        val model = viewModel(starter)
+        model.applySaved("", LibraryFilters(minLikes = 2))
+        assertEquals(listOf(SearchTab.ALL, SearchTab.SONGS), model.uiState.value.tabs)
+        model.playSong("song-2", 0)
+        assertEquals(JsonPrimitive(2), starter.specs.single().filters["minLikes"])
+        assertEquals(JsonPrimitive("*"), starter.specs.single().filters["query"])
     }
 }

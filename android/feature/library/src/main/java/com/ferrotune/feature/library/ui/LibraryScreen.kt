@@ -200,6 +200,13 @@ fun LibraryScreen(
                             onValueChange = viewModel::setFilter,
                             modifier = Modifier.weight(1f),
                         )
+                        if (filterScope != null) {
+                            SavedViews(state.filter, filterScope, state.filters.forScope(filterScope)) { text, filters ->
+                                selection.clear()
+                                viewModel.setFilters(filters)
+                                viewModel.setFilter(text)
+                            }
+                        }
                         IconButton(onClick = { menuOpen = true }) {
                             Icon(Icons.Filled.MoreHoriz, contentDescription = "Sort options")
                         }

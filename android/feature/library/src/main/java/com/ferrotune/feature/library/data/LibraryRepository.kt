@@ -173,17 +173,17 @@ class LibraryRepository @Inject constructor(
      * One request for the search "All" tab: the first few artists, albums, and
      * songs plus each type's total for the tab labels (web search overview).
      */
-    suspend fun searchOverview(query: String): FerrotuneSearchContent =
+    suspend fun searchOverview(query: String, filters: LibraryFilters = LibraryFilters.NONE): FerrotuneSearchContent =
         apiProvider.requireApi().search(
             SearchParams(
                 query = query,
-                artistCount = 6,
-                albumCount = 6,
+                artistCount = if (filters == filters.forAlbums()) 6 else 0,
+                albumCount = if (filters == filters.forAlbums()) 6 else 0,
                 songCount = 10,
                 songSort = SongSortField.NAME.apiValue,
                 songSortDir = SortDir.ASC.apiValue,
                 inlineImages = INLINE_IMAGES,
-            ).toQueryMap(),
+            ).let(filters::applyTo).toQueryMap(),
         ).searchResult
 
     /** Saves [filters] as a private smart playlist (web "Save as Smart Playlist"). */

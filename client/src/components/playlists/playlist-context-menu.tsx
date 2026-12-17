@@ -1,3 +1,4 @@
+import { PinMenuItem } from "@/components/shared/library-pins";
 import { useState } from "react";
 import { useSetAtom } from "jotai";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
@@ -212,6 +213,14 @@ export function PlaylistContextMenu({
           <ListEnd className="w-4 h-4 mr-2" />
           Add to Queue
         </Item>
+        <PinMenuItem
+          Item={Item}
+          pin={{
+            type: "playlist",
+            id: playlist.id,
+            name: getPlaylistDisplayName(playlist),
+          }}
+        />
         {(Sub || canModify || isOwner) && <Separator />}
         {Sub && SubTrigger && SubContent && (
           <Sub>
@@ -526,6 +535,14 @@ export function PlaylistDropdownMenu({
             <ListEnd className="w-4 h-4 mr-2" />
             Add to Queue
           </DropdownMenuItem>
+          <PinMenuItem
+            Item={DropdownMenuItem}
+            pin={{
+              type: "playlist",
+              id: playlist.id,
+              name: getPlaylistDisplayName(playlist),
+            }}
+          />
           {(canModify || isOwner) && <DropdownMenuSeparator />}
           {isOwner && (
             <DropdownMenuSub>

@@ -45,6 +45,7 @@ export function ArtistContextMenu({
 
   const renderMenuContent = (components: MenuComponents) => (
     <ArtistMenuItems
+      artist={artist}
       components={components}
       handlers={{
         handlePlay,
@@ -137,6 +138,7 @@ export function ArtistDropdownMenu({
 
   const renderMenuContent = (components: MenuComponents) => (
     <ArtistMenuItems
+      artist={artist}
       components={components}
       handlers={{
         handlePlay,

@@ -67,6 +67,8 @@
 - **Server-backed filtering and sorting** with advanced text, number, date, boolean, library, playlist, and playlist-folder filters
 - **Artist, album, and genre pages** with discographies, cover art, track listings, playback actions, favorites, ratings, and bulk selection
 - **Filesystem browser** for folder-by-folder navigation and directory-based playback
+- **Saved searches and filters** on web and Android. Use the bookmark button in Search, Songs, Albums or Artists to save a view for that section. Apply just its filters to keep your current search text.
+- **Home pins** for artists, albums, playlists and smart playlists sync with your account. Choose Pin to Home in the item menu and remove pins from Home or the same menu.
 - **Advanced search** with full-library results, filters, recent query state, and media actions
 - **Favorites hub** with song, album, and artist tabs
 - **Listening history and cleanup** for browsing, filtering, selecting, and deleting scrobbles or listening sessions

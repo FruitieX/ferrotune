@@ -57,7 +57,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { DetailHeader } from "@/components/shared/detail-header";
 import { ActionBar } from "@/components/shared/action-bar";
-import { EmptyState, EmptyFilterState } from "@/components/shared/empty-state";
+import { EmptyState } from "@/components/shared/empty-state";
 import {
   PlaylistsListToolbar,
   PlaylistsMobileMenu,
@@ -160,6 +160,8 @@ function PlaylistsPageContent() {
   const {
     data: playlistFoldersData,
     isLoading,
+    isError: foldersFailed,
+    refetch: retryFolders,
     dataUpdatedAt: foldersUpdatedAt,
   } = useQuery({
     queryKey: ["playlistFolders"],
@@ -350,7 +352,12 @@ function PlaylistsPageContent() {
 
   // The current folder level, filtered and sorted by the server. Keyed on
   // the structure queries so playlist and smart playlist edits refresh it.
-  const { data: browseData } = useQuery({
+  const {
+    data: browseData,
+    isLoading: browsing,
+    isError: browseFailed,
+    refetch: retryBrowse,
+  } = useQuery({
     queryKey: [
       "playlistBrowse",
       currentFolder?.id ?? null,
@@ -751,7 +758,21 @@ function PlaylistsPageContent() {
 
         {/* Content */}
         <div className="px-4 lg:px-6 py-4 select-none">
-          {isLoading ? (
+          {foldersFailed || browseFailed ? (
+            <EmptyState
+              title="Couldn’t load playlists"
+              action={
+                <Button
+                  onClick={() => {
+                    void retryFolders();
+                    void retryBrowse();
+                  }}
+                >
+                  Try again
+                </Button>
+              }
+            />
+          ) : isLoading || browsing ? (
             viewMode === "grid" ? (
               <div className="grid grid-cols-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
                 {Array.from({ length: 12 }).map((_, i) => (
@@ -861,8 +882,13 @@ function PlaylistsPageContent() {
                 estimateItemHeight={56}
               />
             )
-          ) : playlists && playlists.length > 0 ? (
-            <EmptyFilterState message="No playlists match your filter" />
+          ) : debouncedFilter ? (
+            <EmptyState
+              title="No playlists match your filter"
+              action={
+                <Button onClick={() => setFilter("")}>Clear filter</Button>
+              }
+            />
           ) : (
             <EmptyState
               icon={ListMusic}

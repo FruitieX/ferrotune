@@ -75,6 +75,24 @@ class ServerPreferencesTest {
     )
 
     @Test
+    fun `bookmark updates retain newer remote pins and protect malformed data`() = runTest {
+        val api = CountingApi()
+        val bookmarks = LibraryBookmarks(preferences(api))
+        bookmarks.load()
+        val key = "library-pins-v1"
+        api.preferenceValues[key] = FerrotuneJson.parseToJsonElement(
+            """[{"type":"artist","id":"1","name":"Sam"}]""",
+        )
+        val album = LibraryPin("album", "1", "Blue")
+        bookmarks.toggle(album)
+        assertEquals(listOf(album, LibraryPin("artist", "1", "Sam")), bookmarks.pins.value)
+        api.preferenceValues[key] = JsonPrimitive("bad data")
+        assertTrue(runCatching { bookmarks.toggle(album) }.isFailure)
+        assertTrue(bookmarks.pins.value.isEmpty())
+        assertEquals(JsonPrimitive("bad data"), api.preferenceValues[key])
+    }
+
+    @Test
     fun `ensureLoaded reads the server once and caches the result on device`() = runTest {
         val api = CountingApi().apply { preferenceValues["key"] = JsonPrimitive("server") }
         val cache = InMemoryPreferencesCache()

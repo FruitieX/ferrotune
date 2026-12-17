@@ -1,3 +1,4 @@
+import { PinMenuItem } from "./library-pins";
 import { Link } from "react-router-dom";
 import {
   LucideIcon,
@@ -110,6 +111,8 @@ export interface AlbumMenuItemsProps {
     isStarred: boolean;
   };
   album: {
+    id: string;
+    name: string;
     artistId: string;
   };
 }
@@ -158,6 +161,10 @@ export function AlbumMenuItems({
         },
       )}
       <Separator />
+      <PinMenuItem
+        Item={Item}
+        pin={{ type: "album", id: album.id, name: album.name }}
+      />
       <Item onClick={handlers.toggleStar}>
         <Heart
           className={`w-4 h-4 mr-2 ${state.isStarred ? "fill-red-500 text-red-500" : ""}`}
@@ -191,6 +198,7 @@ export function AlbumMenuItems({
 // ===================================
 
 export interface ArtistMenuItemsProps {
+  artist: { id: string; name: string };
   components: MenuComponents;
   handlers: {
     handlePlay: () => void;
@@ -207,6 +215,7 @@ export interface ArtistMenuItemsProps {
 }
 
 export function ArtistMenuItems({
+  artist,
   components,
   handlers,
   state,
@@ -253,6 +262,10 @@ export function ArtistMenuItems({
         },
       )}
       <Separator />
+      <PinMenuItem
+        Item={Item}
+        pin={{ type: "artist", id: artist.id, name: artist.name }}
+      />
       <Item onClick={handlers.toggleStar}>
         <Heart
           className={`w-4 h-4 mr-2 ${state.isStarred ? "fill-red-500 text-red-500" : ""}`}

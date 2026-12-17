@@ -1,5 +1,8 @@
 package com.ferrotune.core.actions
 
+import androidx.compose.material.icons.filled.PushPin
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ferrotune.core.network.LibraryPin
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
@@ -175,6 +178,9 @@ fun CollectionMenuSheet(
     viewModel: CollectionActionsViewModel = hiltViewModel(),
 ) {
     val target = state.target ?: return
+    val bookmarks: LibraryBookmarksViewModel = hiltViewModel()
+    val pins by bookmarks.pins.collectAsStateWithLifecycle()
+    val pin = LibraryPin(target.sourceType, target.sourceId, target.name ?: target.sourceId)
     val actions = LocalMediaActions.current
     val starred = target.starred?.let { viewModel.starredOverrides[target.sourceId] ?: it }
     MediaActionSheet(
@@ -196,6 +202,12 @@ fun CollectionMenuSheet(
                     viewModel.resolveSongIds(target, actions::addToPlaylist)
                 },
             )
+            if (target.sourceType in setOf(CollectionSource.ALBUM, CollectionSource.ARTIST, CollectionSource.PLAYLIST, CollectionSource.SMART_PLAYLIST)) {
+                add(MediaAction(
+                    label = if (pins.any(pin::matches)) "Unpin from Home" else "Pin to Home",
+                    icon = Icons.Filled.PushPin,
+                ) { bookmarks.toggle(pin) })
+            }
             addAll(extraActions(target))
             if (starred != null) {
                 add(

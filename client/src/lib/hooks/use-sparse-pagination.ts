@@ -9,6 +9,7 @@ import {
 import { accountKey, serverConnectionAtom } from "@/lib/store/auth";
 
 interface PendingPageRequest {
+  key: string;
   id: number;
   pageIndexes: number[];
   forceRefresh: boolean;
@@ -49,6 +50,7 @@ export interface SparsePaginationResult<T, TMeta = Record<string, never>> {
   totalCount: number;
   /** Whether initial data is loading */
   isLoading: boolean;
+  isError: boolean;
   /** Whether any page is currently being fetched */
   isFetching: boolean;
   /** Request loading of items in a range (called by virtualizer) */
@@ -182,61 +184,24 @@ export function useSparsePagination<T, TMeta = Record<string, never>>({
   // Stable serialized query key for comparisons and IndexedDB cache key
   const serializedQueryKey = JSON.stringify([currentAccountKey, queryKey]);
 
-  // Reset when query key changes + try to restore from IndexedDB content cache
+  // Reset the old window before the single initial-page loader runs.
+  const restoring = useRef<string | null>(null);
   const prevSerializedKeyRef = useRef(serializedQueryKey);
   useEffect(() => {
     const keyChanged = serializedQueryKey !== prevSerializedKeyRef.current;
     if (!keyChanged) return;
 
     prevSerializedKeyRef.current = serializedQueryKey;
+    restoring.current = null;
     setPages(new Map());
-    // Don't reset totalCount or metadata - keep previous values to prevent header flicker
-    // They will be updated when new data arrives
-    fetchingPages.current.clear();
+    fetchingPages.current = new Set();
     cacheLookupPages.current.clear();
     setPendingRequest(null);
 
     setTotalCount(initialTotalCount ?? 0);
     setMetadata(null);
     setHasLoadedOnce(false);
-
-    const restoreAccountKey = currentAccountKey;
-    const restoreSerializedKey = serializedQueryKey;
-
-    // Try to restore first page from content cache for instant render
-    getCachedPageForAccount<T>(restoreAccountKey, queryKey, 0).then(
-      (cached) => {
-        if (
-          currentAccountKeyRef.current !== restoreAccountKey ||
-          prevSerializedKeyRef.current !== restoreSerializedKey
-        ) {
-          return;
-        }
-
-        if (cached) {
-          setPages(new Map([[0, cached.items]]));
-          setTotalCount(cached.total);
-          if (cached.metadata) {
-            setMetadata(cached.metadata as TMeta);
-          }
-          setHasLoadedOnce(true);
-        }
-        // Cached data should render first, then be replaced by fresh server data.
-        requestIdRef.current += 1;
-        setPendingRequest({
-          id: requestIdRef.current,
-          pageIndexes: [0],
-          forceRefresh: true,
-        });
-      },
-    );
-  }, [
-    serializedQueryKey,
-    currentAccountKey,
-    queryKey,
-    pageSize,
-    initialTotalCount,
-  ]);
+  }, [serializedQueryKey, initialTotalCount]);
 
   // Calculate which pages need to be loaded for a given range
   const getRequiredPages = (startIndex: number, endIndex: number): number[] => {
@@ -272,6 +237,7 @@ export function useSparsePagination<T, TMeta = Record<string, never>>({
 
     requestIdRef.current += 1;
     setPendingRequest({
+      key: serializedQueryKey,
       id: requestIdRef.current,
       pageIndexes: normalizedPageIndexes,
       forceRefresh,
@@ -283,7 +249,7 @@ export function useSparsePagination<T, TMeta = Record<string, never>>({
   // If React Query caches the result and we navigate away then back, the local state
   // gets reset but React Query returns cached data without calling queryFn, causing
   // the loading state to get stuck.
-  const { isLoading: _isLoading, isFetching } = useQuery({
+  const { isError, isFetching } = useQuery({
     queryKey: [
       currentAccountKey,
       ...queryKey,
@@ -306,10 +272,8 @@ export function useSparsePagination<T, TMeta = Record<string, never>>({
       const requestAccountKey = currentAccountKey;
       const requestSerializedKey = serializedQueryKey;
 
-      // Mark pages as fetching
-      requestedPages.forEach((pageIndex) =>
-        fetchingPages.current.add(pageIndex),
-      );
+      const inFlight = fetchingPages.current;
+      requestedPages.forEach((pageIndex) => inFlight.add(pageIndex));
 
       try {
         // Fetch all required pages in parallel
@@ -327,6 +291,7 @@ export function useSparsePagination<T, TMeta = Record<string, never>>({
 
         if (
           currentAccountKeyRef.current !== requestAccountKey ||
+          fetchingPages.current !== inFlight ||
           prevSerializedKeyRef.current !== requestSerializedKey
         ) {
           return null;
@@ -371,18 +336,19 @@ export function useSparsePagination<T, TMeta = Record<string, never>>({
           });
         }
 
-        return results;
-      } finally {
-        // Clear fetching state
-        requestedPages.forEach((pageIndex) =>
-          fetchingPages.current.delete(pageIndex),
-        );
+        // Keep the failed request mounted so React Query can retry and expose
+        // its error. Switching to the idle key here would lose that state.
         setPendingRequest((current) =>
           current?.id === request.id ? null : current,
         );
+        return results;
+      } finally {
+        // Clear fetching state
+        requestedPages.forEach((pageIndex) => inFlight.delete(pageIndex));
       }
     },
-    enabled: enabled && pendingRequest !== null,
+    enabled: enabled && pendingRequest?.key === serializedQueryKey,
+    retry: 1,
     staleTime: 0, // Always refetch - our local `pages` Map is the real cache
     gcTime: 0, // Don't keep old results in memory
   });
@@ -494,7 +460,7 @@ export function useSparsePagination<T, TMeta = Record<string, never>>({
     // Don't reset metadata - keep previous values to prevent header flicker
     setTotalCount(0);
     setHasLoadedOnce(false);
-    fetchingPages.current.clear();
+    fetchingPages.current = new Set();
     cacheLookupPages.current.clear();
     setPendingRequest(null);
     // Clear content cache for this query key
@@ -502,6 +468,7 @@ export function useSparsePagination<T, TMeta = Record<string, never>>({
     // Trigger a refetch of the first page
     requestIdRef.current += 1;
     setPendingRequest({
+      key: serializedQueryKey,
       id: requestIdRef.current,
       pageIndexes: [0],
       forceRefresh: true,
@@ -536,7 +503,14 @@ export function useSparsePagination<T, TMeta = Record<string, never>>({
   // Load initial page when we haven't loaded any data yet
   // This triggers on mount and after query key changes (which resets hasLoadedOnce)
   useEffect(() => {
-    if (enabled && !hasLoadedOnce && pages.size === 0) {
+    if (
+      enabled &&
+      !pendingRequest &&
+      !hasLoadedOnce &&
+      pages.size === 0 &&
+      restoring.current !== serializedQueryKey
+    ) {
+      restoring.current = serializedQueryKey;
       // Try to restore from content cache before network fetch
       const restoreAccountKey = currentAccountKey;
       const restoreSerializedKey = serializedQueryKey;
@@ -550,7 +524,7 @@ export function useSparsePagination<T, TMeta = Record<string, never>>({
             return;
           }
 
-          if (cached && restoreSerializedKey === prevSerializedKeyRef.current) {
+          if (cached) {
             setPages(new Map([[0, cached.items]]));
             setTotalCount(cached.total);
             if (cached.metadata) {
@@ -561,6 +535,7 @@ export function useSparsePagination<T, TMeta = Record<string, never>>({
           // Always trigger network fetch for fresh data
           requestIdRef.current += 1;
           setPendingRequest({
+            key: serializedQueryKey,
             id: requestIdRef.current,
             pageIndexes: [0],
             forceRefresh: true,
@@ -570,6 +545,7 @@ export function useSparsePagination<T, TMeta = Record<string, never>>({
     }
   }, [
     enabled,
+    pendingRequest,
     hasLoadedOnce,
     pages.size,
     pageSize,
@@ -581,7 +557,8 @@ export function useSparsePagination<T, TMeta = Record<string, never>>({
   return {
     items,
     totalCount,
-    isLoading: !hasLoadedOnce,
+    isLoading: !hasLoadedOnce && !isError,
+    isError,
     isFetching,
     ensureRange,
     refresh,

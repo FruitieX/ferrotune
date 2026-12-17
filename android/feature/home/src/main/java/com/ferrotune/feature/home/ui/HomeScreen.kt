@@ -1,5 +1,8 @@
 package com.ferrotune.feature.home.ui
 
+import com.ferrotune.core.actions.LibraryBookmarksViewModel
+import androidx.compose.material3.InputChip
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -118,6 +121,9 @@ fun HomeScreen(
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val bookmarks: LibraryBookmarksViewModel = hiltViewModel()
+    val pins by bookmarks.pins.collectAsStateWithLifecycle()
+    val actions = LocalMediaActions.current
     var accountMenuOpen by remember { mutableStateOf(false) }
     val songMenu = rememberSongMenuState()
     val collectionMenu = rememberCollectionMenuState()
@@ -148,6 +154,32 @@ fun HomeScreen(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
             ) {
+                if (pins.isNotEmpty()) {
+                    item(key = "library-pins") {
+                        Text("Pinned", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp))
+                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(pins, key = { "${it.type}:${it.id}" }) { pin ->
+                                InputChip(
+                                    selected = false,
+                                    onClick = {
+                                        when (pin.type) {
+                                            "album" -> actions.openAlbum(pin.id)
+                                            "artist" -> actions.openArtist(pin.id)
+                                            "playlist" -> actions.openPlaylist(pin.id)
+                                            "smartPlaylist" -> actions.openSmartPlaylist(pin.id)
+                                        }
+                                    },
+                                    label = { Text(pin.name, maxLines = 1) },
+                                    trailingIcon = {
+                                        IconButton(onClick = { bookmarks.toggle(pin) }) {
+                                            Icon(Icons.Filled.Close, contentDescription = "Unpin ${pin.name} from Home")
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
                 if (state.visibleTiles.isNotEmpty()) {
                     item(key = "tiles") {
                         QuickTiles(

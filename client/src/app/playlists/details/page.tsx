@@ -1,3 +1,4 @@
+import { PinMenuItem } from "@/components/shared/library-pins";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useState, useEffect, Suspense } from "react";
 import { useIsMounted } from "@/lib/hooks/use-is-mounted";
@@ -54,7 +55,7 @@ import {
 import { usePlaylistCoverUrl } from "@/components/shared/playlist-cover";
 import { DetailHeader } from "@/components/shared/detail-header";
 import { ActionBar } from "@/components/shared/action-bar";
-import { EmptyState, EmptyFilterState } from "@/components/shared/empty-state";
+import { EmptyState } from "@/components/shared/empty-state";
 import {
   SongListToolbar,
   SongListMobileMenu,
@@ -189,6 +190,7 @@ function PlaylistDetailContent() {
     entries: allEntries,
     metadata: playlist,
     isLoading,
+    isError,
     ensureRange,
     refresh: refreshPlaylistData,
     moveEntry: moveOnlineEntry,
@@ -1013,6 +1015,15 @@ function PlaylistDetailContent() {
     );
   }
 
+  if (isError && !isOfflineMode) {
+    return (
+      <EmptyState
+        title="Couldn’t load playlist"
+        action={<Button onClick={refreshPlaylistData}>Try again</Button>}
+      />
+    );
+  }
+
   if (!playlistId) {
     return null;
   }
@@ -1139,6 +1150,12 @@ function PlaylistDetailContent() {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
+              {playlist && (
+                <PinMenuItem
+                  Item={DropdownMenuItem}
+                  pin={{ type: "playlist", id: playlist.id, name: displayName }}
+                />
+              )}
               {canModify && (
                 <DropdownMenuItem onClick={() => setEditDialogOpen(true)}>
                   <Pencil className="w-4 h-4 mr-2" />
@@ -1219,12 +1236,22 @@ function PlaylistDetailContent() {
             />
             {reorder.overlay}
           </>
-        ) : totalEntries > 0 ? (
-          <EmptyFilterState message="No songs match your filter" />
+        ) : debouncedFilter.trim() ? (
+          <EmptyState
+            title="No songs match your filter"
+            action={<Button onClick={() => setFilter("")}>Clear filter</Button>}
+          />
         ) : (
           <EmptyState
             icon={ListMusic}
             title="This playlist is empty"
+            action={
+              canModify && (
+                <Button onClick={() => setAddSongDialogOpen(true)}>
+                  Add songs
+                </Button>
+              )
+            }
             description="Add songs to this playlist to see them here."
           />
         )}

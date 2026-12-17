@@ -49,6 +49,7 @@ export interface PlaylistSparsePaginationResult {
   totalCount: number;
   /** Whether initial data is loading */
   isLoading: boolean;
+  isError: boolean;
   /** Whether any page is currently being fetched */
   isFetching: boolean;
   /** Request loading of items in a range (called by virtualizer) */
@@ -78,6 +79,7 @@ export function usePlaylistSparsePagination({
     items: entries,
     totalCount,
     isLoading,
+    isError,
     isFetching,
     ensureRange,
     refresh,
@@ -119,6 +121,7 @@ export function usePlaylistSparsePagination({
     metadata,
     totalCount,
     isLoading,
+    isError,
     isFetching,
     ensureRange,
     refresh,

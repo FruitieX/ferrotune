@@ -12,7 +12,6 @@ import {
   libraryFilterAtom,
   libraryArtistSortAtom,
   advancedFiltersAtom,
-  hasActiveFiltersAtom,
   libraryArtistColumnVisibilityAtom,
 } from "@/lib/store/ui";
 import { startQueueAtom, addToQueueAtom } from "@/lib/store/server-queue";
@@ -31,7 +30,7 @@ import {
 } from "@/components/shared/virtualized-grid";
 import { BulkActionsBar } from "@/components/shared/bulk-actions-bar";
 import { ArtistListHeader } from "@/components/shared/song-list-header";
-import { EmptyState } from "@/components/shared/empty-state";
+import { LibraryState } from "@/components/shared/library-state";
 
 const PAGE_SIZE = 50;
 
@@ -44,7 +43,6 @@ export default function ArtistsPage() {
   const sortConfig = useAtomValue(libraryArtistSortAtom);
   const debouncedFilter = useDebounce(filter, 300);
   const advancedFilters = useAtomValue(advancedFiltersAtom);
-  const hasActiveFilters = useAtomValue(hasActiveFiltersAtom);
   const startQueue = useSetAtom(startQueueAtom);
   const addToQueue = useSetAtom(addToQueueAtom);
   const columnVisibility = useAtomValue(libraryArtistColumnVisibilityAtom);
@@ -60,6 +58,8 @@ export default function ArtistsPage() {
     isLoading,
     isFetching: _isFetching,
     ensureRange,
+    isError,
+    refresh,
   } = useSparsePagination<Artist>({
     queryKey: [
       "artists",
@@ -295,13 +295,11 @@ export default function ArtistsPage() {
           </>
         )
       ) : (
-        <EmptyState
+        <LibraryState
+          kind="artists"
           icon={User}
-          title={
-            debouncedFilter || hasActiveFilters
-              ? "No artists match your filters"
-              : "No artists in your library"
-          }
+          failed={isError}
+          retry={refresh}
         />
       )}
 

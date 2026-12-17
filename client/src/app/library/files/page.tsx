@@ -119,6 +119,7 @@ function FilesPageContent() {
   const addToQueue = useSetAtom(addToQueueAtom);
 
   // Use shared atoms from layout header
+  const clearFilter = useSetAtom(libraryFilterAtom);
   const libraryFilter = useAtomValue(libraryFilterAtom);
   const debouncedFilter = useDebounce(libraryFilter, 300);
   const applySearchTermsToQueue = useAtomValue(applySearchTermsToQueueAtom);
@@ -131,7 +132,12 @@ function FilesPageContent() {
   const [addToPlaylistOpen, setAddToPlaylistOpen] = useState(false);
 
   // Fetch accessible libraries for root view
-  const { data: librariesData, isLoading: librariesLoading } = useQuery({
+  const {
+    data: librariesData,
+    isLoading: librariesLoading,
+    isError: librariesFailed,
+    refetch: retryLibraries,
+  } = useQuery({
     queryKey: ["libraries"],
     queryFn: async () => {
       const client = getClient();
@@ -143,43 +149,50 @@ function FilesPageContent() {
   });
 
   // Fetch directory contents with pagination (only when libraryId is provided)
-  const { data, isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } =
-    useInfiniteQuery({
-      queryKey: [
-        "directory-paged",
-        libraryId,
-        pathParam,
-        sortConfig.field,
-        sortConfig.direction,
-        debouncedFilter,
-      ],
-      queryFn: async ({ pageParam = 0 }) => {
-        const client = getClient();
-        if (!client) throw new Error("Not connected");
-        return client.getDirectoryPaged({
-          libraryId: libraryId!,
-          path: pathParam || null,
-          count: PAGE_SIZE,
-          offset: pageParam,
-          sort: sortConfig.field,
-          sortDir: sortConfig.direction,
-          filter: debouncedFilter || null,
-          foldersOnly: null,
-          filesOnly: null,
-          inlineImages: "small",
-        });
-      },
-      getNextPageParam: (lastPage, allPages) => {
-        const loadedCount = allPages.reduce(
-          (sum, page) => sum + page.children.length,
-          0,
-        );
-        return loadedCount < lastPage.total ? loadedCount : undefined;
-      },
-      initialPageParam: 0,
-      enabled: isReady && isConnected && libraryId !== null,
-      staleTime: 60 * 1000,
-    });
+  const {
+    data,
+    isLoading,
+    isError,
+    refetch,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useInfiniteQuery({
+    queryKey: [
+      "directory-paged",
+      libraryId,
+      pathParam,
+      sortConfig.field,
+      sortConfig.direction,
+      debouncedFilter,
+    ],
+    queryFn: async ({ pageParam = 0 }) => {
+      const client = getClient();
+      if (!client) throw new Error("Not connected");
+      return client.getDirectoryPaged({
+        libraryId: libraryId!,
+        path: pathParam || null,
+        count: PAGE_SIZE,
+        offset: pageParam,
+        sort: sortConfig.field,
+        sortDir: sortConfig.direction,
+        filter: debouncedFilter || null,
+        foldersOnly: null,
+        filesOnly: null,
+        inlineImages: "small",
+      });
+    },
+    getNextPageParam: (lastPage, allPages) => {
+      const loadedCount = allPages.reduce(
+        (sum, page) => sum + page.children.length,
+        0,
+      );
+      return loadedCount < lastPage.total ? loadedCount : undefined;
+    },
+    initialPageParam: 0,
+    enabled: isReady && isConnected && libraryId !== null,
+    staleTime: 60 * 1000,
+  });
 
   // Flatten all pages
   const allItems = data?.pages.flatMap((page) => page.children) ?? [];
@@ -451,7 +464,12 @@ function FilesPageContent() {
         </div>
 
         <div className="px-4 lg:px-6 pb-24">
-          {librariesLoading ? (
+          {librariesFailed ? (
+            <div className="text-center py-12">
+              <p>Couldn’t load music folders</p>
+              <Button onClick={() => void retryLibraries()}>Try again</Button>
+            </div>
+          ) : librariesLoading ? (
             <div className="space-y-2">
               {Array.from({ length: 3 }).map((_, i) => (
                 <Skeleton key={i} className="h-14 w-full rounded-lg" />
@@ -461,9 +479,17 @@ function FilesPageContent() {
             <div className="text-center py-12 text-muted-foreground">
               <Library className="w-12 h-12 mx-auto mb-4 opacity-50" />
               {debouncedFilter ? (
-                <p>No libraries match &quot;{debouncedFilter}&quot;</p>
+                <>
+                  <p>No libraries match &quot;{debouncedFilter}&quot;</p>
+                  <Button onClick={() => clearFilter("")}>Clear filter</Button>
+                </>
               ) : (
-                <p>No music libraries available</p>
+                <>
+                  <p>No music libraries available</p>
+                  <Button asChild>
+                    <Link to="/import">Manage music</Link>
+                  </Button>
+                </>
               )}
             </div>
           ) : (
@@ -584,7 +610,12 @@ function FilesPageContent() {
           selectedIds.size > 0 && "select-none",
         )}
       >
-        {isLoading && allItems.length === 0 ? (
+        {isError && allItems.length === 0 ? (
+          <div className="text-center py-12">
+            <p>Couldn’t load directory</p>
+            <Button onClick={() => void refetch()}>Try again</Button>
+          </div>
+        ) : isLoading && allItems.length === 0 ? (
           <div className="space-y-1">
             {Array.from({ length: 10 }).map((_, i) => (
               <FileRowSkeleton key={i} />
@@ -598,6 +629,13 @@ function FilesPageContent() {
                 ? "No matching items"
                 : "This directory is empty"}
             </p>
+            {debouncedFilter ? (
+              <Button onClick={() => clearFilter("")}>Clear filter</Button>
+            ) : (
+              <Button asChild>
+                <Link to="/library/files">Browse music folders</Link>
+              </Button>
+            )}
           </div>
         ) : (
           <DirectoryContents

@@ -29,7 +29,7 @@ import { SongRow, SongRowSkeleton } from "@/components/browse/song-row";
 import { VirtualizedList } from "@/components/shared/virtualized-grid";
 import { BulkActionsBar } from "@/components/shared/bulk-actions-bar";
 import { SongListHeader } from "@/components/shared/song-list-header";
-import { EmptyState } from "@/components/shared/empty-state";
+import { LibraryState } from "@/components/shared/library-state";
 
 const PAGE_SIZE = 50;
 
@@ -62,6 +62,8 @@ export default function SongsPage() {
     isLoading,
     isFetching: _isFetching,
     ensureRange,
+    isError,
+    refresh,
   } = useSparsePagination<Song>({
     queryKey: [
       "songs",
@@ -248,13 +250,11 @@ export default function SongsPage() {
           />
         </>
       ) : (
-        <EmptyState
+        <LibraryState
+          kind="songs"
           icon={Music}
-          title={
-            debouncedFilter
-              ? "No songs match your filter"
-              : "No songs in your library"
-          }
+          failed={isError}
+          retry={refresh}
         />
       )}
 

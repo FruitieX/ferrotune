@@ -1,3 +1,4 @@
+import { LibraryPins } from "@/components/shared/library-pins";
 import { Link, useNavigate } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
@@ -2201,6 +2202,7 @@ export default function HomePage() {
           </section>
         ) : (
           <>
+            <LibraryPins />
             <HomeQuickTiles
               tiles={homeTiles}
               homeSections={normalizedHomeSections}

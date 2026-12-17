@@ -193,6 +193,12 @@ test.describe("Command palette and media focus", () => {
     const title = await first.getAttribute("aria-description");
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("player-bar")).toContainText(title!);
+    // The title updates before the audio element starts playing.
+    await expect(
+      page
+        .getByTestId("player-bar")
+        .getByRole("button", { name: "Pause", exact: true }),
+    ).toBeVisible();
     await expect(first).toBeFocused();
     await page.keyboard.press("Space");
     await expect(

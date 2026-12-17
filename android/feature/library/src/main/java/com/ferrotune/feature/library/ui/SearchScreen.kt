@@ -19,6 +19,9 @@ import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import kotlinx.coroutines.flow.combine
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -73,6 +76,7 @@ import com.ferrotune.core.network.generated.SearchParams
 import com.ferrotune.core.network.generated.SongResponse
 import com.ferrotune.feature.library.data.LIBRARY_PAGE_SIZE
 import com.ferrotune.feature.library.data.LibraryRepository
+import com.ferrotune.feature.library.data.LibraryFilters
 import com.ferrotune.core.network.generated.SongSortField
 import com.ferrotune.feature.library.data.SortDir
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -106,7 +110,16 @@ enum class SearchTab(val label: String) {
 data class SearchUiState(
     val query: String = "",
     val tab: SearchTab = SearchTab.ALL,
-)
+    val filters: LibraryFilters = LibraryFilters.NONE,
+) {
+    val active get() = query.isNotBlank() || filters.isActive
+    val term get() = query.trim().ifEmpty { if (filters.isActive) "*" else "" }
+    val tabs get() = when {
+        filters != filters.forAlbums() -> listOf(SearchTab.ALL, SearchTab.SONGS)
+        filters.isActive -> SearchTab.entries.filterNot { it == SearchTab.GENRES }
+        else -> SearchTab.entries
+    }
+}
 
 /** "All" tab results: previews plus totals for the tab labels. */
 sealed interface SearchOverview {
@@ -128,23 +141,26 @@ class SearchViewModel @Inject constructor(
     val uiState: StateFlow<SearchUiState> = state
 
     private val debouncedQuery = state
-        .map { it.query.trim() }
-        .debounce { if (it.isEmpty()) 0L else SEARCH_DEBOUNCE_MS }
+        .map { it.copy(tab = SearchTab.ALL) }
+        .debounce { if (!it.active) 0L else SEARCH_DEBOUNCE_MS }
         .distinctUntilChanged()
 
     private var allGenres: List<GenreResponse>? = null
 
-    val overview: StateFlow<SearchOverview> = debouncedQuery
+    private val retryCount = MutableStateFlow(0)
+    fun retry() = retryCount.update { it + 1 }
+
+    val overview: StateFlow<SearchOverview> = combine(debouncedQuery, retryCount) { query, _ -> query }
         .flatMapLatest { query ->
-            if (query.isEmpty()) {
+            if (!query.active) {
                 flowOf(SearchOverview.Idle)
             } else {
                 flowOf(query).mapLatest { q ->
                     runCatching {
-                        val genres = allGenres ?: repository.genres().also { allGenres = it }
+                        val genres = if (q.filters.isActive) emptyList() else allGenres ?: repository.genres().also { allGenres = it }
                         SearchOverview.Loaded(
-                            content = repository.searchOverview(q),
-                            genres = genres.filter { it.value.contains(q, ignoreCase = true) },
+                            content = repository.searchOverview(q.term, q.filters),
+                            genres = genres.filter { it.value.contains(q.term, ignoreCase = true) },
                         )
                     }.getOrElse { SearchOverview.Failed(it.message ?: "Search failed") }
                 }
@@ -152,27 +168,32 @@ class SearchViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SearchOverview.Idle)
 
-    val songs: Flow<PagingData<SongResponse>> = debouncedQuery.pagedFor { repository.songs(query = it) }
-    val albums: Flow<PagingData<AlbumResponse>> = debouncedQuery.pagedFor { repository.albums(query = it) }
-    val artists: Flow<PagingData<ArtistResponse>> = debouncedQuery.pagedFor { repository.artists(query = it) }
+    val songs: Flow<PagingData<SongResponse>> = debouncedQuery.pagedFor { repository.songs(query = it.term, filters = it.filters) }
+    val albums: Flow<PagingData<AlbumResponse>> = debouncedQuery.pagedFor { repository.albums(query = it.term, filters = it.filters) }
+    val artists: Flow<PagingData<ArtistResponse>> = debouncedQuery.pagedFor { repository.artists(query = it.term, filters = it.filters) }
 
-    private fun <T : Any> Flow<String>.pagedFor(
-        source: (String) -> androidx.paging.PagingSource<Int, T>,
+    private fun <T : Any> Flow<SearchUiState>.pagedFor(
+        source: (SearchUiState) -> androidx.paging.PagingSource<Int, T>,
     ): Flow<PagingData<T>> = flatMapLatest { query ->
-        if (query.isEmpty()) {
+        if (!query.active) {
             flowOf(PagingData.empty())
         } else {
             Pager(PagingConfig(pageSize = LIBRARY_PAGE_SIZE)) { source(query) }.flow
         }
     }.cachedIn(viewModelScope)
 
-    fun onQueryChange(query: String) = state.update { it.copy(query = query) }
+    fun onQueryChange(query: String) = state.update { it.copy(query = query, tab = SearchTab.ALL) }
+
+    fun applySaved(query: String, filters: LibraryFilters) {
+        state.value = SearchUiState(query = query, filters = filters)
+    }
 
     fun selectTab(tab: SearchTab) = state.update { it.copy(tab = tab) }
 
     /** Plays the song results (title order, like the list) from [songId]. */
     fun playSong(songId: String, position: Int) {
-        val query = state.value.query.trim()
+        val current = state.value
+        val query = current.term
         if (query.isEmpty()) return
         viewModelScope.launch {
             runCatching {
@@ -180,7 +201,7 @@ class SearchViewModel @Inject constructor(
                     QueueStartSpec(
                         sourceType = "search",
                         sourceName = "Search: $query",
-                        filters = mapOf("query" to JsonPrimitive(query)),
+                        filters = current.filters.toQueueFilters() + ("query" to JsonPrimitive(query)),
                         sort = queueSort(SongSortField.NAME.apiValue, SortDir.ASC.apiValue),
                         startSongId = songId,
                         startIndex = position,
@@ -232,10 +253,10 @@ fun SearchScreen(
                     onSelectAll = {
                         actionsViewModel.loadAllIds(
                             searchParams = SearchParams(
-                                query = state.query.trim(),
+                                query = state.term,
                                 songSort = SongSortField.NAME.apiValue,
                                 songSortDir = SortDir.ASC.apiValue,
-                            ),
+                            ).let(state.filters::applyTo),
                             onLoaded = selection::replace,
                         )
                     },
@@ -248,21 +269,28 @@ fun SearchScreen(
                         .background(MaterialTheme.colorScheme.background)
                         .statusBarsPadding(),
                 ) {
-                    SearchField(
-                        value = state.query,
-                        onValueChange = {
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        SearchField(
+                            value = state.query,
+                            onValueChange = {
+                                selection.clear()
+                                viewModel.onQueryChange(it)
+                            },
+                            placeholder = "Search for artists, albums, or songs...",
+                            autoFocus = state.query.isEmpty(),
+                            modifier = Modifier.weight(1f).padding(start = 16.dp, top = 12.dp, bottom = 12.dp),
+                        )
+                        SavedViews(state.query, filters = state.filters) { text, filters ->
                             selection.clear()
-                            viewModel.onQueryChange(it)
-                        },
-                        placeholder = "Search for artists, albums, or songs...",
-                        autoFocus = state.query.isEmpty(),
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                    )
-                    if (state.query.isNotBlank()) {
+                            viewModel.applySaved(text, filters)
+                        }
+                    }
+                    ActiveFilterChips(state.filters, FilterScope.SONGS, onChange = { viewModel.applySaved(state.query, it) })
+                    if (state.active) {
                         PillTabRow(
-                            tabs = SearchTab.entries.map { tab -> PillTab(tab.label, loaded.countFor(tab)) },
-                            selectedIndex = state.tab.ordinal,
-                            onSelect = { viewModel.selectTab(SearchTab.entries[it]) },
+                            tabs = state.tabs.map { tab -> PillTab(tab.label, loaded.countFor(tab)) },
+                            selectedIndex = state.tabs.indexOf(state.tab),
+                            onSelect = { viewModel.selectTab(state.tabs[it]) },
                             modifier = Modifier.padding(bottom = 12.dp),
                         )
                     }
@@ -287,7 +315,7 @@ fun SearchScreen(
                 .padding(padding),
         ) {
             when {
-                state.query.isBlank() -> item(key = "idle") {
+                !state.active -> item(key = "idle") {
                     EmptyState(
                         message = "Search your library",
                         icon = Icons.Filled.Search,
@@ -297,6 +325,8 @@ fun SearchScreen(
 
                 state.tab == SearchTab.ALL -> overviewItems(
                     overview = overview,
+                    retry = viewModel::retry,
+                    clear = { viewModel.applySaved("", LibraryFilters.NONE) },
                     columns = columns,
                     nowPlaying = nowPlaying,
                     songMenu = songMenu,
@@ -364,6 +394,8 @@ private fun SearchOverview.Loaded?.countFor(tab: SearchTab): Long? {
 
 private fun LazyListScope.overviewItems(
     overview: SearchOverview,
+    retry: () -> Unit,
+    clear: () -> Unit,
     columns: Int,
     nowPlaying: NowPlaying,
     songMenu: SongMenuState,
@@ -379,7 +411,7 @@ private fun LazyListScope.overviewItems(
         }
 
         is SearchOverview.Failed -> item(key = "overview-error") {
-            EmptyState(message = overview.message, icon = Icons.Filled.SearchOff)
+            EmptyState(message = overview.message, icon = Icons.Filled.SearchOff, action = { TextButton(onClick = retry) { Text("Try again") } })
         }
 
         is SearchOverview.Loaded -> {
@@ -390,6 +422,7 @@ private fun LazyListScope.overviewItems(
                         message = "No results found",
                         icon = Icons.Filled.SearchOff,
                         description = "Try a different search term",
+                        action = { TextButton(onClick = clear) { Text("Clear search") } },
                     )
                 }
                 return

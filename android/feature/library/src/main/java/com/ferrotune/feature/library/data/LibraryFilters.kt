@@ -1,5 +1,6 @@
 package com.ferrotune.feature.library.data
 
+import kotlinx.serialization.Serializable
 import com.ferrotune.core.network.generated.SearchParams
 import com.ferrotune.core.network.generated.SmartPlaylistConditionApi
 import java.util.Locale
@@ -9,9 +10,10 @@ import kotlinx.serialization.json.JsonPrimitive
 /**
  * Web `AdvancedFilters` for the library views: optional ranges and flags the
  * server applies to search/browse and to queue materialization. Not
- * persisted, like the web atom. Durations are seconds, bitrates kbps, and
+ * persisted until the user saves a preset. Durations are seconds, bitrates kbps, and
  * dates `YYYY-MM-DD`.
  */
+@Serializable
 data class LibraryFilters(
     val minYear: Int? = null,
     val maxYear: Int? = null,
@@ -35,6 +37,10 @@ data class LibraryFilters(
     val missingCoverArt: Boolean = false,
     val shuffleExcludedOnly: Boolean = false,
     val disabledOnly: Boolean = false,
+    val musicFolderId: Long? = null,
+    val artistFilter: String? = null,
+    val titleFilter: String? = null,
+    val albumFilter: String? = null,
 ) {
     val isActive: Boolean get() = this != NONE
 
@@ -46,6 +52,8 @@ data class LibraryFilters(
         minRating = minRating,
         maxRating = maxRating,
         starredOnly = starredOnly,
+        musicFolderId = musicFolderId,
+        artistFilter = artistFilter,
     )
 
     /** The fields the web artists view sends (rating, favorites). */
@@ -53,6 +61,8 @@ data class LibraryFilters(
         minRating = minRating,
         maxRating = maxRating,
         starredOnly = starredOnly,
+        musicFolderId = musicFolderId,
+        artistFilter = artistFilter,
     )
 
     /** Adds these filters to [params]; a favorites-only request stays favorites-only. */
@@ -79,6 +89,10 @@ data class LibraryFilters(
         missingCoverArt = missingCoverArt.takeIf { it },
         shuffleExcludedOnly = shuffleExcludedOnly.takeIf { it },
         disabledOnly = disabledOnly.takeIf { it },
+        musicFolderId = musicFolderId ?: params.musicFolderId,
+        artistFilter = artistFilter ?: params.artistFilter,
+        titleFilter = titleFilter ?: params.titleFilter,
+        albumFilter = albumFilter ?: params.albumFilter,
     )
 
     /** Queue `filters` entries, so playback materializes the filtered list (web spreads them in). */
@@ -105,6 +119,10 @@ data class LibraryFilters(
         if (missingCoverArt) put("missingCoverArt", JsonPrimitive(true))
         if (shuffleExcludedOnly) put("shuffleExcludedOnly", JsonPrimitive(true))
         if (disabledOnly) put("disabledOnly", JsonPrimitive(true))
+        musicFolderId?.let { put("musicFolderId", JsonPrimitive(it)) }
+        artistFilter?.let { put("artistFilter", JsonPrimitive(it)) }
+        titleFilter?.let { put("titleFilter", JsonPrimitive(it)) }
+        albumFilter?.let { put("albumFilter", JsonPrimitive(it)) }
     }
 
     /**
@@ -139,6 +157,10 @@ data class LibraryFilters(
 
     /** One removable chip per active filter (web `ActiveFilterBadges`). */
     fun badges(): List<FilterBadge> = buildList {
+        musicFolderId?.let { add(FilterBadge("Library: $it", copy(musicFolderId = null))) }
+        artistFilter?.let { add(FilterBadge("Artist: $it", copy(artistFilter = null))) }
+        titleFilter?.let { add(FilterBadge("Title: $it", copy(titleFilter = null))) }
+        albumFilter?.let { add(FilterBadge("Album: $it", copy(albumFilter = null))) }
         range("Year", minYear, maxYear) { copy(minYear = null, maxYear = null) }
         genre?.let { add(FilterBadge("Genre: $it", copy(genre = null))) }
         range("Duration", minDuration?.let(::formatSeconds), maxDuration?.let(::formatSeconds)) {

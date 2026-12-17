@@ -30,7 +30,7 @@ import {
 } from "@/components/shared/virtualized-grid";
 import { BulkActionsBar } from "@/components/shared/bulk-actions-bar";
 import { AlbumListHeader } from "@/components/shared/song-list-header";
-import { EmptyState } from "@/components/shared/empty-state";
+import { LibraryState } from "@/components/shared/library-state";
 
 const PAGE_SIZE = 50;
 
@@ -64,6 +64,8 @@ export default function AlbumsPage() {
     isLoading,
     isFetching: _isFetching,
     ensureRange,
+    isError,
+    refresh,
   } = useSparsePagination<Album>({
     queryKey: [
       "albums",
@@ -304,13 +306,11 @@ export default function AlbumsPage() {
           </>
         )
       ) : (
-        <EmptyState
+        <LibraryState
+          kind="albums"
           icon={Music}
-          title={
-            debouncedFilter
-              ? "No albums match your filter"
-              : "No albums in your library"
-          }
+          failed={isError}
+          retry={refresh}
         />
       )}
 

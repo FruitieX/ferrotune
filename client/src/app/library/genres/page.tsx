@@ -27,7 +27,7 @@ import {
   GenreRowSkeleton,
 } from "@/components/browse/genre-card";
 import { BulkActionsBar } from "@/components/shared/bulk-actions-bar";
-import { EmptyState } from "@/components/shared/empty-state";
+import { LibraryState } from "@/components/shared/library-state";
 import type { Genre } from "@/lib/api/types";
 import type { GenreSortField } from "@/lib/api/generated";
 
@@ -52,7 +52,12 @@ export default function GenresPage() {
   } = useVirtualizedScrollRestoration("main-scroll-container", viewMode);
 
   // Fetch genres, filtered by name on the server
-  const { data: genresData, isLoading } = useQuery({
+  const {
+    data: genresData,
+    isLoading,
+    isError,
+    refetch: refresh,
+  } = useQuery({
     queryKey: [
       "genres",
       debouncedFilter.trim(),
@@ -210,11 +215,11 @@ export default function GenresPage() {
           />
         )
       ) : (
-        <EmptyState
+        <LibraryState
+          kind="genres"
           icon={Tag}
-          title={
-            debouncedFilter ? "No genres match your filter" : "No genres found"
-          }
+          failed={isError}
+          retry={refresh}
         />
       )}
 

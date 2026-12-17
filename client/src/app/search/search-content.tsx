@@ -1,3 +1,4 @@
+import { SavedViews } from "@/components/shared/saved-views";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useState, useEffect, useRef } from "react";
 import { useSetAtom, useAtom, useAtomValue } from "jotai";
@@ -191,6 +192,8 @@ export function SearchPageContent() {
     data: searchResults,
     isLoading,
     isFetching,
+    isError,
+    refetch,
   } = useQuery({
     queryKey: ["search", debouncedQuery, advancedFilters],
     queryFn: async () => {
@@ -262,11 +265,24 @@ export function SearchPageContent() {
     enabled: searchEnabled && activeTab === "artists" && !songOnlyFilters,
   });
 
+  const activePages =
+    activeTab === "songs"
+      ? songPages
+      : activeTab === "albums"
+        ? albumPages
+        : activeTab === "artists"
+          ? artistPages
+          : null;
   const nameQuery = debouncedQuery.trim();
   const nameSearchEnabled = isReady && !isOfflineMode && nameQuery.length >= 2;
 
   // Genres and playlists are matched by name on the server
-  const { data: genres = [] } = useQuery({
+  const {
+    data: genres = [],
+    isLoading: loadingGenres,
+    isError: genreError,
+    refetch: retryGenres,
+  } = useQuery({
     queryKey: ["genres", nameQuery],
     queryFn: async () => {
       const client = getClient();
@@ -278,7 +294,12 @@ export function SearchPageContent() {
     staleTime: 60000,
   });
 
-  const { data: playlistItems = [] } = useQuery({
+  const {
+    data: playlistItems = [],
+    isLoading: loadingPlaylists,
+    isError: playlistError,
+    refetch: retryPlaylists,
+  } = useQuery({
     queryKey: ["playlistBrowse", "search", nameQuery],
     queryFn: async () => {
       const client = getClient();
@@ -351,7 +372,10 @@ export function SearchPageContent() {
                 type="text"
                 placeholder="Search for artists, albums, or songs..."
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setActiveTab("all");
+                }}
                 onFocus={() => setShowHistory(true)}
                 onBlur={() => {
                   // Delay to allow clicking on history items
@@ -403,6 +427,16 @@ export function SearchPageContent() {
                   );
                 })()}
             </div>
+            {!isOfflineMode && (
+              <SavedViews
+                scope="search"
+                query={query}
+                onApply={(value) => {
+                  setQuery(value);
+                  setActiveTab("all");
+                }}
+              />
+            )}
             {!isOfflineMode && <AdvancedFilterDialog className="h-10 w-10" />}
           </div>
         </div>
@@ -437,10 +471,38 @@ export function SearchPageContent() {
           <div className="py-20 text-center text-muted-foreground">
             Type at least 2 characters to search
           </div>
-        ) : isLoading ? (
+        ) : isLoading ||
+          (!hasResults && (loadingGenres || loadingPlaylists)) ? (
           <SearchSkeleton />
+        ) : isError ||
+          activePages?.isError ||
+          (genreError && (!hasResults || activeTab === "genres")) ||
+          (playlistError && (!hasResults || activeTab === "playlists")) ? (
+          <div className="text-center py-16 space-y-3">
+            <p role="alert">Couldn’t load search results</p>
+            <Button
+              onClick={() => {
+                if (isError) void refetch();
+                if (activePages?.isError) activePages.refresh();
+                if (nameSearchEnabled) {
+                  if (genreError) void retryGenres();
+                  if (playlistError) void retryPlaylists();
+                }
+              }}
+            >
+              Try again
+            </Button>
+          </div>
         ) : !hasResults ? (
-          <NoResults query={debouncedQuery} />
+          <NoResults
+            query={debouncedQuery}
+            clear={() => {
+              setQuery("");
+              setAdvancedFilters({});
+              setActiveTab("all");
+              inputRef.current?.focus();
+            }}
+          />
         ) : (
           <Tabs
             value={activeTab}
@@ -727,7 +789,7 @@ function EmptySearch() {
   );
 }
 
-function NoResults({ query }: { query: string }) {
+function NoResults({ query, clear }: { query: string; clear: () => void }) {
   return (
     <div className="py-20 text-center">
       <motion.div
@@ -740,8 +802,11 @@ function NoResults({ query }: { query: string }) {
       </motion.div>
       <h2 className="text-xl font-semibold mb-2">No results found</h2>
       <p className="text-muted-foreground">
-        No results found for &quot;{query}&quot;
+        {query ? `No results found for “${query}”` : "Try fewer filters."}
       </p>
+      <Button className="mt-4" onClick={clear}>
+        Clear search and filters
+      </Button>
     </div>
   );
 }
