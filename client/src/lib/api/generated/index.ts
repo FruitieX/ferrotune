@@ -194,6 +194,8 @@ export type { QueueSourceRequest } from './QueueSourceRequest';
 export type { QueueSuccessResponse } from './QueueSuccessResponse';
 export type { QueueToolsResponse } from './QueueToolsResponse';
 export type { QueueWindow } from './QueueWindow';
+export type { RadioMatch } from './RadioMatch';
+export type { RadioResponse } from './RadioResponse';
 export type { RecentPlaylistEntry } from './RecentPlaylistEntry';
 export type { RecentPlaylistsResponse } from './RecentPlaylistsResponse';
 export type { RecycleBinParams } from './RecycleBinParams';

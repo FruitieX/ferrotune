@@ -34,6 +34,7 @@ pub mod query;
 mod queue;
 mod queue_live;
 mod queue_undo;
+mod radio;
 pub mod recycle_bin;
 mod routes;
 mod scan;

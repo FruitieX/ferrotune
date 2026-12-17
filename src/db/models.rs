@@ -442,8 +442,10 @@ pub enum QueueSourceType {
     Directory,
     /// Non-recursive directory - only files in the current folder, not subfolders
     DirectoryFlat,
-    /// Song radio - similar songs based on bliss audio analysis
+    /// Personalized radio seeded by a track, artist or album.
     SongRadio,
+    ArtistRadio,
+    AlbumRadio,
     /// Album list - songs from albums matching a list type (newest, frequent, recent, random, etc.)
     AlbumList,
     /// Continue listening - recently played albums and playlists merged by last played time
@@ -475,6 +477,8 @@ impl QueueSourceType {
             QueueSourceType::DirectoryFlat => "directoryFlat",
             QueueSourceType::SmartPlaylist => "smartPlaylist",
             QueueSourceType::SongRadio => "songRadio",
+            QueueSourceType::AlbumRadio => "albumRadio",
+            QueueSourceType::ArtistRadio => "artistRadio",
             QueueSourceType::AlbumList => "albumList",
             QueueSourceType::ContinueListening => "continueListening",
             QueueSourceType::ForgottenFavorites => "forgottenFavorites",
@@ -503,6 +507,8 @@ impl std::str::FromStr for QueueSourceType {
             "directory" => Ok(QueueSourceType::Directory),
             "directoryFlat" => Ok(QueueSourceType::DirectoryFlat),
             "songRadio" => Ok(QueueSourceType::SongRadio),
+            "albumRadio" => Ok(QueueSourceType::AlbumRadio),
+            "artistRadio" => Ok(QueueSourceType::ArtistRadio),
             "albumList" => Ok(QueueSourceType::AlbumList),
             "continueListening" => Ok(QueueSourceType::ContinueListening),
             "forgottenFavorites" => Ok(QueueSourceType::ForgottenFavorites),

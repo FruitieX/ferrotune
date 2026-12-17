@@ -39,6 +39,7 @@ pub fn create_router(state: Arc<AppState>) -> Router {
         .route("/home", get(home::get_home))
         .route("/continue-listening", get(home::get_continue_listening))
         // Discovery endpoints
+        .route("/radio", post(super::radio::preview))
         .route(
             "/discovery/similar-songs",
             get(discovery::get_similar_songs),

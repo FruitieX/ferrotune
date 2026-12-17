@@ -22,6 +22,31 @@ Non-obvious behaviour that has caused bugs before. Read the relevant section bef
 - Live lists leave out songs the user disabled, so counts, pages and positions agree; a queue that starts on a disabled song is stored instead. Text searches with fewer than 50 matches are stored too, because the search page pads them with fuzzy matches. So are lists sorted by the listener's own activity (plays, listening time, likes, last played, rating, favorites) or the hourly `recommended` order (`order_holds_while_playing()`): playing or rating a song would move it, and a live queue sorted by last played would replay the same two songs.
 - Anything that edits the source list of a live queue (moves, removes, playing an up-next song) first stores it as ids (`ensure_materialized`, once, up to `MAX_QUEUE_SIZE`); from then on it is an ordinary stored queue. Adding to up next doesn't: up next is always a snapshot, and whole sources are added to it through id-only queries.
 
+## Personalized radio
+
+`POST /api/radio` previews a queue source. Send the same `sourceType`, `sourceId` and `filters` to `POST /api/queue/start` with the playback session ID. Valid types are `songRadio`, `artistRadio` and `albumRadio`. The preview returns `matches` in playback order, each with a `song` and a list of human-readable `reasons`. The existing song similarity endpoint remains acoustic-only.
+
+```json
+{
+  "sourceType": "artistRadio",
+  "sourceId": "artist-id",
+  "filters": {
+    "count": 100,
+    "familiarity": 50,
+    "artistSpacing": 2,
+    "excludeRecentDays": 7,
+    "seed": 0,
+    "excludeSongIds": [],
+    "excludeArtistIds": [],
+    "excludeAlbumIds": []
+  }
+}
+```
+
+All filters are optional. The example shows the defaults. Request 1–200 songs. Familiarity runs from 0 (discovery) to 100 (familiar tracks). Scrobbles and non-skipped listens can represent the same play, so the larger count drives the play bonus. Likes and favorites add weight and skips reduce it. Acoustic ranking compares each candidate with up to eight analyzed seed tracks. Genre, artist and listening signals work without analysis. Changing the integer seed varies close matches. The same seed reproduces the order while the inputs are unchanged. Clients needing an exact snapshot can start with the preview's explicit song IDs.
+
+Artist spacing requests 0–10 intervening songs. When no eligible artist remains, the oldest spacing constraint relaxes first. Recent exclusion covers 0–3650 days of submitted scrobbles and listening sessions, including skips. Zero disables it. An explicit seed song opens its radio even if recently played. Album and artist radio open with an eligible seed track when possible. Folder access, disabled songs, shuffle exclusions and the three explicit exclusion lists always apply to recommendations. A radio can return fewer than the requested number of tracks.
+
 ## Library scanning and tagging
 
 - **Albums are keyed by (album name, `ALBUMARTIST`)**, read in `src/scanner.rs`. Without `ALBUMARTIST` the scanner falls back to the per-track artist, so compilations and soundtracks split into one album per track artist. Fix the tags; do not special-case the scanner.

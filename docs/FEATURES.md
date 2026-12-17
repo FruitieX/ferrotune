@@ -13,6 +13,7 @@
 - **Duplicate detection** for finding repeated files across a library
 - **ReplayGain analysis** with computed loudness and true-peak data
 - **Waveform analysis** for rich player progress visualizations
+- **Personalized radio API** for song, album and artist seeds, with adjustable familiarity, artist spacing, exclusions and [match explanations](DESIGN_NOTES.md#personalized-radio)
 - **Bliss similarity analysis** for acoustic song recommendations and song radio
 - **Cover art processing** with extraction, resizing, caching, thumbnails, and inline artwork responses
 - **Streaming, downloads, and transcoding** with seekable playback, Opus/Ogg conversion, bitrate limits, ReplayGain, and cache reuse

@@ -406,11 +406,6 @@ pub struct SessionParams {
 
 /// Maximum number of songs allowed in a single queue.
 const MAX_QUEUE_SIZE: usize = 50_000;
-/// Songs in a song radio: the seed and its 99 nearest neighbours, like the
-/// radio pages list (which send the ids they show, since picks are random).
-#[cfg_attr(not(feature = "bliss"), allow(dead_code))]
-const SONG_RADIO_SIZE: usize = 100;
-
 /// All queue endpoints require a session_id.
 /// Returns 400 Bad Request if missing.
 fn require_session_id(session_id: Option<&str>) -> FerrotuneApiResult<&str> {
@@ -3106,32 +3101,6 @@ async fn get_disabled_song_ids(
         .collect())
 }
 
-async fn materialize_song_radio_songs(
-    database: &crate::db::Database,
-    user_id: i64,
-    song_id: &str,
-) -> FerrotuneApiResult<Vec<crate::db::models::Song>> {
-    #[cfg(feature = "bliss")]
-    {
-        let similar =
-            crate::bliss::find_similar_songs(database, song_id, user_id, SONG_RADIO_SIZE - 1, None)
-                .await?;
-        let mut song_ids: Vec<String> = Vec::with_capacity(similar.len() + 1);
-        song_ids.push(song_id.to_string());
-        song_ids.extend(
-            similar
-                .into_iter()
-                .map(|(id, _)| id)
-                .filter(|id| id != song_id),
-        );
-        Ok(repo::browse::get_songs_by_ids_for_user(database, &song_ids, user_id).await?)
-    }
-    #[cfg(not(feature = "bliss"))]
-    {
-        Err(Error::InvalidRequest("Song radio requires the 'bliss' feature".to_string()).into())
-    }
-}
-
 async fn materialize_favorites_songs(
     database: &crate::db::Database,
     user_id: i64,
@@ -3582,10 +3551,8 @@ pub(crate) async fn materialize_queue_songs(
             )
             .await
         }
-        QueueSourceType::SongRadio => {
-            let song_id = source_id
-                .ok_or_else(|| Error::InvalidRequest("Song ID required for radio".to_string()))?;
-            materialize_song_radio_songs(database, user_id, song_id).await
+        QueueSourceType::SongRadio | QueueSourceType::ArtistRadio | QueueSourceType::AlbumRadio => {
+            super::radio::songs(database, user_id, source_type, source_id, filters).await
         }
         QueueSourceType::AlbumList => {
             materialize_album_list_queue_songs(
@@ -3667,8 +3634,14 @@ pub(crate) async fn materialize_queue_songs(
                         let Some(source) = item.source else {
                             continue;
                         };
-                        let radio_songs =
-                            materialize_song_radio_songs(database, user_id, &source.id).await?;
+                        let radio_songs = super::radio::songs(
+                            database,
+                            user_id,
+                            QueueSourceType::SongRadio,
+                            Some(&source.id),
+                            None,
+                        )
+                        .await?;
                         songs.extend(radio_songs);
                     }
                     "albumList" => {
