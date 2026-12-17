@@ -16,6 +16,36 @@ import {
 } from "./app-helpers";
 import { openQueuePanel } from "./queue-helpers";
 import type { Page } from "@playwright/test";
+import cases from "../../tests/fixtures/queue/layout.json";
+import { queueHistory, queuePosition } from "../src/lib/queue/queue-history";
+import { queueDropLabel, queueMoveResult } from "../src/lib/queue/queue-move";
+
+test("shared queue history and drop positions", () => {
+  for (const { current, played, start } of cases.history) {
+    for (const hideEarlier of [false, true]) {
+      for (const hidePlayed of [false, true]) {
+        const layout = queueHistory(current, start, hideEarlier, hidePlayed);
+        expect(layout.played).toBe(Math.min(current, played));
+        const positions = Array.from({ length: current + 3 }, (_, i) => i);
+        const shown = positions.filter(
+          (i) => i >= current || (i < start ? !hideEarlier : !hidePlayed),
+        );
+        const positionAt = (row: number) =>
+          queuePosition(row, layout.gap, layout.hidden);
+        expect(shown.map((_, row) => positionAt(row))).toEqual(shown);
+        expect(positionAt(layout.currentRow)).toBe(current);
+      }
+    }
+  }
+  for (const { from, to, current, upNext, slot } of cases.moves) {
+    const result = queueMoveResult(from, to, current, upNext);
+    expect(result.landsInUpNext ? to - result.currentIndex : 0).toBe(slot);
+    if (slot)
+      expect(queueDropLabel(from, to, current, upNext)).toBe(
+        `Up Next · #${slot}`,
+      );
+  }
+});
 
 async function playFilteredFlacTrack(page: Page, trackName = "FLAC Track One") {
   await page.goto("/library/songs");
@@ -105,6 +135,16 @@ test.describe.serial("Queue Management", () => {
       .filter({ hasText: "FLAC Track One" });
     await expect(earlier).toBeVisible();
     await expect(earlier).not.toHaveClass(/opacity-55/);
+    const toggle = panel.getByRole("button", { name: "Earlier (1)" });
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(earlier).toHaveCount(0);
+    await expect(panel.getByTestId("queue-item")).toHaveAttribute(
+      "data-queue-position",
+      "1",
+    );
+    await toggle.click();
+    await expect(earlier).toBeVisible();
     const more = earlier.getByRole("button", { name: "More options" });
     await page.mouse.move(0, 0);
     await page.keyboard.press("Tab");
@@ -122,6 +162,43 @@ test.describe.serial("Queue Management", () => {
     ).toBeVisible();
     await expect(page.getByText(/Cleared .* from queue/)).toHaveCount(0);
     await expect(earlier).toBeVisible();
+  });
+
+  test("folding long history keeps the playing row visible and preserves playback positions", async ({
+    authenticatedPage: page,
+  }) => {
+    await page.route("**/api/queue/start", async (route) => {
+      const body = route.request().postDataJSON();
+      await route.continue({
+        postData: JSON.stringify({
+          ...body,
+          songIds: Array(120).fill(body.startSongId),
+          startIndex: 40,
+        }),
+      });
+    });
+    await playFilteredFlacTrack(page);
+    await pausePlayback(page);
+    const panel = await openQueuePanel(page);
+    const row = (index: number) =>
+      panel.locator(`[data-queue-position="${index}"]`);
+    const play = async (index: number) => {
+      await row(index).hover();
+      await row(index)
+        .getByRole("button", { name: "Play FLAC Track One" })
+        .click();
+      await expect(row(index)).toHaveAttribute("data-current", "true");
+    };
+    await play(42);
+    await panel.getByRole("button", { name: "Earlier (40)" }).click();
+    await expect(row(42)).toBeInViewport();
+    await expect(row(39)).toHaveCount(0);
+    await expect(row(41)).toBeInViewport();
+    await panel.getByRole("button", { name: "Played (2)" }).click();
+    await expect(row(41)).toHaveCount(0);
+    await expect(row(42)).toBeInViewport();
+    await play(43);
+    await expect(row(42)).toHaveCount(0);
   });
 
   test("queue tools search the whole list and save from the current track", async ({
@@ -358,7 +435,11 @@ test.describe.serial("Queue Management", () => {
     await expect(rows.first()).toContainText("First Song");
     await expect(rows.nth(1)).toContainText("FLAC Track One");
 
-    async function dragRowOnto(sourceTitle: string, targetTitle: string) {
+    async function dragRowOnto(
+      sourceTitle: string,
+      targetTitle: string,
+      label: string,
+    ) {
       const source = rows.filter({ hasText: sourceTitle }).first();
       const target = rows.filter({ hasText: targetTitle }).first();
       await source.hover();
@@ -386,12 +467,14 @@ test.describe.serial("Queue Management", () => {
         { steps: 12 },
       );
       await expect(page.getByTestId("reorder-drop-line")).toBeVisible();
+      await expect(page.getByTestId("reorder-drop-label")).toHaveText(label);
       await page.mouse.up();
+      await expect(page.getByTestId("reorder-drop-label")).toHaveCount(0);
       await moveResponse;
     }
 
     // Playlist -> up next: Third Song moves before FLAC Track One.
-    await dragRowOnto("Third Song", "FLAC Track One");
+    await dragRowOnto("Third Song", "FLAC Track One", "Up Next · #1");
     await expect(
       rows.filter({ hasText: "Third Song" }).first(),
     ).toHaveAttribute("data-origin", "upNext");
@@ -403,7 +486,7 @@ test.describe.serial("Queue Management", () => {
     ).toHaveAttribute("data-queue-position", "2");
 
     // Up next -> playlist: FLAC Track One moves before Second Song.
-    await dragRowOnto("FLAC Track One", "Second Song");
+    await dragRowOnto("FLAC Track One", "Second Song", "Out of Up Next");
     await expect(
       rows.filter({ hasText: "FLAC Track One" }).first(),
     ).toHaveAttribute("data-origin", "source");
@@ -476,6 +559,12 @@ test.describe.serial("Queue Management", () => {
       .click();
 
     await expect(page.locator("footer")).toContainText("Third Song");
+    const played = queuePanel.getByRole("button", { name: "Played (2)" });
+    await played.click();
+    await expect(queuePanel.getByTestId("queue-item")).toHaveCount(1);
+    await expect(thirdQueueItem).toHaveAttribute("data-current", "true");
+    await played.click();
+    await expect(queuePanel.getByTestId("queue-item")).toHaveCount(3);
   });
 
   test("library songs marks the played row as current", async ({

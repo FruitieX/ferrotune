@@ -414,6 +414,9 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
                         .navigationBarsPadding(),
                 ) {
                     QueueHeader(
+                        dropLabel = preview?.takeUnless { it.settled }?.let {
+                            queueDropLabel(it.from, it.target, state.currentIndex, state.upNextCount)
+                        },
                         hasEntries = entries.itemCount > 0,
                         upNextCount = state.upNextCount,
                         onJumpToCurrent = {
@@ -506,7 +509,15 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
                                         menuEntry = entry
                                         songMenu.open(entry.song.toMenuTarget())
                                     },
-                                    onMove = { slots -> viewModel.moveTo(entry, entry.position + slots) },
+                                    onMove = { slots ->
+                                        // The playing track cannot move into its own Up Next block.
+                                        // No new page will arrive to clear a settled preview here.
+                                        if (isCurrent && slots in 1..state.upNextCount) {
+                                            reorder.cancel()
+                                        } else {
+                                            viewModel.moveTo(entry, entry.position + slots)
+                                        }
+                                    },
                                     onRemove = if (isCurrent) null else ({ viewModel.remove(entry) }),
                                 )
                             }
@@ -691,6 +702,7 @@ private const val SECTION_HEADER_TYPE = "section-header"
 
 @Composable
 private fun QueueHeader(
+    dropLabel: String?,
     hasEntries: Boolean,
     upNextCount: Int,
     onJumpToCurrent: () -> Unit,
@@ -706,8 +718,9 @@ private fun QueueHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "Queue",
-            style = MaterialTheme.typography.titleLarge,
+            text = dropLabel ?: "Queue",
+            color = if (dropLabel == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
+            style = if (dropLabel == null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f),
         )

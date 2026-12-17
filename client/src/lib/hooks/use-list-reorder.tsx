@@ -71,6 +71,8 @@ export interface ListReorderOptions {
   onReorder: (from: number, to: number) => void;
   /** Content of the floating row that follows the pointer. */
   renderGhost: (index: number) => ReactNode;
+  /** Optional destination hint on the floating row. */
+  dropLabel?: (from: number, to: number) => string;
   /**
    * Optional guard for cross-section drops. While dragging, the drop line
    * stays on the last valid row; keyboard moves skip invalid targets.
@@ -108,6 +110,7 @@ export function useListReorder({
   getScrollElement,
   onReorder,
   renderGhost,
+  dropLabel,
   isValidTarget,
 }: ListReorderOptions): ListReorder {
   const [dragging, setDragging] = useState<{
@@ -118,12 +121,23 @@ export function useListReorder({
   } | null>(null);
   const sessionRef = useRef<DragSession | null>(null);
   const ghostRef = useRef<HTMLDivElement | null>(null);
+  const labelRef = useRef<HTMLSpanElement | null>(null);
   const lineRef = useRef<HTMLDivElement | null>(null);
   const frameRef = useRef<number | null>(null);
   // Latest options for the window listeners, which outlive a render.
-  const optionsRef = useRef({ getScrollElement, onReorder, isValidTarget });
+  const optionsRef = useRef({
+    getScrollElement,
+    onReorder,
+    isValidTarget,
+    dropLabel,
+  });
   useEffect(() => {
-    optionsRef.current = { getScrollElement, onReorder, isValidTarget };
+    optionsRef.current = {
+      getScrollElement,
+      onReorder,
+      isValidTarget,
+      dropLabel,
+    };
   });
 
   const paint = () => {
@@ -154,6 +168,12 @@ export function useListReorder({
       session.target = proposed;
     }
 
+    const label = labelRef.current;
+    if (label) {
+      const text =
+        optionsRef.current.dropLabel?.(session.from, session.target) ?? "";
+      if (label.textContent !== text) label.textContent = text;
+    }
     const ghost = ghostRef.current;
     if (ghost) ghost.style.transform = `translateY(${ghostTop}px)`;
     const line = lineRef.current;
@@ -317,6 +337,14 @@ export function useListReorder({
               }}
             >
               {renderGhost(dragging.index)}
+              {dropLabel && (
+                <span
+                  ref={labelRef}
+                  role="status"
+                  data-testid="reorder-drop-label"
+                  className="absolute right-2 -top-5 rounded-full bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground shadow-md empty:hidden"
+                />
+              )}
             </div>
           </>,
           document.body,

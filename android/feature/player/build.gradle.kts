@@ -6,6 +6,7 @@ plugins {
 }
 
 android {
+    sourceSets.getByName("test").resources.srcDir(rootProject.file("../tests/fixtures/queue"))
     namespace = "com.ferrotune.feature.player"
     compileSdk {
         version = release(37) { minorApiLevel = 2 }

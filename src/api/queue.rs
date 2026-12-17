@@ -528,6 +528,27 @@ fn drop_target(final_index: usize, current_index: usize, up_next_len: usize) -> 
     }
 }
 
+/// Remove the dragged row before interpreting the destination. Moving
+/// the playing track carries the whole Up Next block along with it.
+fn move_target(
+    from: usize,
+    to: usize,
+    current: usize,
+    up_next: usize,
+) -> (usize, QueueDisplayItem) {
+    if from == current {
+        let index = if to <= current {
+            to
+        } else {
+            to.saturating_sub(up_next).max(current)
+        };
+        return (current, QueueDisplayItem::Source(index));
+    }
+    let current_without = current - usize::from(from < current);
+    let remaining = up_next - usize::from(from > current && from <= current + up_next);
+    (current_without, drop_target(to, current_without, remaining))
+}
+
 /// Removes the row at `source_index` from a shuffle order and returns its
 /// stored position; stored positions after it shift down.
 fn shuffle_remove(indices: &mut Vec<usize>, source_index: usize) -> Option<usize> {
@@ -2316,32 +2337,16 @@ pub async fn move_in_queue(
         return unchanged(current_index);
     }
 
+    let (current_without, target) = move_target(
+        request.from_position,
+        request.to_position,
+        current_index,
+        layout.len(),
+    );
+    if request.from_position == current_index && target == QueueDisplayItem::Source(current_index) {
+        return unchanged(current_index);
+    }
     edit.invalidate();
-    // Describe the queue without the moved row, then place it by where it
-    // lands (`to_position` is its display index after the move). The playing
-    // track moves within the source list and up next stays right after it.
-    let (current_without, target) = if request.from_position == current_index {
-        let to = if request.to_position <= current_index {
-            request.to_position
-        } else {
-            request
-                .to_position
-                .saturating_sub(layout.len())
-                .max(current_index)
-        };
-        if to == current_index {
-            return unchanged(current_index);
-        }
-        (current_index, QueueDisplayItem::Source(to))
-    } else {
-        let current_without = current_index - usize::from(request.from_position < current_index);
-        let up_next_without =
-            layout.len() - usize::from(matches!(from_item, QueueDisplayItem::UpNext(_)));
-        (
-            current_without,
-            drop_target(request.to_position, current_without, up_next_without),
-        )
-    };
     let moving_current = request.from_position == current_index;
 
     let new_current_index = match (from_item, target) {
@@ -4106,6 +4111,30 @@ mod tests {
         QueueDisplayItem, UpNextLayout,
     };
     use crate::db::models::PlayQueueUpNext;
+
+    #[test]
+    fn shared_queue_layout() {
+        let cases: serde_json::Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/queue/layout.json")).unwrap();
+        for row in cases["moves"].as_array().unwrap() {
+            let n = |key: &str| row[key].as_u64().unwrap() as usize;
+            let (_, target) = super::move_target(n("from"), n("to"), n("current"), n("upNext"));
+            let slot = match target {
+                QueueDisplayItem::Source(_) => 0,
+                QueueDisplayItem::UpNext(i) => i + 1,
+            };
+            assert_eq!(slot, n("slot"), "{row}");
+        }
+        for row in cases["history"].as_array().unwrap() {
+            let current = row["current"].as_i64().unwrap();
+            let played = row["played"].as_i64().unwrap();
+            assert_eq!(
+                crate::db::models::queue_history_start(current, played),
+                row["start"].as_u64().unwrap() as usize,
+                "{row}"
+            );
+        }
+    }
 
     fn up_next(entry_id: &str) -> PlayQueueUpNext {
         PlayQueueUpNext {

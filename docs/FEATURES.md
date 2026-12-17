@@ -33,6 +33,7 @@
 - **Server-side playback queues** generated from albums, artists, playlists, smart playlists, genres, search, favorites, history, directories, song radio, and generated lists
 - **Queue undo on web and Android** after removing a track, clearing Up Next, clearing the whole queue, or starting a replacement queue. The server keeps the latest recovery snapshot in memory for up to 30 seconds. Editing the queue again or changing tracks ends the undo window.
 - **Queue tools on web and Android** search all pages by title, artist or album and play a result. Save the entire queue, the current track through the end, or just Up Next as a private playlist in playback order, including repeats. The queue shows time left, the duration of Up Next and an estimated finish time while playing with repeat off.
+- **Queue history and drag previews** let you collapse Earlier and Played independently on the web. When you drag a track on web or Android, the preview shows its new Up Next position, when it will leave Up Next, or when Up Next will move with the playing track.
 - **Large queue windows** for adding, removing, moving, clearing, shuffling, repeating, and updating playback position without loading every track client-side
 - **Multi-client playback sessions** with connected clients, audio ownership, followers, remote commands, and live events
 - **Shuffle exclusions and disabled songs** for controlling what appears in normal playback without deleting files

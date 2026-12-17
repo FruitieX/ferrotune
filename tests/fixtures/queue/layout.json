@@ -1,0 +1,24 @@
+{
+  "history": [
+    {"current":0,"played":0,"start":0},
+    {"current":5,"played":0,"start":5},
+    {"current":5,"played":2,"start":3},
+    {"current":5,"played":5,"start":0},
+    {"current":2,"played":7,"start":0}
+  ],
+  "moves": [
+    {"current":2,"upNext":0,"from":6,"to":3,"slot":1},
+    {"current":2,"upNext":2,"from":7,"to":5,"slot":3},
+    {"current":2,"upNext":2,"from":7,"to":6,"slot":0},
+    {"current":2,"upNext":2,"from":0,"to":2,"slot":1},
+    {"current":2,"upNext":2,"from":0,"to":4,"slot":3},
+    {"current":2,"upNext":2,"from":0,"to":5,"slot":0},
+    {"current":2,"upNext":2,"from":3,"to":4,"slot":2},
+    {"current":2,"upNext":2,"from":4,"to":3,"slot":1},
+    {"current":2,"upNext":2,"from":3,"to":5,"slot":0},
+    {"current":2,"upNext":2,"from":3,"to":1,"slot":0},
+    {"current":2,"upNext":2,"from":2,"to":4,"slot":0},
+    {"current":2,"upNext":2,"from":2,"to":6,"slot":0},
+    {"current":0,"upNext":1,"from":2,"to":1,"slot":1}
+  ]
+}

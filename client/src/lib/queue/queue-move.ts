@@ -40,3 +40,21 @@ export function queueMoveResult(
     landsInUpNext,
   };
 }
+
+export function queueDropLabel(
+  from: number,
+  to: number,
+  current: number,
+  upNext: number,
+): string {
+  if (from === to) return "";
+  const result = queueMoveResult(from, to, current, upNext);
+  if (from === current) {
+    if (result.currentIndex === current) return "No change";
+    return upNext ? "Move with Up Next" : "Move playing track";
+  }
+  if (result.landsInUpNext) return `Up Next · #${to - result.currentIndex}`;
+  return from > current && from <= current + upNext
+    ? "Out of Up Next"
+    : "Source list";
+}

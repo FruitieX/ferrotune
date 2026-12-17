@@ -614,12 +614,16 @@ pub struct PlayQueue {
     pub played_count: i64,
 }
 
+pub(crate) fn queue_history_start(current: i64, played: i64) -> usize {
+    let current = current.max(0);
+    (current - played.clamp(0, current)) as usize
+}
+
 impl PlayQueue {
     /// Position where this play-through started: entries from here up to
     /// `current_index` were played, the ones before it never were.
     pub fn history_start(&self) -> usize {
-        let current = self.current_index.max(0);
-        (current - self.played_count.clamp(0, current)) as usize
+        queue_history_start(self.current_index, self.played_count)
     }
 
     /// `played_count` after the cursor moves from `current_index` to `to`:

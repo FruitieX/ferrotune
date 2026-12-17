@@ -35,6 +35,16 @@ HTTP 200
 [Captures]
 remove: jsonpath "$.undoToken"
 
+# Dropping the current track inside its own Up Next block previews "No change".
+# This must leave the previous removal recoverable.
+POST {{base_url}}/api/queue/move
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{"sessionId":"{{session}}","fromPosition":0,"toPosition":1}
+HTTP 200
+[Asserts]
+jsonpath "$.newIndex" == 0
+
 POST {{base_url}}/api/queue/position
 Authorization: Basic {{auth_basic}}
 Content-Type: application/json

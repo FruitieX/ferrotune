@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import {
   useState,
+  useLayoutEffect,
   useRef,
   useEffect,
   forwardRef,
@@ -15,8 +16,11 @@ import {
   MoreHorizontal,
   Loader2,
   GripVertical,
+  ChevronRight,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { queueHistory, queuePosition } from "@/lib/queue/queue-history";
+import { queueDropLabel } from "@/lib/queue/queue-move";
 import { hapticTap } from "@/lib/utils/haptic";
 import {
   serverQueueStateAtom,
@@ -421,6 +425,24 @@ export const VirtualizedQueueDisplay = forwardRef<
     : "Next from queue";
   const queueInstanceId = queueState?.source?.instanceId ?? null;
 
+  const [folds, setFolds] = useState({
+    instance: queueInstanceId,
+    earlier: false,
+    played: false,
+  });
+  const hideEarlier = folds.instance === queueInstanceId && folds.earlier;
+  const hidePlayed = folds.instance === queueInstanceId && folds.played;
+  const historyStart = queueState?.historyStart ?? currentIndex;
+  const history = queueHistory(
+    currentIndex,
+    historyStart,
+    hideEarlier,
+    hidePlayed,
+  );
+  const { currentRow, gap, hidden } = history;
+  const visibleCount = totalCount - hidden;
+  const reveal = useRef<"earlier" | "played" | "current" | null>(null);
+
   // Reset the initial scroll offset whenever the queue instance changes so
   // an old offset doesn't outlive a new queue.
   const initialScrollOffsetRef = useRef<number | null>(null);
@@ -430,7 +452,7 @@ export const VirtualizedQueueDisplay = forwardRef<
     lastQueueInstanceIdRef.current !== queueInstanceId
   ) {
     lastQueueInstanceIdRef.current = queueInstanceId;
-    initialScrollOffsetRef.current = currentIndex * ITEM_HEIGHT;
+    initialScrollOffsetRef.current = currentRow * ITEM_HEIGHT;
   }
 
   // Memoize the songs array reference for stable dependencies
@@ -487,19 +509,33 @@ export const VirtualizedQueueDisplay = forwardRef<
   };
   // Virtualizer setup
   const virtualizer = useVirtualizer({
-    count: totalCount,
+    count: visibleCount,
     getScrollElement: () => parentRef.current,
     estimateSize: (index) =>
-      ITEM_HEIGHT + (sectionLabelAtPosition(index) ? SECTION_HEADER_HEIGHT : 0),
+      ITEM_HEIGHT +
+      (sectionLabelAtPosition(queuePosition(index, gap, hidden))
+        ? SECTION_HEADER_HEIGHT
+        : 0),
     initialOffset: initialScrollOffsetRef.current,
     overscan: OVERSCAN,
   });
 
   // Section boundaries change the measured heights, so re-measure when they
   // move (e.g. after an add or when the current track changes).
-  useEffect(() => {
+  useLayoutEffect(() => {
     virtualizer.measure();
-  }, [upNextStart, sourceStart, virtualizer]);
+    const section = reveal.current;
+    if (section) {
+      reveal.current = null;
+      // Folding a long history can otherwise leave the viewport far past
+      // the playing track. When opening, reveal the section's last row.
+      const row =
+        section === "current"
+          ? currentRow
+          : (section === "earlier" ? history.earlier : currentRow) - 1;
+      virtualizer.scrollToIndex(Math.max(0, row), { align: "center" });
+    }
+  }, [upNextStart, sourceStart, virtualizer, history.earlier, currentRow]);
 
   // Observe scroll container size changes and force the virtualizer to
   // re-measure. This is critical because the queue is rendered inside
@@ -536,7 +572,7 @@ export const VirtualizedQueueDisplay = forwardRef<
     () => ({
       scrollToNowPlaying: (behavior: "auto" | "smooth" = "smooth") => {
         if (totalCount === 0) return;
-        virtualizer.scrollToIndex(currentIndex, { align: "start", behavior });
+        virtualizer.scrollToIndex(currentRow, { align: "start", behavior });
       },
       stopScrollInertia: () => {
         const element = virtualizer.scrollElement;
@@ -546,7 +582,7 @@ export const VirtualizedQueueDisplay = forwardRef<
         element.scrollTo({ top: element.scrollTop, behavior: "auto" });
       },
     }),
-    [totalCount, virtualizer, currentIndex],
+    [totalCount, virtualizer, currentRow],
   );
 
   // Auto-scroll to now playing when track changes
@@ -581,7 +617,7 @@ export const VirtualizedQueueDisplay = forwardRef<
 
       // Check if now playing is currently visible
       const isVisible =
-        currentIndex >= firstVisibleIndex && currentIndex <= lastVisibleIndex;
+        currentRow >= firstVisibleIndex && currentRow <= lastVisibleIndex;
 
       // Calculate the 75% threshold position (bottom 25% triggers scroll)
       const threshold = 0.75;
@@ -589,19 +625,26 @@ export const VirtualizedQueueDisplay = forwardRef<
         firstVisibleIndex + Math.floor(visibleItemCount * threshold);
 
       // Check if now playing is in the bottom 25% of visible area
-      const isInBottomQuarter = currentIndex > thresholdIndex;
+      const isInBottomQuarter = currentRow > thresholdIndex;
 
       // Only scroll if now playing is visible
       if (isVisible && isInBottomQuarter) {
         // Scroll to bring now playing to the middle of the viewport
-        virtualizer.scrollToIndex(currentIndex, {
+        virtualizer.scrollToIndex(currentRow, {
           align: "center",
           behavior: "auto",
         });
       }
       // If not visible, don't scroll (user scrolled elsewhere)
     }
-  }, [currentIndex, isRestoring, suspendWork, virtualizer, upNextCount]);
+  }, [
+    currentIndex,
+    currentRow,
+    isRestoring,
+    suspendWork,
+    virtualizer,
+    upNextCount,
+  ]);
 
   // When a new queue starts (detected by instanceId changing), reset state
   // The instanceId field uniquely identifies each queue instance on the server (UUID)
@@ -639,12 +682,12 @@ export const VirtualizedQueueDisplay = forwardRef<
       prevSuspendWorkRef.current = false;
 
       // Reset initial scroll offset for the new queue
-      initialScrollOffsetRef.current = currentIndex * ITEM_HEIGHT;
+      initialScrollOffsetRef.current = currentRow * ITEM_HEIGHT;
 
       // Scroll to the current track position using virtualizer API
       // This ensures the virtualizer properly updates its internal state
       requestAnimationFrame(() => {
-        virtualizer.scrollToIndex(currentIndex, {
+        virtualizer.scrollToIndex(currentRow, {
           align: "start",
           behavior: "auto",
         });
@@ -654,7 +697,7 @@ export const VirtualizedQueueDisplay = forwardRef<
     queueState?.source?.instanceId,
     isRestoring,
     virtualizer,
-    currentIndex,
+    currentRow,
     suspendWork,
   ]);
 
@@ -703,13 +746,18 @@ export const VirtualizedQueueDisplay = forwardRef<
       // We fetch if *any* visible-or-nearby position is unloaded so that
       // holes in the middle of the viewport are also covered.
       const checkStart = Math.max(0, firstVisible - FETCH_THRESHOLD);
-      const checkEnd = Math.min(totalCount - 1, lastVisible + FETCH_THRESHOLD);
+      const checkEnd = Math.min(
+        visibleCount - 1,
+        lastVisible + FETCH_THRESHOLD,
+      );
 
       let fetchStart = -1;
 
       for (let i = checkStart; i <= checkEnd; i++) {
-        if (!currentSongsByPosition.has(i)) {
-          if (fetchStart === -1) fetchStart = i;
+        const position = queuePosition(i, gap, hidden);
+        if (!currentSongsByPosition.has(position)) {
+          fetchStart = position;
+          break;
         }
       }
 
@@ -773,10 +821,13 @@ export const VirtualizedQueueDisplay = forwardRef<
   }, [
     firstVisible,
     lastVisible,
+    gap,
+    hidden,
     totalCount,
     fetchQueueRange,
     songs,
     suspendWork,
+    visibleCount,
     virtualItems.length,
     virtualizer,
   ]);
@@ -797,9 +848,16 @@ export const VirtualizedQueueDisplay = forwardRef<
       let lastMissingInViewport = -1;
 
       for (let i = firstVisible; i <= lastVisible; i++) {
-        if (!currentSongsByPosition.has(i)) {
-          if (firstMissingInViewport === -1) firstMissingInViewport = i;
-          lastMissingInViewport = i;
+        const position = queuePosition(i, gap, hidden);
+        // Never request an entire folded section between two visible rows.
+        if (
+          firstMissingInViewport !== -1 &&
+          position > firstMissingInViewport + MIN_FETCH_BATCH_SIZE
+        )
+          break;
+        if (!currentSongsByPosition.has(position)) {
+          if (firstMissingInViewport === -1) firstMissingInViewport = position;
+          lastMissingInViewport = position;
         }
       }
 
@@ -833,6 +891,8 @@ export const VirtualizedQueueDisplay = forwardRef<
   }, [
     firstVisible,
     lastVisible,
+    gap,
+    hidden,
     totalCount,
     fetchQueueRange,
     suspendWork,
@@ -870,6 +930,9 @@ export const VirtualizedQueueDisplay = forwardRef<
   const reorder = useListReorder({
     count: totalCount,
     getScrollElement: () => parentRef.current,
+    isValidTarget: (_, to) => to < gap || to >= gap + hidden,
+    dropLabel: (from, to) =>
+      queueDropLabel(from, to, currentIndex, upNextCount),
     onReorder: (fromPosition, toPosition) => {
       hapticTap();
       void moveInQueue({ fromPosition, toPosition });
@@ -901,6 +964,31 @@ export const VirtualizedQueueDisplay = forwardRef<
         <span>
           {totalCount} track{totalCount !== 1 ? "s" : ""}
         </span>
+        {(["earlier", "played"] as const).map((section) => {
+          if (!history[section]) return null;
+          const hidden = section === "earlier" ? hideEarlier : hidePlayed;
+          return (
+            <button
+              key={section}
+              type="button"
+              aria-expanded={!hidden}
+              className="inline-flex items-center gap-1 rounded px-1 py-1 hover:bg-muted hover:text-foreground"
+              onClick={() => {
+                reveal.current = hidden ? section : "current";
+                setFolds({
+                  instance: queueInstanceId,
+                  earlier: hideEarlier,
+                  played: hidePlayed,
+                  [section]: !hidden,
+                });
+              }}
+            >
+              <ChevronRight className={cn("size-3", !hidden && "rotate-90")} />
+              {section === "earlier" ? "Earlier" : "Played"} ({history[section]}
+              )
+            </button>
+          );
+        })}
         {isPending && <Loader2 className="w-3 h-3 animate-spin" />}
       </div>
 
@@ -911,16 +999,14 @@ export const VirtualizedQueueDisplay = forwardRef<
           style={{ height: virtualizer.getTotalSize() }}
         >
           {virtualItems.map((virtualItem) => {
-            const entry = songsByPosition.get(virtualItem.index);
-            const isCurrent = virtualItem.index === currentIndex;
+            const position = queuePosition(virtualItem.index, gap, hidden);
+            const entry = songsByPosition.get(position);
+            const isCurrent = position === currentIndex;
             const isPlayed =
-              virtualItem.index >= (queueState?.historyStart ?? currentIndex) &&
-              virtualItem.index < currentIndex;
-            const sectionLabel = sectionLabelAtPosition(virtualItem.index);
+              position >= historyStart && position < currentIndex;
+            const sectionLabel = sectionLabelAtPosition(position);
             // Use entry_id as key for stable React reconciliation (allows same song multiple times)
-            const itemKey = entry
-              ? entry.entryId
-              : `placeholder-${virtualItem.index}`;
+            const itemKey = entry ? entry.entryId : `placeholder-${position}`;
 
             return (
               <div
@@ -939,21 +1025,19 @@ export const VirtualizedQueueDisplay = forwardRef<
                     isPlaying={isCurrent && playbackState === "playing"}
                     isPlayed={isPlayed}
                     totalCount={totalCount}
-                    onPlay={() => playAtIndex(virtualItem.index)}
+                    onPlay={() => playAtIndex(position)}
                     onRemove={() => {
                       hapticTap();
-                      removeFromQueue(virtualItem.index);
+                      removeFromQueue(position);
                     }}
                     onTogglePlayPause={togglePlayPause}
                     onMoveToPosition={handleMoveToPosition}
                     onNavigate={onNavigate}
-                    upNextGroup={upNextGroupAt(virtualItem.index)}
+                    upNextGroup={upNextGroupAt(position)}
                     dragHandleProps={
-                      isPending
-                        ? undefined
-                        : reorder.handleProps(virtualItem.index)
+                      isPending ? undefined : reorder.handleProps(position)
                     }
-                    isDragging={reorder.draggingIndex === virtualItem.index}
+                    isDragging={reorder.draggingIndex === position}
                   />
                 ) : (
                   <QueueItemPlaceholder />
