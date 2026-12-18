@@ -69,7 +69,7 @@ import com.ferrotune.core.media.queueTextFilter
 import com.ferrotune.core.network.ViewSortConfig
 import com.ferrotune.core.network.ViewSortKey
 import com.ferrotune.core.network.ViewSortPreferencesRepository
-import com.ferrotune.core.network.generated.FerrotunePlayHistoryEntry
+import com.ferrotune.core.network.toSong
 import com.ferrotune.core.network.generated.QueueSourceRequest
 import com.ferrotune.core.network.generated.SongResponse
 import com.ferrotune.feature.library.data.LIBRARY_PAGE_SIZE
@@ -199,38 +199,6 @@ class HistoryViewModel @Inject constructor(
 private fun Flow<String>.debouncedFilter(): Flow<String> =
     debounce { if (it.isBlank()) 0L else 300L }.distinctUntilChanged()
 
-private fun FerrotunePlayHistoryEntry.toSong() = SongResponse(
-    id = id,
-    parent = parent,
-    title = title,
-    album = album,
-    albumId = albumId,
-    artist = artist,
-    artistId = artistId,
-    track = track,
-    discNumber = discNumber,
-    year = year,
-    genre = genre,
-    coverArt = coverArt,
-    coverArtData = coverArtData,
-    coverArtWidth = coverArtWidth,
-    coverArtHeight = coverArtHeight,
-    size = size,
-    contentType = contentType,
-    suffix = suffix,
-    duration = duration,
-    bitRate = bitRate,
-    path = path,
-    fullPath = fullPath,
-    starred = starred,
-    userRating = userRating,
-    created = created,
-    type = type,
-    playCount = playCount,
-    lastPlayed = lastPlayed ?: playedAt,
-    playStarts = playStarts,
-    listeningSeconds = listeningSeconds,
-)
 
 /** Web "Recently Played" page: purple history header, actions, and the list. */
 @Composable

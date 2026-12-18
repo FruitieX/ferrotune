@@ -44,7 +44,7 @@ internal fun testSongResponse(id: String): SongResponse = SongResponse(
     type = "music",
 )
 
-internal class FakeDownloadApi : FakeFerrotuneApi() {
+internal open class FakeDownloadApi : FakeFerrotuneApi() {
     val preferenceValues = mutableMapOf<String, JsonElement>()
 
     override suspend fun preferences(): PreferencesResponse = PreferencesResponse(

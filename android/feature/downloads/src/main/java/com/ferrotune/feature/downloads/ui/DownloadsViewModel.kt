@@ -78,6 +78,14 @@ class DownloadsViewModel @Inject constructor(
         }
     }
 
+    fun keepSong(song: DownloadedSongEntity) {
+        viewModelScope.launch {
+            runCatching { repository.keepSong(song.songId) }
+                .onSuccess { messages.show("Kept outside automatic downloads") }
+                .onFailure { messages.failure("Couldn’t keep download", it) }
+        }
+    }
+
     fun removeSong(song: DownloadedSongEntity) {
         viewModelScope.launch {
             runCatching { repository.removeSong(song.songId) }

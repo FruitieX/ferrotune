@@ -7,12 +7,12 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.annotation.OptIn
+import androidx.core.net.toUri
 import androidx.core.app.NotificationCompat
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
@@ -268,6 +268,15 @@ object DownloadManagerHolder {
         }
     }
 
+    fun downloadRequest(songId: String, format: String, maxBitRate: Int?): DownloadRequest {
+        val contentId = "audio:$songId"
+        val streamUrl = apiClient.buildDownloadStreamUrl(songId, format, maxBitRate)
+        return DownloadRequest.Builder(contentId, streamUrl.toUri())
+            .setCustomCacheKey(contentId)
+            .setMimeType("audio/ogg")
+            .build()
+    }
+
     fun enqueueDownload(
         context: Context,
         songId: String,
@@ -275,12 +284,7 @@ object DownloadManagerHolder {
         maxBitRate: Int?,
     ) {
         val contentId = "audio:$songId"
-        // apiClient throws if no session is configured; surface the message.
-        val streamUrl = apiClient.buildDownloadStreamUrl(songId, format, maxBitRate)
-        val request = DownloadRequest.Builder(contentId, Uri.parse(streamUrl))
-            .setCustomCacheKey(contentId)
-            .setMimeType("audio/ogg")
-            .build()
+        val request = downloadRequest(songId, format, maxBitRate)
         Log.d(
             TAG,
             "Enqueueing download; contentId=$contentId format=$format maxBitRate=$maxBitRate wifiOnly=$wifiOnly",

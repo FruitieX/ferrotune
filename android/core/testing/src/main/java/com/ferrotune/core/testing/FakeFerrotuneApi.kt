@@ -334,6 +334,8 @@ open class FakeFerrotuneApi(
 
     override suspend fun playlistFolders(): PlaylistFoldersResponse = onPlaylistFolders()
 
+    override suspend fun allPlaylists(): PlaylistBrowseResponse = error("unused")
+
     override suspend fun browsePlaylists(
         folderId: String?,
         filter: String?,

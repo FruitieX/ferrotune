@@ -4,10 +4,50 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
+
+data class AutoReservation(
+    val songId: String,
+    val autoOwner: String,
+    val autoRank: Int,
+    val autoBytes: Long,
+    val autoBudget: Long,
+)
 
 @Dao
 interface DownloadDao {
+    @Query(
+        "SELECT songId, autoOwner, autoRank, autoBytes, autoBudget FROM downloaded_songs " +
+            "WHERE autoOwner IS NOT NULL ORDER BY autoOwner, autoRank",
+    )
+    suspend fun reservations(): List<AutoReservation>
+
+    @Transaction
+    suspend fun replaceAutomatic(
+        prefix: String,
+        removed: List<String>,
+        songs: List<DownloadedSongEntity>,
+        collections: Map<DownloadedContainerEntity, List<DownloadedContainerSongEntity>>,
+    ) {
+        containersOnce().filter { it.containerId.startsWith(prefix) }.forEach { deleteContainer(it.containerId) }
+        removeAutomatic(removed)
+        upsertSongs(songs)
+        collections.forEach { (container, entries) ->
+            upsertContainer(container)
+            upsertContainerSongs(entries)
+        }
+    }
+
+    @Transaction
+    suspend fun removeAutomatic(ids: List<String>) {
+        ids.forEach {
+            removeSongFromContainers(it)
+            deleteSong(it)
+        }
+        if (ids.isNotEmpty()) pruneEmptyContainers()
+    }
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSong(song: DownloadedSongEntity)
 

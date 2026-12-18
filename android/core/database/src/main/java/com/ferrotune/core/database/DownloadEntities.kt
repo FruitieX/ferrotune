@@ -22,6 +22,11 @@ data class DownloadedSongEntity(
     val coverArtData: String?,
     val fileFormat: String?,
     val downloadedAt: Long,
+    /** Null ownership protects manual downloads, including all pre-migration rows. */
+    val autoOwner: String? = null,
+    val autoRank: Int? = null,
+    val autoBytes: Long? = null,
+    val autoBudget: Long? = null,
 )
 
 @Entity(tableName = "downloaded_containers")
@@ -58,6 +63,7 @@ data class ContainerWithCount(
 )
 
 object DownloadContainerType {
+    const val AUTOMATIC = "automatic"
     const val ALBUM = "album"
     const val PLAYLIST = "playlist"
     const val SMART_PLAYLIST = "smartPlaylist"

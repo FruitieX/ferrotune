@@ -82,6 +82,7 @@ fun DownloadsScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: DownloadsViewModel = hiltViewModel(),
+    sync: OfflineSyncViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val nowPlaying = rememberNowPlaying()
@@ -164,6 +165,7 @@ fun DownloadsScreen(
                         )
                     }
                 }
+                item(key = "automatic") { OfflineSyncControl(sync) }
                 if (state.isEmpty) {
                     item(key = "empty") {
                         EmptyState(
@@ -226,6 +228,8 @@ fun DownloadsScreen(
         }
     }
 
+    OfflineSyncDialog(sync)
+
     val song = songSheet
     MediaActionSheet(
         expanded = song != null,
@@ -237,8 +241,12 @@ fun DownloadsScreen(
         actions = song?.let {
             listOf(
                 MediaAction("Play", Icons.Filled.PlayArrow) { viewModel.play(it.songId) },
-                MediaAction("Remove download", Icons.Filled.DeleteOutline, separatorBefore = true, destructive = true) {
-                    viewModel.removeSong(it)
+                if (it.autoOwner != null) {
+                    MediaAction("Keep download", Icons.Filled.DownloadDone) { viewModel.keepSong(it) }
+                } else {
+                    MediaAction("Remove download", Icons.Filled.DeleteOutline, separatorBefore = true, destructive = true) {
+                        viewModel.removeSong(it)
+                    }
                 },
             )
         }.orEmpty(),
@@ -257,8 +265,12 @@ fun DownloadsScreen(
             listOf(
                 MediaAction("Play", Icons.Filled.PlayArrow) { viewModel.playContainer(it) },
                 MediaAction("Shuffle", Icons.Filled.Shuffle) { viewModel.playContainer(it, shuffle = true) },
-                MediaAction("Remove download", Icons.Filled.DeleteOutline, separatorBefore = true, destructive = true) {
-                    viewModel.removeContainer(it)
+                if (it.type == DownloadContainerType.AUTOMATIC) {
+                    MediaAction("Manage sync", Icons.Filled.Download) { sync.edit() }
+                } else {
+                    MediaAction("Remove download", Icons.Filled.DeleteOutline, separatorBefore = true, destructive = true) {
+                        viewModel.removeContainer(it)
+                    }
                 },
             )
         }.orEmpty(),
@@ -268,10 +280,11 @@ fun DownloadsScreen(
         AlertDialog(
             onDismissRequest = { confirmClear = false },
             title = { Text("Remove all downloads?") },
-            text = { Text("Every downloaded song is deleted from this device. You can download them again while online.") },
+            text = { Text("Every downloaded song is deleted from this device and automatic downloads are turned off.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmClear = false
+                    sync.disable()
                     viewModel.clearAll()
                 }) {
                     Text("Remove all", color = MaterialTheme.colorScheme.error)
@@ -292,6 +305,7 @@ private fun downloadsMeta(state: DownloadsUiState): String? {
 }
 
 private fun containerLabel(type: String): String = when (type) {
+    DownloadContainerType.AUTOMATIC -> "Automatic"
     DownloadContainerType.ALBUM -> "Album"
     DownloadContainerType.PLAYLIST -> "Playlist"
     DownloadContainerType.SMART_PLAYLIST -> "Smart playlist"

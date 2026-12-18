@@ -1,5 +1,6 @@
 package com.ferrotune.feature.downloads.data
 
+import com.ferrotune.core.database.AutoReservation
 import com.ferrotune.core.database.ContainerWithCount
 import com.ferrotune.core.database.DownloadDao
 import com.ferrotune.core.database.DownloadedContainerEntity
@@ -79,6 +80,10 @@ internal class FakeDownloadDao : DownloadDao {
     }
 
     override fun songs(): Flow<List<DownloadedSongEntity>> = songs
+
+    override suspend fun reservations() = songs.value.mapNotNull { song ->
+        song.autoOwner?.let { AutoReservation(song.songId, it, song.autoRank!!, song.autoBytes!!, song.autoBudget!!) }
+    }.sortedBy { it.autoRank }
 
     override suspend fun songsOnce(): List<DownloadedSongEntity> = songs.value
 

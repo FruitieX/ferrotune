@@ -393,6 +393,9 @@ interface FerrotuneApi {
     suspend fun playlistFolders(): PlaylistFoldersResponse
 
     /** One folder level of playlists, filtered and sorted (`PlaylistsSortField`) on the server. */
+    @GET("api/playlists/browse?recursive=true")
+    suspend fun allPlaylists(): PlaylistBrowseResponse
+
     @GET("api/playlists/browse")
     suspend fun browsePlaylists(
         @Query("folderId") folderId: String? = null,

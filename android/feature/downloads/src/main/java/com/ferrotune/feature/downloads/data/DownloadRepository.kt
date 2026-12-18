@@ -11,6 +11,11 @@ import com.ferrotune.core.media.DownloadEngine
 import com.ferrotune.core.media.DownloadInfo
 import com.ferrotune.core.network.FerrotuneApiProvider
 import com.ferrotune.core.network.generated.SongResponse
+import com.ferrotune.core.network.generated.QueueSourceRequest
+import com.ferrotune.core.network.toSong
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonPrimitive
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -25,6 +30,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class SongDownloadState(
     val status: String,
@@ -61,6 +67,7 @@ class DownloadRepository @Inject constructor(
     private val apiProvider: FerrotuneApiProvider,
     private val settingsRepository: DownloadSettingsRepository,
 ) {
+    private val mutations = Mutex()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val _states = MutableStateFlow<Map<String, SongDownloadState>>(emptyMap())
@@ -73,7 +80,7 @@ class DownloadRepository @Inject constructor(
     val settings: StateFlow<DownloadSettings> = settingsRepository.settings
 
     val downloadedSongIds: StateFlow<Set<String>> = dao.songs()
-        .map { songs -> songs.mapTo(mutableSetOf()) { it.songId } }
+        .map { songs -> songs.filter { it.autoOwner == null }.mapTo(mutableSetOf()) { it.songId } }
         .stateIn(scope, SharingStarted.Eagerly, emptySet())
 
     val downloadedContainerIds: StateFlow<Set<String>> = dao.containers()
@@ -88,6 +95,7 @@ class DownloadRepository @Inject constructor(
             .filter { it.kind == "audio" }
             .associate { it.songId to it.toSongState() }
         scope.launch {
+            launch { reconcileSizes() }
             engine.events.collect { payload ->
                 _states.update { current ->
                     val next = current.toMutableMap()
@@ -102,6 +110,9 @@ class DownloadRepository @Inject constructor(
                         }
                     next
                 }
+                if (payload.downloads.any { it.status == DownloadStatus.COMPLETED }) {
+                    reconcileSizes()
+                }
             }
         }
     }
@@ -111,7 +122,7 @@ class DownloadRepository @Inject constructor(
         engine.setServer(account.serverUrl, account.sessionToken)
     }
 
-    suspend fun enqueueSong(songId: String) {
+    suspend fun enqueueSong(songId: String) = mutations.withLock {
         configureEngine()
         val settings = currentSettings()
         val song = apiProvider.requireApi().song(songId).song
@@ -163,7 +174,7 @@ class DownloadRepository @Inject constructor(
         name: String,
         coverArtId: String?,
         songs: List<SongResponse>,
-    ): Int {
+    ): Int = mutations.withLock {
         if (songs.isEmpty()) return 0
         val containerId = DownloadContainerType.id(type, sourceId)
         val now = System.currentTimeMillis()
@@ -197,14 +208,15 @@ class DownloadRepository @Inject constructor(
         return songIds.mapNotNull { songsById[it] }
     }
 
-    suspend fun removeSong(songId: String) {
+    suspend fun removeSong(songId: String) = mutations.withLock {
         engine.cancel(songId)
         dao.deleteSong(songId)
         dao.removeSongFromContainers(songId)
         dao.pruneEmptyContainers()
     }
 
-    suspend fun removeContainer(containerId: String) {
+    suspend fun removeContainer(containerId: String) = mutations.withLock {
+        require(!containerId.startsWith("automatic:"))
         val songIds = dao.containerSongIds(containerId)
         dao.deleteContainer(containerId)
         songIds.forEach { songId ->
@@ -215,10 +227,90 @@ class DownloadRepository @Inject constructor(
         }
     }
 
-    suspend fun clearAll() {
+    suspend fun clearAll() = mutations.withLock {
         engine.removeAll()
         dao.clearAllSongs()
         dao.clearAllContainers()
+    }
+
+    suspend fun keepSong(songId: String) = mutations.withLock {
+        val song = dao.songsOnce().firstOrNull { it.songId == songId && it.autoOwner != null }
+            ?: return@withLock
+        dao.upsertSong(song.copy(autoOwner = null, autoRank = null, autoBytes = null, autoBudget = null))
+    }
+
+    private suspend fun automaticSources(policy: OfflinePolicy): List<OfflineSource> {
+        if (!policy.enabled) return emptyList()
+        val api = apiProvider.requireApi()
+        return buildList {
+            for (playlist in policy.playlists) {
+                val songs = if (playlist.smart) {
+                    fetchSmartPlaylistSongs(playlist.id)
+                } else {
+                    fetchPlaylistSongs(playlist.id)
+                }
+                add(OfflineSource(playlist.key, playlist.name, songs))
+            }
+            if (policy.favorites) add(OfflineSource("favorites", "Favorites", api.starred().songs))
+            if (policy.recents) {
+                val songs = api.history(mapOf("size" to "50")).entry.map { it.toSong() }
+                add(OfflineSource("recents", "Recently played", songs))
+            }
+            if (policy.discovery) {
+                val mix = api.radio(QueueSourceRequest("dailyRadio", "discover", mapOf("count" to JsonPrimitive(30))))
+                add(OfflineSource("discovery", "Daily discovery", mix.matches.map { it.song }))
+            }
+        }
+    }
+
+    /** Fetch every source before any eviction. Re-read ownership under the manual edit lock. */
+    internal suspend fun syncAutomatic(
+        owner: String,
+        policy: OfflinePolicy,
+        background: Boolean = false,
+        stillCurrent: () -> Boolean = { true },
+    ) {
+        if (policy.enabled) settingsRepository.load()
+        val sources = automaticSources(policy)
+        mutations.withLock {
+            check(apiProvider.requireAccount().id == owner && stillCurrent())
+            val settings = settingsRepository.settings.value
+            val existing = dao.songsOnce()
+            val snapshot = states.value
+            val prefix = "automatic:${owner.length}:$owner:"
+            val (plan, collections) = withContext(Dispatchers.Default) {
+                val plan = offlinePlan(owner, policy.budget, sources, existing, snapshot, settings)
+                val collections = sources.mapNotNull { source ->
+                    val ids = source.songs.map { it.id }.distinct().filter { it in plan.included }
+                    if (ids.isEmpty()) return@mapNotNull null
+                    val id = prefix + source.key
+                    val container = DownloadedContainerEntity(
+                        id, DownloadContainerType.AUTOMATIC, source.name, null, System.currentTimeMillis(),
+                    )
+                    container to ids.mapIndexed { i, songId -> DownloadedContainerSongEntity(id, songId, i) }
+                }.toMap()
+                plan to collections
+            }
+            if (policy.enabled) configureEngine()
+            check(apiProvider.requireAccount().id == owner && stillCurrent())
+            dao.replaceAutomatic(prefix, plan.remove, plan.save, collections)
+            plan.remove.forEach(engine::removeAutomatic)
+            val owned = existing.mapTo(mutableSetOf()) { it.songId }
+            for (row in plan.save) {
+                val state = snapshot[row.songId]
+                if (row.songId in owned && (state?.isDownloaded == true || state?.isActive == true)) continue
+                if (background) engine.addAutomatic(row.songId, settings.format, settings.maxBitRate)
+                else engine.enqueue(row.songId, settings.format, settings.maxBitRate)
+            }
+        }
+    }
+
+    private suspend fun reconcileSizes() = mutations.withLock {
+        val ids = overflow(dao.reservations(), states.value)
+        if (ids.isNotEmpty()) {
+            dao.removeAutomatic(ids)
+            ids.forEach(engine::removeAutomatic)
+        }
     }
 
     fun pauseAll() = engine.pauseAll()

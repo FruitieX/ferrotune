@@ -18,6 +18,7 @@ interface DownloadEngine {
     val events: SharedFlow<DownloadStateEventPayload>
 
     fun initialize()
+    fun idle(): Boolean = true
 
     /**
      * Points downloads at [serverUrl] with the account's [sessionToken]. Kept
@@ -31,6 +32,11 @@ interface DownloadEngine {
     fun enqueue(songId: String, format: String, maxBitRate: Int?)
 
     fun cancel(songId: String)
+
+    // JobScheduler already owns the background lifetime. Starting a foreground
+    // service from a job is restricted on Android 12+.
+    fun addAutomatic(songId: String, format: String, maxBitRate: Int?) = enqueue(songId, format, maxBitRate)
+    fun removeAutomatic(songId: String) = cancel(songId)
 
     fun pauseAll()
 
@@ -48,6 +54,8 @@ class Media3DownloadEngine @Inject constructor(
     override val events: SharedFlow<DownloadStateEventPayload>
         get() = DownloadManagerHolder.events
 
+    override fun idle(): Boolean = DownloadManagerHolder.manager?.isIdle != false
+
     override fun initialize() {
         DownloadManagerHolder.initialize(context)
     }
@@ -61,6 +69,17 @@ class Media3DownloadEngine @Inject constructor(
 
     override fun enqueue(songId: String, format: String, maxBitRate: Int?) {
         DownloadManagerHolder.enqueueDownload(context, songId, format, maxBitRate)
+    }
+
+    override fun addAutomatic(songId: String, format: String, maxBitRate: Int?) {
+        checkNotNull(DownloadManagerHolder.manager).addDownload(
+            DownloadManagerHolder.downloadRequest(songId, format, maxBitRate),
+        )
+    }
+
+    override fun removeAutomatic(songId: String) {
+        val manager = checkNotNull(DownloadManagerHolder.manager)
+        android.os.Handler(manager.applicationLooper).post { manager.removeDownload("audio:$songId") }
     }
 
     override fun cancel(songId: String) {

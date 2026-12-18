@@ -17,7 +17,7 @@ import javax.inject.Singleton
         DownloadedContainerEntity::class,
         DownloadedContainerSongEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class DownloadDatabase : RoomDatabase() {
@@ -34,7 +34,17 @@ object DownloadDatabaseModule {
     @Provides
     @Singleton
     fun provideDownloadDatabase(@ApplicationContext context: Context): DownloadDatabase =
-        Room.databaseBuilder(context, DownloadDatabase::class.java, DownloadDatabase.NAME).build()
+        openDownloads(context, DownloadDatabase.NAME)
+
+    internal fun openDownloads(context: Context, name: String): DownloadDatabase =
+        Room.databaseBuilder(context, DownloadDatabase::class.java, name)
+            .addMigrations(androidx.room.migration.Migration(1, 2) { db ->
+                db.execSQL("ALTER TABLE downloaded_songs ADD COLUMN autoOwner TEXT")
+                db.execSQL("ALTER TABLE downloaded_songs ADD COLUMN autoRank INTEGER")
+                db.execSQL("ALTER TABLE downloaded_songs ADD COLUMN autoBytes INTEGER")
+                db.execSQL("ALTER TABLE downloaded_songs ADD COLUMN autoBudget INTEGER")
+            })
+            .build()
 
     @Provides
     fun provideDownloadDao(database: DownloadDatabase): DownloadDao = database.downloadDao()
