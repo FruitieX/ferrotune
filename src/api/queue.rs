@@ -485,6 +485,26 @@ mod tests {
     use crate::db::models::PlayQueueUpNext;
 
     #[test]
+    fn shared_repeat_and_shuffle_cycles() {
+        for row in crate::behavior_cases("skipNext") {
+            let mode: super::RepeatMode = row["repeat"].as_str().unwrap().parse().unwrap();
+            let total = row["total"].as_u64().unwrap() as usize;
+            let current = row["current"].as_u64().unwrap() as usize;
+            let wraps = total > 0 && current + 1 == total && mode == super::RepeatMode::All;
+            assert_eq!(row["reshuffle"], wraps && row["shuffle"] == true, "{row}");
+            if row["shuffle"] == true {
+                let order = super::generate_shuffle_indices(total, current, 42);
+                if total > 0 {
+                    assert_eq!(order[0], current);
+                }
+                let mut sorted = order;
+                sorted.sort_unstable();
+                assert_eq!(sorted, (0..total).collect::<Vec<_>>());
+            }
+        }
+    }
+
+    #[test]
     fn shared_queue_layout() {
         let cases: serde_json::Value =
             serde_json::from_str(include_str!("../../tests/fixtures/queue/layout.json")).unwrap();

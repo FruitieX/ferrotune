@@ -341,6 +341,18 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn shared_like_boundary() {
+        for row in crate::behavior_cases("likes") {
+            let db = setup_database().await;
+            let now = Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap();
+            toggle_song_like(&db, 1, "song-1", now).await.unwrap();
+            let after = now + TimeDelta::milliseconds(row["ageMs"].as_i64().unwrap());
+            let tap = toggle_song_like(&db, 1, "song-1", after).await.unwrap();
+            assert_eq!(!tap.liked, row["undo"], "{row}");
+        }
+    }
+
+    #[tokio::test]
     async fn a_second_tap_within_the_window_undoes_the_like() {
         let database = setup_database().await;
         let monday = Utc.with_ymd_and_hms(2026, 10, 12, 20, 0, 0).unwrap();

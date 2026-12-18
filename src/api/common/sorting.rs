@@ -460,6 +460,23 @@ mod tests {
     }
 
     #[test]
+    fn shared_menu_directions_order_songs() {
+        let mut a = make_song("a", "Alpha", "Artist", "Album", Some(2000));
+        a.bitrate = Some(128);
+        let mut b = make_song("b", "Beta", "Artist", "Album", Some(2020));
+        b.duration = a.duration + 1;
+        b.play_count = Some(10);
+        b.like_count = Some(3);
+        b.listening_seconds = Some(300);
+        for row in crate::behavior_cases("sorts") {
+            for songs in [vec![a.clone(), b.clone()], vec![b.clone(), a.clone()]] {
+                let sorted = sort_songs(songs, row["field"].as_str(), row["direction"].as_str());
+                assert_eq!(sorted[0].id, row["first"], "{row}");
+            }
+        }
+    }
+
+    #[test]
     fn test_sort_by_name() {
         let songs = vec![
             make_song("1", "Zebra", "Artist", "Album", None),

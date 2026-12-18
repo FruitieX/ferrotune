@@ -45,6 +45,31 @@ HTTP 200
 jsonpath "$.sessionId" == {{session_id}}
 jsonpath "$.success" == true
 
+# A delayed checkpoint after the final skip must not roll back either field.
+POST {{base_url}}/api/listening
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{"songId":"{{song_id}}","startedAt":1767225600000,"durationSeconds":61,"skipped":true}
+HTTP 200
+[Captures]
+final_id: jsonpath "$.sessionId"
+
+POST {{base_url}}/api/listening
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{"songId":"{{song_id}}","startedAt":1767225600000,"durationSeconds":5}
+HTTP 200
+[Asserts]
+jsonpath "$.sessionId" == {{final_id}}
+
+GET {{base_url}}/api/listening/stats
+Authorization: Basic {{auth_basic}}
+HTTP 200
+[Asserts]
+jsonpath "$.allTime.totalSeconds" == 181
+jsonpath "$.allTime.skipCount" == 1
+jsonpath "$.allTime.sessionCount" == 2
+
 # Log without authentication should fail
 POST {{base_url}}/api/listening
 Content-Type: application/json

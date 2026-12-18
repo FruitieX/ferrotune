@@ -2248,54 +2248,51 @@ class PlaybackService : MediaSessionService() {
             return
         }
         val continuePlayback = shouldStartPlaybackAfterAudioOutputLoss(true, "autonomous skip next")
-        val nextIndex = serverQueueIndex + 1
-
-        if (nextIndex >= serverTotalCount) {
-            if (repeatMode == "all") {
-                if (isOfflinePlaybackQueue) {
-                    val exoIndex = exoIndexToServerPosition.indexOf(0)
-                    if (exoIndex >= 0) {
-                        serverQueueIndex = 0
-                        queueIndex = 0
-                        setCurrentTrack(queue.getOrNull(exoIndex))
-                        applyTrackReplayGain(currentTrack, exoIndex)
-                        resetScrobbleState()
-                        player.playWhenReady = continuePlayback
-                        player.seekTo(exoIndex, 0)
-                        if (PlaybackResumeLogic.requiresReprepareToResume(player.playbackState)) {
-                            player.prepare()
-                        }
-                        invalidateSessionExport()
-                        emitTrackChange()
-                        emitQueueStateChanged()
-                        emitProgressEvent()
+        val advance = skipNext(serverQueueIndex, serverTotalCount, repeatMode, isShuffled)
+        if (advance == null) {
+            syncPositionToServer()
+            player.pause()
+            emitStateChange()
+            return
+        }
+        val nextIndex = advance.index
+        if (nextIndex == 0) {
+            if (isOfflinePlaybackQueue) {
+                val exoIndex = exoIndexToServerPosition.indexOf(0)
+                if (exoIndex >= 0) {
+                    serverQueueIndex = 0
+                    queueIndex = 0
+                    setCurrentTrack(queue.getOrNull(exoIndex))
+                    applyTrackReplayGain(currentTrack, exoIndex)
+                    resetScrobbleState()
+                    player.playWhenReady = continuePlayback
+                    player.seekTo(exoIndex, 0)
+                    if (PlaybackResumeLogic.requiresReprepareToResume(player.playbackState)) {
+                        player.prepare()
                     }
-                    return
+                    invalidateSessionExport()
+                    emitTrackChange()
+                    emitQueueStateChanged()
+                    emitProgressEvent()
                 }
-                // Wrap around, reshuffle if needed
-                Log.d(TAG, "Repeat-all wrap: back to 0, reshuffle=$isShuffled")
-                serverQueueIndex = 0
-                resetScrobbleState()
-                val generation = nextQueueLoadGeneration("skip next wrap")
-                apiExecutor.execute {
-                    try {
-                        apiClient.updatePosition(0, 0, reshuffle = isShuffled)
-                        val response = apiClient.getQueueWindow(QUEUE_WINDOW_RADIUS)
-                        handler.post {
-                            if (!isQueueLoadGenerationCurrent(generation, "skip next wrap")) return@post
-                            handleQueueWindowResponse(response, 0, 0, continuePlayback)
-                        }
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Failed to wrap queue", e)
+                return
+            }
+            // Wrap around, reshuffle if needed
+            Log.d(TAG, "Repeat-all wrap: back to 0, reshuffle=$isShuffled")
+            serverQueueIndex = 0
+            resetScrobbleState()
+            val generation = nextQueueLoadGeneration("skip next wrap")
+            apiExecutor.execute {
+                try {
+                    apiClient.updatePosition(0, 0, reshuffle = advance.reshuffle)
+                    val response = apiClient.getQueueWindow(QUEUE_WINDOW_RADIUS)
+                    handler.post {
+                        if (!isQueueLoadGenerationCurrent(generation, "skip next wrap")) return@post
+                        handleQueueWindowResponse(response, 0, 0, continuePlayback)
                     }
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to wrap queue", e)
                 }
-            } else {
-                // End of queue, no repeat
-                Log.d(TAG, "End of queue, stopping")
-                // Sync final position to server so it knows we reached the end
-                syncPositionToServer()
-                player.pause()
-                emitStateChange()
             }
             return
         }

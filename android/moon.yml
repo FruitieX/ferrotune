@@ -63,7 +63,7 @@ tasks:
 
   test-unit:
     command: "./gradlew testDebugUnitTest"
-    inputs: ["@group(sources)"]
+    inputs: ["@group(sources)", "/tests/fixtures/behavior/*.json", "/tests/fixtures/queue/*.json"]
     options:
       cache: true
       runInCI: true

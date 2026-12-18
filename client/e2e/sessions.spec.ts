@@ -8,6 +8,8 @@
  * - Session switching basics
  */
 
+import { DatabaseSync } from "node:sqlite";
+import { join } from "node:path";
 import { expect, Page, BrowserContext, Locator } from "@playwright/test";
 import {
   test,
@@ -39,6 +41,7 @@ async function createSecondTab(
   server: ServerInfo,
   baseURL: string,
   preparePage?: (page: Page) => Promise<void>,
+  authClientName?: string,
 ): Promise<{ context: BrowserContext; page: Page }> {
   const context = await browser.newContext({
     baseURL,
@@ -47,10 +50,14 @@ async function createSecondTab(
   const page = await context.newPage();
   await preparePage?.(page);
 
-  const login = await loginForSession(server.url, {
-    username: server.username,
-    password: server.password,
-  });
+  const login = await loginForSession(
+    server.url,
+    {
+      username: server.username,
+      password: server.password,
+    },
+    authClientName,
+  );
   const connection: StoredConnection = {
     serverUrl: server.url,
     username: login.user.username,
@@ -786,6 +793,119 @@ test.describe.serial("Multi-Session Playback", () => {
     // Ensure saved accounts are set so the session dropdown renders
     await seedSavedAccountsForNextLoad(page);
     await page.reload();
+  });
+
+  test("repeated offline handoffs reconcile without restarting the old owner", async ({
+    authenticatedPage: first,
+    server,
+    browser,
+  }) => {
+    await playFirstSongAndPause(first);
+    const { context, page: second } = await createSecondTab(
+      browser,
+      server,
+      new URL(first.url()).origin,
+    );
+    try {
+      await expect(second.getByTestId("player-bar")).toContainText(/Song/);
+      for (const [old, target] of [
+        [first, second],
+        [second, first],
+        [first, second],
+      ]) {
+        await expect.poll(() => getThisClientServerOwnership(old)).toBe(true);
+        await setDocumentVisibility(old, "hidden");
+        await old.context().setOffline(true);
+        expect(
+          await old.evaluate(
+            async (url) =>
+              fetch(url + "/api/sessions/clients", { cache: "no-store" }).then(
+                () => false,
+                () => true,
+              ),
+            server.url,
+          ),
+        ).toBe(true);
+        await sendTakeoverCommand(target, {
+          resumePlayback: false,
+          positionMs: 1000,
+        });
+        await expect
+          .poll(() => getThisClientServerOwnership(target))
+          .toBe(true);
+        await old.context().setOffline(false);
+        await setDocumentVisibility(old, "visible");
+        await expect
+          .poll(() => getStoredAudioOwnership(old), { timeout: 15000 })
+          .toBe(false);
+        await expect.poll(() => allAudioElementsPaused(old)).toBe(true);
+        await expect
+          .poll(async () =>
+            (await getConnectedClients(target))
+              .filter((c) => c.isOwner)
+              .map((c) => c.clientId),
+          )
+          .toEqual([await getStoredClientId(target)]);
+      }
+    } finally {
+      await first.context().setOffline(false);
+      await context.close();
+    }
+  });
+
+  test("follower session expires offline without invalidating the owner", async ({
+    authenticatedPage: owner,
+    server,
+    browser,
+  }) => {
+    test.skip(
+      process.env.FERROTUNE_EXTERNAL_SERVER === "true",
+      "Requires the isolated SQLite test database",
+    );
+    await playFirstSongAndPause(owner);
+    const name = "expiry-" + crypto.randomUUID();
+    const { context, page } = await createSecondTab(
+      browser,
+      server,
+      new URL(owner.url()).origin,
+      undefined,
+      name,
+    );
+    try {
+      await expect(page.getByTestId("player-bar")).toContainText(/Song/);
+      const token: string = await page.evaluate(
+        () =>
+          JSON.parse(localStorage.getItem("ferrotune-connection")!)
+            .sessionToken,
+      );
+      await context.setOffline(true);
+      const db = new DatabaseSync(join(server.tempDir, "ferrotune.db"), {
+        timeout: 5000,
+      });
+      try {
+        expect(
+          db
+            .prepare(
+              "UPDATE auth_sessions SET expires_at = ? WHERE client_name = ?",
+            )
+            .run("2000-01-01T00:00:00+00:00", name).changes,
+        ).toBe(1);
+      } finally {
+        db.close();
+      }
+      await context.setOffline(false);
+      const rejected = await page.request.get(
+        server.url + "/api/sessions/clients",
+        { headers: { Authorization: "Bearer " + token } },
+      );
+      expect(rejected.status()).toBe(401);
+      await page.reload();
+      await expect(page).toHaveURL(/\/login/, { timeout: 15000 });
+      await expect.poll(() => getThisClientServerOwnership(owner)).toBe(true);
+      await expect.poll(() => allAudioElementsPaused(page)).toBe(true);
+    } finally {
+      await context.close();
+    }
   });
 
   test("refresh keeps this web tab marked as session owner", async ({

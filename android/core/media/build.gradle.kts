@@ -5,6 +5,7 @@ plugins {
 }
 
 android {
+    sourceSets.getByName("test").resources.srcDir(rootProject.file("../tests/fixtures/behavior"))
     namespace = "com.ferrotune.core.media"
     compileSdk {
         version = release(37) { minorApiLevel = 2 }

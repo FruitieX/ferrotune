@@ -30,7 +30,10 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { getClient } from "@/lib/api/client";
 import type { SmartPlaylistInfo } from "@/lib/api/generated/SmartPlaylistInfo";
-import type { SmartPlaylistConditionApi } from "@/lib/api/generated/SmartPlaylistConditionApi";
+import {
+  editorConditions,
+  apiConditions,
+} from "@/lib/utils/smart-playlist-rules";
 import {
   AdvancedFilterBuilder,
   buildFieldsWithLibraries,
@@ -318,21 +321,6 @@ function generateId() {
   return Math.random().toString(36).substring(2, 9);
 }
 
-function parseConditions(
-  conditions: SmartPlaylistConditionApi[],
-): FilterCondition[] {
-  return conditions.map((c) => ({
-    id: generateId(),
-    field: c.field,
-    operator: c.operator,
-    value: Array.isArray(c.value)
-      ? (c.value as string[])
-      : typeof c.value === "object"
-        ? String(c.value)
-        : c.value,
-  }));
-}
-
 export function SmartPlaylistDialog({
   open,
   onOpenChange,
@@ -405,7 +393,10 @@ export function SmartPlaylistDialog({
         setIsPublic(editPlaylist.isPublic);
         setFilters({
           logic: (editPlaylist.rules.logic as "and" | "or") || "and",
-          conditions: parseConditions(editPlaylist.rules.conditions),
+          conditions: editorConditions(
+            editPlaylist.rules.conditions,
+            generateId,
+          ),
         });
         setSortField(editPlaylist.sortField ?? "random");
         setSortDirection(editPlaylist.sortDirection ?? "asc");
@@ -465,17 +456,14 @@ export function SmartPlaylistDialog({
       const client = getClient();
       if (!client) throw new Error("Not connected");
 
-      const apiConditions = filters.conditions.map((c) => ({
-        field: c.field,
-        operator: c.operator,
-        value: c.value,
-      }));
-
       return client.createSmartPlaylist({
         name,
         comment: comment || null,
         isPublic,
-        rules: { conditions: apiConditions, logic: filters.logic },
+        rules: {
+          conditions: apiConditions(filters.conditions),
+          logic: filters.logic,
+        },
         sortField: sortField === "random" ? null : sortField,
         sortDirection: sortDirection || null,
         maxSongs: maxSongs ? parseInt(maxSongs, 10) : null,
@@ -498,17 +486,14 @@ export function SmartPlaylistDialog({
       const client = getClient();
       if (!client || !editPlaylist) throw new Error("Not connected");
 
-      const apiConditions = filters.conditions.map((c) => ({
-        field: c.field,
-        operator: c.operator,
-        value: c.value,
-      }));
-
       return client.updateSmartPlaylist(editPlaylist.id, {
         name,
         comment: comment || null,
         isPublic,
-        rules: { conditions: apiConditions, logic: filters.logic },
+        rules: {
+          conditions: apiConditions(filters.conditions),
+          logic: filters.logic,
+        },
         sortField: sortField === "random" ? null : sortField,
         sortDirection: sortDirection || null,
         maxSongs: maxSongs ? parseInt(maxSongs, 10) : null,

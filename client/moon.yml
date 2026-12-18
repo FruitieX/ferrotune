@@ -19,6 +19,8 @@ fileGroups:
     - "tsconfig.json"
     - "package.json"
   e2e:
+    - "/tests/fixtures/behavior/*.json"
+    - "/tests/fixtures/queue/*.json"
     - "e2e/**/*"
     - "playwright.config.ts"
     - "/cast-receiver/**/*"

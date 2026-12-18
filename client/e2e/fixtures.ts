@@ -434,6 +434,7 @@ async function fetchOrThrow(
 export async function loginForSession(
   baseUrl: string,
   credentials: Credentials,
+  clientName = "playwright-e2e",
 ): Promise<AuthLoginResponse> {
   const response = await fetchOrThrow(
     `${baseUrl}/api/auth/login`,
@@ -443,7 +444,7 @@ export async function loginForSession(
       body: JSON.stringify({
         username: credentials.username,
         password: credentials.password,
-        clientName: "playwright-e2e",
+        clientName,
       }),
     },
     "Create auth session",

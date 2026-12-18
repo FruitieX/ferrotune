@@ -125,6 +125,8 @@ tasks:
     command: 'cargo test --lib -- --skip export_bindings'
     inputs:
       - '@group(sources)'
+      - "tests/fixtures/behavior/*.json"
+      - "tests/fixtures/queue/*.json"
     deps:
       - 'build'
     options:

@@ -708,6 +708,17 @@ pub fn init_tracing(verbose: bool) {
         .ok();
 }
 
+#[cfg(test)]
+fn behavior_cases(section: &str) -> Vec<serde_json::Value> {
+    let mut cases: serde_json::Value =
+        serde_json::from_str(include_str!("../tests/fixtures/behavior/contracts.json")).unwrap();
+    let rows = cases[section]
+        .as_array_mut()
+        .expect("missing behavior fixtures");
+    assert!(!rows.is_empty());
+    std::mem::take(rows)
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};

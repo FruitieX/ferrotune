@@ -27,6 +27,7 @@ import {
   getClientName,
   type FerrotuneClient,
 } from "@/lib/api/client";
+import { skipNext } from "@/lib/queue/skip-next";
 import { queueMoveResult } from "@/lib/queue/queue-move";
 import { isOfflineModeAtom } from "@/lib/store/offline";
 
@@ -338,14 +339,14 @@ export const nextSongAtom = atom<Song | null>((get) => {
 
   if (!state || !window) return null;
 
-  let nextIndex = state.currentIndex + 1;
-  if (nextIndex >= state.totalCount) {
-    if (state.repeatMode === "all") {
-      nextIndex = 0;
-    } else {
-      return null; // No next song
-    }
-  }
+  const advance = skipNext(
+    state.currentIndex,
+    state.totalCount,
+    state.repeatMode,
+    state.isShuffled,
+  );
+  if (!advance) return null;
+  const nextIndex = advance.index;
 
   const entry = window.songs.find((s) => s.position === nextIndex);
   return entry?.song ?? null;
@@ -806,20 +807,19 @@ export const goToNextAtom = atom(null, async (get, set) => {
   const client = getClient();
   if (!client) return;
 
-  let nextIndex = state.currentIndex + 1;
-  const isWrapping = nextIndex >= state.totalCount;
-
-  if (isWrapping) {
-    if (state.repeatMode === "all") {
-      nextIndex = 0;
-    } else {
-      // End of queue - stop playback and clear state
-      const { playbackStateAtom, currentTimeAtom } = await import("./player");
-      set(currentTimeAtom, 0);
-      set(playbackStateAtom, "ended");
-      return;
-    }
+  const advance = skipNext(
+    state.currentIndex,
+    state.totalCount,
+    state.repeatMode,
+    state.isShuffled,
+  );
+  if (!advance) {
+    const { playbackStateAtom, currentTimeAtom } = await import("./player");
+    set(currentTimeAtom, 0);
+    set(playbackStateAtom, "ended");
+    return;
   }
+  const nextIndex = advance.index;
 
   const sessionId = get(effectiveSessionIdAtom) ?? undefined;
   const clientId = sessionId
@@ -832,7 +832,7 @@ export const goToNextAtom = atom(null, async (get, set) => {
   try {
     // When wrapping around with shuffle + repeat-all, request a reshuffle
     // so the next cycle has a fresh random order
-    const shouldReshuffle = isWrapping && state.isShuffled;
+    const shouldReshuffle = advance.reshuffle;
     const response = await client.updateServerQueuePosition(
       nextIndex,
       0,

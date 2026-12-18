@@ -2076,6 +2076,19 @@ mod tests {
     }
 
     #[test]
+    fn shared_editor_rules_compile() {
+        for row in crate::behavior_cases("rules") {
+            let rule: SmartPlaylistConditionApi = serde_json::from_value(row.clone()).unwrap();
+            let (sql, args) =
+                build_condition(&rule, 1).unwrap_or_else(|| panic!("unsupported {row}"));
+            assert_eq!(sql.matches('?').count(), args.len(), "{row}");
+            if let Some(text) = rule.value.as_str() {
+                assert!(!sql.contains(text), "{row}");
+            }
+        }
+    }
+
+    #[test]
     fn test_build_condition_uses_placeholders_for_contains() {
         let condition = SmartPlaylistConditionApi {
             field: "title".to_string(),

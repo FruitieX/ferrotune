@@ -15,3 +15,14 @@ internal object QueuePlaybackIntent {
         isPlaying: Boolean,
     ): Boolean = explicitPlayPending || playWhenReady || isPlaying
 }
+
+
+/** Explicit Next bypasses repeat-one. Natural repeat-one stays in the player. */
+internal data class QueueAdvance(val index: Int, val reshuffle: Boolean)
+
+internal fun skipNext(current: Int, total: Int, repeat: String, shuffle: Boolean): QueueAdvance? = when {
+    total <= 0 -> null
+    current + 1 < total -> QueueAdvance(current + 1, false)
+    repeat == "all" -> QueueAdvance(0, shuffle)
+    else -> null
+}

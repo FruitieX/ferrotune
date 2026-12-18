@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
-use sea_orm::sea_query::Expr;
+use sea_orm::sea_query::{CaseStatement, Expr};
 use sea_orm::ExprTrait;
 use sea_orm::{
     ActiveModelTrait, ActiveValue::Set, ColumnTrait, EntityTrait, FromQueryResult, PaginatorTrait,
@@ -239,14 +239,23 @@ pub async fn update_listening_session(
 ) -> Result<bool> {
     let duration_seconds = duration_seconds_to_i32(duration_seconds)?;
 
+    // Checkpoints and the final report can arrive out of order after reconnect.
+    // Merge both cumulative fields atomically, including equal-duration skips.
+    use entity::listening_sessions::Column;
     let result = entity::listening_sessions::Entity::update_many()
         .col_expr(
             entity::listening_sessions::Column::DurationSeconds,
-            Expr::value(duration_seconds),
+            CaseStatement::new()
+                .case(
+                    Column::DurationSeconds.lt(duration_seconds),
+                    Expr::value(duration_seconds),
+                )
+                .finally(Expr::col(Column::DurationSeconds))
+                .into(),
         )
         .col_expr(
             entity::listening_sessions::Column::Skipped,
-            Expr::value(skipped),
+            Expr::col(Column::Skipped).or(Expr::value(skipped)),
         )
         .filter(entity::listening_sessions::Column::Id.eq(session_id))
         .filter(entity::listening_sessions::Column::UserId.eq(user_id))
@@ -489,6 +498,48 @@ mod tests {
             .expect("insert song");
         }
         database
+    }
+
+    #[tokio::test]
+    async fn shared_listening_reports_survive_reordered_retries() {
+        let db = setup_database().await;
+        let start = Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap();
+        let mut ids = Vec::new();
+        for row in crate::behavior_cases("listening") {
+            let Some(seconds) = row["seconds"].as_i64() else {
+                continue;
+            };
+            let skipped = row["skipped"].as_bool().unwrap();
+            let id = find_listening_session(&db, 1, "played", start)
+                .await
+                .unwrap();
+            if let Some(id) = id {
+                update_listening_session(&db, id, 1, "played", seconds, skipped)
+                    .await
+                    .unwrap();
+            } else {
+                create_listening_session(&db, 1, "played", seconds, skipped, start)
+                    .await
+                    .unwrap();
+            }
+            ids.push((seconds, skipped));
+        }
+        let id = find_listening_session(&db, 1, "played", start)
+            .await
+            .unwrap()
+            .unwrap();
+        for &(seconds, skipped) in ids.iter().rev() {
+            assert!(
+                update_listening_session(&db, id, 1, "played", seconds, skipped)
+                    .await
+                    .unwrap()
+            );
+        }
+        let stats = get_listening_stats_for_period(&db, 1, None).await.unwrap();
+        assert_eq!(
+            (stats.session_count, stats.total_seconds, stats.skip_count),
+            (1, 61, 1)
+        );
     }
 
     #[tokio::test]

@@ -1,16 +1,8 @@
+import { listeningReport, type TrackedPlay } from "./listening-report";
 import { getClient } from "@/lib/api/client";
 
 const LISTENING_UPDATE_INTERVAL_MS = 60000; // Update every 60 seconds
-const MIN_REPORTED_SECONDS = 5;
 const SCROBBLE_REQUEST_STALE_MS = 30000;
-
-/** One play of one song, from its first second until the next track starts. */
-interface TrackedPlay {
-  songId: string;
-  /** When the play began; the server keeps one session per song and start. */
-  startedAt: number;
-  listenedSeconds: number;
-}
 
 let pendingScrobbleRequest: {
   requestId: number;
@@ -174,16 +166,11 @@ export class ListeningTracker {
     play: TrackedPlay,
     { skipped = false, keepalive = false } = {},
   ): void {
-    if (play.listenedSeconds < MIN_REPORTED_SECONDS) return;
+    const report = listeningReport(play, skipped);
+    if (!report) return;
     const client = getClient();
     if (!client) return;
 
-    const report = {
-      songId: play.songId,
-      startedAt: play.startedAt,
-      durationSeconds: Math.round(play.listenedSeconds),
-      skipped,
-    };
     const send = async () => {
       try {
         await client.logListening(report, { keepalive });

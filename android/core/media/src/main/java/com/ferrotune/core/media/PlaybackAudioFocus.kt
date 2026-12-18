@@ -136,17 +136,12 @@ internal class PlaybackAudioFocus(
                 ),
             )
 
-            if (removedNoisyOutputs.isEmpty() || !hadNoisyOutputBeforeRemoval) {
-                return
-            }
-
-            // API 31+ can ask Android which devices are routed for media attributes,
-            // so only pause when the active media output moved away from a noisy
-            // output. Older Android versions only expose connected devices here; on
-            // those devices, prefer a harmless false pause over silent playback
-            // draining the battery through the speaker after output loss.
-            val lostNoisyOutput = !canQueryMediaOutputRoute() || !hadNoisyAudioOutput
-            if (lostNoisyOutput) {
+            val decision = outputRemoval(
+                removedNoisyOutputs.isNotEmpty(), hadNoisyOutputBeforeRemoval,
+                canQueryMediaOutputRoute(), hadNoisyAudioOutput,
+            )
+            if (decision == OutputRemoval.IGNORE) return
+            if (decision == OutputRemoval.PAUSE) {
                 pauseForAudioOutputLoss(
                     "AudioDeviceCallback removed=${audioDeviceTypeNames(removedNoisyOutputs)}"
                 )
@@ -262,22 +257,7 @@ internal class PlaybackAudioFocus(
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     }
 
-    private fun isNoisyAudioOutput(deviceInfo: AudioDeviceInfo): Boolean {
-        return when (deviceInfo.type) {
-            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-            AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
-            AudioDeviceInfo.TYPE_BLE_BROADCAST,
-            AudioDeviceInfo.TYPE_BLE_HEADSET,
-            AudioDeviceInfo.TYPE_BLE_SPEAKER,
-            AudioDeviceInfo.TYPE_HEARING_AID,
-            AudioDeviceInfo.TYPE_USB_ACCESSORY,
-            AudioDeviceInfo.TYPE_USB_DEVICE,
-            AudioDeviceInfo.TYPE_USB_HEADSET,
-            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-            AudioDeviceInfo.TYPE_WIRED_HEADSET -> true
-            else -> false
-        }
-    }
+    private fun isNoisyAudioOutput(deviceInfo: AudioDeviceInfo) = isNoisyOutputType(deviceInfo.type)
 
     fun clearAudioOutputLossPause(reason: String) {
         if (coordinator.outputLost) {
@@ -354,4 +334,31 @@ internal class PlaybackAudioFocus(
         }
     }
 
+}
+
+internal fun isNoisyOutputType(type: Int): Boolean {
+    return when (type) {
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+        AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+        AudioDeviceInfo.TYPE_BLE_BROADCAST,
+        AudioDeviceInfo.TYPE_BLE_HEADSET,
+        AudioDeviceInfo.TYPE_BLE_SPEAKER,
+        AudioDeviceInfo.TYPE_HEARING_AID,
+        AudioDeviceInfo.TYPE_USB_ACCESSORY,
+        AudioDeviceInfo.TYPE_USB_DEVICE,
+        AudioDeviceInfo.TYPE_USB_HEADSET,
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+        AudioDeviceInfo.TYPE_WIRED_HEADSET -> true
+        else -> false
+    }
+}
+
+internal enum class OutputRemoval { IGNORE, PAUSE, RECHECK }
+
+// Before API 31 only connected devices are visible. A second connected device
+// does not prove that the speaker is safe, so pause on a possible route loss.
+internal fun outputRemoval(removedNoisy: Boolean, wasNoisy: Boolean, canQueryRoute: Boolean, stillNoisy: Boolean) = when {
+    !removedNoisy || !wasNoisy -> OutputRemoval.IGNORE
+    !canQueryRoute || !stillNoisy -> OutputRemoval.PAUSE
+    else -> OutputRemoval.RECHECK
 }

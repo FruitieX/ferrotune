@@ -1,0 +1,46 @@
+{
+  "skipNext": [
+    {"current":0,"total":3,"repeat":"off","shuffle":false,"next":1,"reshuffle":false},
+    {"current":1,"total":3,"repeat":"one","shuffle":true,"next":2,"reshuffle":false},
+    {"current":2,"total":3,"repeat":"off","shuffle":true,"next":null,"reshuffle":false},
+    {"current":2,"total":3,"repeat":"one","shuffle":false,"next":null,"reshuffle":false},
+    {"current":2,"total":3,"repeat":"all","shuffle":false,"next":0,"reshuffle":false},
+    {"current":2,"total":3,"repeat":"all","shuffle":true,"next":0,"reshuffle":true},
+    {"current":0,"total":1,"repeat":"all","shuffle":true,"next":0,"reshuffle":true},
+    {"current":0,"total":0,"repeat":"all","shuffle":true,"next":null,"reshuffle":false}
+  ],
+  "likes": [
+    {"ageMs":-1,"undo":true},
+    {"ageMs":0,"undo":true},
+    {"ageMs":43199999,"undo":true},
+    {"ageMs":43200000,"undo":false},
+    {"ageMs":43200001,"undo":false}
+  ],
+  "sorts": [
+    {"field":"name","direction":"asc","first":"a"},
+    {"field":"year","direction":"asc","first":"a"},
+    {"field":"duration","direction":"asc","first":"a"},
+    {"field":"playCount","direction":"desc","first":"b"},
+    {"field":"likes","direction":"desc","first":"b"},
+    {"field":"listeningTime","direction":"desc","first":"b"},
+    {"field":"bitRate","direction":"desc","first":"b"}
+  ],
+  "listening": [
+    {"elapsedMs":0,"skipped":false,"seconds":null},
+    {"elapsedMs":4999,"skipped":true,"seconds":null},
+    {"elapsedMs":5000,"skipped":false,"seconds":5},
+    {"elapsedMs":5499,"skipped":false,"seconds":5},
+    {"elapsedMs":5500,"skipped":true,"seconds":6},
+    {"elapsedMs":61000,"skipped":true,"seconds":61}
+  ],
+  "rules": [
+    {"field":"title","operator":"contains","value":"Sam's 100%_mix"},
+    {"field":"artist","operator":"notContains","value":"live"},
+    {"field":"likes","operator":"gte","value":2},
+    {"field":"playCount","operator":"eq","value":0},
+    {"field":"starred","operator":"eq","value":false},
+    {"field":"fileFormat","operator":"neq","value":"mp3"},
+    {"field":"dateAdded","operator":"within","value":"2w"},
+    {"field":"genre","operator":"empty","value":true}
+  ]
+}
