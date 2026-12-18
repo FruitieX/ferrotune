@@ -120,7 +120,8 @@ Authorization: Basic {{auth_basic}}
 Content-Type: application/json
 {
   "tracks": [
-    {"id": "{{song_id}}", "trackType": "library"}
+    {"id": "{{song_id}}", "trackType": "library"},
+    {"id": "{{song_id_2}}", "trackType": "library"}
   ]
 }
 HTTP 204
@@ -295,7 +296,6 @@ Content-Type: application/json
 HTTP 204
 
 # Save session with stream output (SSE)
-# Note: Hurl doesn't fully support SSE stream verification, but we can check the connection opens
 POST {{base_url}}/api/tagger/session/save-stream
 Authorization: Basic {{auth_basic}}
 Content-Type: application/json
@@ -305,6 +305,15 @@ Content-Type: application/json
 HTTP 200
 [Asserts]
 header "Content-Type" contains "text/event-stream"
+body contains "\"type\":\"progress\""
+body contains "\"type\":\"complete\""
+body contains "\"savedCount\":1"
+
+GET {{base_url}}/api/songs/{{song_id_2}}
+Authorization: Basic {{auth_basic}}
+HTTP 200
+[Asserts]
+jsonpath "$.song.title" == "Stream Saved Title"
 
 # ============================================================================
 # DELETE /api/tagger/session/edits
