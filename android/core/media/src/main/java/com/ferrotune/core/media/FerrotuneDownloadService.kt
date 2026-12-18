@@ -480,6 +480,8 @@ private fun Download.toDownloadInfo(): DownloadInfo {
     val isTerminalFailure = state == Download.STATE_FAILED
     val isManualPause = state == Download.STATE_STOPPED && stopReason != Download.STOP_REASON_NONE
     val status = DownloadStatus.fromMedia3State(state, isTerminalFailure, isManualPause)
+    val missing = kind == "audio" && state == Download.STATE_COMPLETED &&
+        DownloadManagerHolder.downloadCache?.hasDownload(request.id, contentLength, bytesDownloaded) != true
     val percent: Float = if (contentLength > 0) {
         (bytesDownloaded.toFloat() / contentLength) * 100f
     } else {
@@ -494,10 +496,10 @@ private fun Download.toDownloadInfo(): DownloadInfo {
         contentId = request.id,
         songId = songId,
         kind = kind,
-        status = status.jsValue,
+        status = if (missing) "failed" else status.jsValue,
         percent = percent,
         bytesDownloaded = bytesDownloaded,
         bytesTotal = contentLength.takeIf { it > 0 } ?: 0L,
-        failureReason = failureReason,
+        failureReason = if (missing) "Downloaded audio is missing" else failureReason,
     )
 }

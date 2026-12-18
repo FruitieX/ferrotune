@@ -12,6 +12,7 @@ import com.ferrotune.feature.downloads.data.DownloadRepository
 import com.ferrotune.feature.downloads.data.DownloadSettingsRepository
 import com.ferrotune.feature.downloads.data.FakeDownloadApi
 import com.ferrotune.feature.downloads.data.FakeDownloadDao
+import com.ferrotune.feature.downloads.data.completedEngine
 import com.ferrotune.feature.downloads.data.FakeDownloadEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -54,8 +55,32 @@ class DownloadsViewModelTest {
     }
 
     @Test
+    fun localSearchAndCollectionPlaybackExcludeUnavailableRows() = runTest {
+        val repository = repository(completedEngine("album-1-2", "p-1"))
+        repository.downloadAlbum("album-1", "Album", null)
+        repository.downloadPlaylist("p", "Playlist", null)
+        val starter = FakePlaybackStarter()
+        val model = DownloadsViewModel(repository, starter, UserMessages())
+        val album = repository.containers.first().first { it.type == "album" }
+        model.browse(album)
+        val state = model.uiState.first { it.selected == album }
+        assertEquals(1, state.readyCount)
+        assertEquals(2, state.songs.matching(" ARTIST ").size)
+        assertEquals(2, state.songs.matching("Album").size)
+        assertTrue(state.songs.matching("Playlist").isEmpty())
+        model.play(query = "song")
+        assertEquals(listOf("album-1-2"), starter.offlineQueues.single().window.songs.map { it.song.id })
+        model.play("album-1-1")
+        assertEquals(1, starter.offlineQueues.size)
+        model.browse(null)
+        model.uiState.first { it.selected == null && it.songs.size == 3 }
+        model.play(query = "P-1")
+        assertEquals("p-1", starter.offlineQueues.last().window.songs.single().song.id)
+    }
+
+    @Test
     fun `play materializes the downloaded library as an offline queue`() = runTest {
-        val repository = repository()
+        val repository = repository(completedEngine("album-1-1", "album-1-2"))
         repository.downloadAlbum("album-1", "Album", null)
         val starter = FakePlaybackStarter()
         val viewModel = DownloadsViewModel(repository, starter, UserMessages())
@@ -69,7 +94,7 @@ class DownloadsViewModelTest {
 
     @Test
     fun `saved albums play in their saved order with their source`() = runTest {
-        val repository = repository()
+        val repository = repository(completedEngine("album-1-1", "album-1-2"))
         repository.downloadAlbum("album-1", "Album", null)
         val starter = FakePlaybackStarter()
         val viewModel = DownloadsViewModel(repository, starter, UserMessages())
@@ -89,7 +114,7 @@ class DownloadsViewModelTest {
 
     @Test
     fun `playback failures become messages`() = runTest {
-        val repository = repository()
+        val repository = repository(completedEngine("album-1-1", "album-1-2"))
         repository.downloadAlbum("album-1", "Album", null)
         val starter = FakePlaybackStarter(failure = "Not signed in")
         val messages = UserMessages()

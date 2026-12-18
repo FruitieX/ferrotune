@@ -1,9 +1,12 @@
 package com.ferrotune.feature.player
 
+import com.ferrotune.core.designsystem.components.TrackRow
 import com.ferrotune.core.designsystem.components.ListReorderState
 import com.ferrotune.core.designsystem.components.ReorderPreview
 import com.ferrotune.core.designsystem.components.reorderAutoScrollSpeed
 import androidx.activity.compose.BackHandler
+import androidx.paging.LoadState
+import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -261,6 +264,7 @@ internal fun queueListLayout(
 @Composable
 private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, playerViewModel: PlayerViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val available by viewModel.available.collectAsStateWithLifecycle()
     val player by playerViewModel.uiState.collectAsStateWithLifecycle()
     val entries = viewModel.entries.collectAsLazyPagingItems()
     val listState = rememberLazyListState()
@@ -417,7 +421,7 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
                         dropLabel = preview?.takeUnless { it.settled }?.let {
                             queueDropLabel(it.from, it.target, state.currentIndex, state.upNextCount)
                         },
-                        hasEntries = entries.itemCount > 0,
+                        hasEntries = state.offlineQueue == null && entries.itemCount > 0,
                         upNextCount = state.upNextCount,
                         onJumpToCurrent = {
                             scope.launch {
@@ -433,7 +437,42 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
                         onClearAll = { confirmClear = true },
                         onClose = ::close,
                     )
-                    if (entries.itemCount == 0) {
+                    val unavailable = entries.loadState.refresh is LoadState.Error && state.offlineQueue == null
+                    val local = if (unavailable) state.loadedWindow.filter { it.id in available } else state.offlineQueue
+                    if (unavailable) {
+                        TextButton(onClick = entries::retry) { Text("Queue unavailable · Retry") }
+                    }
+                    if (local != null) {
+                        Text(
+                            if (unavailable) "Downloaded in the loaded queue window · ${local.size}"
+                            else "On this device · ${local.size} tracks",
+                            Modifier.padding(horizontal = 16.dp),
+                        )
+                        val localList = rememberLazyListState()
+                        LaunchedEffect(local, state.currentIndex) {
+                            if (!unavailable) localList.scrollToItem((state.currentIndex - 2).coerceAtLeast(0))
+                        }
+                        LazyColumn(state = localList) {
+                            items(local.size) { index ->
+                                val track = local[index]
+                                val ready = track.id in available
+                                TrackRow(
+                                    title = track.title,
+                                    subtitle = if (ready) track.artist else "Unavailable offline · ${track.artist}",
+                                    coverModel = inlineCoverModel(track.coverArtData),
+                                    coverSeed = track.albumId ?: track.id,
+                                    duration = formatClockDuration(track.durationMs),
+                                    isCurrent = !unavailable && state.currentIndex == index,
+                                    isPlaying = !unavailable && state.currentIndex == index && state.isPlaying,
+                                    onPlay = when {
+                                        !ready -> null
+                                        unavailable -> ({ viewModel.playDownloadedWindow(track.id) })
+                                        else -> ({ viewModel.jumpTo(index) })
+                                    },
+                                )
+                            }
+                        }
+                    } else if (entries.itemCount == 0) {
                         EmptyState(
                             message = "Queue is empty",
                             icon = Icons.AutoMirrored.Filled.QueueMusic,
@@ -489,6 +528,7 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
                                 val isCurrent = index == state.currentIndex
                                 QueueRow(
                                     entry = entry,
+                                    downloaded = entry.song.id in available,
                                     reorderState = reorder,
                                     preview = preview,
                                     queueSize = entries.itemCount,
@@ -964,6 +1004,7 @@ internal fun QueueRow(
     entry: QueueEntry,
     isCurrent: Boolean,
     isPlaying: Boolean,
+    downloaded: Boolean = false,
     isPlayed: Boolean = false,
     upNextGroup: UpNextGroup? = null,
     targetIndexAtPointer: ((Float) -> Int?)? = null,
@@ -1145,6 +1186,9 @@ internal fun QueueRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                }
+                if (downloaded) {
+                    Icon(Icons.Filled.DownloadDone, "Available offline", Modifier.size(16.dp), tint = colors.primary)
                 }
                 Text(
                     text = formatClockDuration(song.duration * 1000),

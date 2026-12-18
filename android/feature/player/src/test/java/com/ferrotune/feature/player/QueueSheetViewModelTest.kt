@@ -3,6 +3,11 @@ package com.ferrotune.feature.player
 import androidx.paging.PagingSource
 import com.ferrotune.core.actions.UserMessages
 import com.ferrotune.core.media.PlaybackState
+import com.ferrotune.core.media.OfflineQueueSource
+import com.ferrotune.core.media.TrackInfo
+import com.ferrotune.core.media.GetQueueResponse
+import com.ferrotune.core.media.QueueWindow
+import kotlinx.coroutines.flow.flowOf
 import com.ferrotune.core.media.PlaybackStatus
 import com.ferrotune.core.testing.FakeApiProvider
 import com.ferrotune.core.testing.FakePlaybackStarter
@@ -53,11 +58,36 @@ class QueueSheetViewModelTest {
         )
     }
 
+    private val offline = object : OfflineQueueSource {
+        override val available = flowOf(setOf("saved"))
+        override suspend fun offlineQueue(
+            sourceType: String, sourceId: String?, startSongId: String?, songIds: List<String>?, shuffle: Boolean,
+        ): GetQueueResponse {
+            assertEquals(listOf("saved"), songIds)
+            assertEquals("saved", startSongId)
+            return GetQueueResponse(totalCount = 1, currentIndex = 0, positionMs = 0, isShuffled = false,
+                repeatMode = "off", window = QueueWindow(0, emptyList()))
+        }
+    }
+
     private fun viewModel(
         api: FakeQueueApi = FakeQueueApi(),
         starter: FakePlaybackStarter = starter(),
-    ) = QueueSheetViewModel(QueueRepository(FakeApiProvider(api)), starter, UserMessages()).also {
+    ) = QueueSheetViewModel(QueueRepository(FakeApiProvider(api)), starter, UserMessages(), offline).also {
         it.uiState.launchIn(TestScope(UnconfinedTestDispatcher()))
+    }
+
+    @Test
+    fun localQueueTakesPrecedenceOverAnOldSessionAndSupportsWindowFallback() {
+        val tracks = listOf(TrackInfo("saved", "", "Track", "Sam", "Album", null, durationMs = 5000))
+        val starter = starter()
+        starter.state.value = starter.state.value.copy(loadedWindow = tracks)
+        val model = viewModel(starter = starter)
+        model.playDownloadedWindow("saved")
+        assertEquals(1, starter.offlineQueues.size)
+        starter.state.value = starter.state.value.copy(offlineQueue = tracks)
+        assertEquals(null, model.uiState.value.sessionId)
+        assertEquals(tracks, model.uiState.value.offlineQueue)
     }
 
     private fun entry(position: Long) = QueueEntry(

@@ -55,6 +55,23 @@ class AutomaticDownloadsTest {
     )
 
     @Test
+    fun offlineSourcesUseOnlyCompleteCopiesIncludingSyncedPlaylistsAndRepeatedIds() = runTest {
+        val local = DownloadRepository(
+            completedEngine("p-1", "recent", "today"), dao, FakeApiProvider(api),
+            DownloadSettingsRepository(testServerPreferences(api), engine),
+        )
+        local.syncAutomatic("test", policy)
+        val source = RoomOfflineQueueSource(local)
+        assertEquals("p-1", source.offlineQueue("playlist", "p", null)!!.window.songs.single().song.id)
+        assertEquals("recent", source.offlineQueue("history", null, null)!!.window.songs.single().song.id)
+        assertEquals("today", source.offlineQueue("dailyRadio", "discover", null)!!.window.songs.single().song.id)
+        assertEquals(null, source.offlineQueue("favorites", null, "favorite"))
+        val queue = source.offlineQueue("other", null, "recent", listOf("p-1", "favorite", "recent", "p-1"))!!
+        assertEquals(listOf("p-1", "recent", "p-1"), queue.window.songs.map { it.song.id })
+        assertEquals(1, queue.currentIndex)
+    }
+
+    @Test
     fun completionReconcilesActualBytesAndKeepsExplicitCopies() = runTest {
         repo.syncAutomatic("test", policy.copy(budgetMiB = 10))
         repo.keepSong("recent")

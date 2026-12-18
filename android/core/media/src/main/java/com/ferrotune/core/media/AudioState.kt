@@ -72,6 +72,9 @@ data class PlaybackState(
     val sessionOwnerClientId: String? = null,
     /** The owning client's playback while this app follows it (web remote control). */
     val remote: RemotePlayback? = null,
+    /** Complete local order, independent of the last server session. */
+    val offlineQueue: List<TrackInfo>? = null,
+    val loadedWindow: List<TrackInfo> = emptyList(),
 )
 
 /**

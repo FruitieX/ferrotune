@@ -102,6 +102,7 @@
 - **Native Kotlin/Jetpack Compose app** that follows the web client's mobile design
 - **Native Android playback service** built on Media3 and ExoPlayer
 - **Automatic downloads** in Downloads can refresh selected playlists (including smart playlists), favorite songs, the last 50 plays and a daily discovery mix. Android checks about every six hours on unmetered networks for the active account. Save & sync now also starts an immediate refresh using your download settings. The device budget applies in playlist selection order, then favorites, recents and discovery. Shared tracks count once. Long-press an automatic song and choose **Keep download** to protect it alongside manual downloads.
+- **Disconnected browsing** on Android lets you open Downloads from the offline banner, browse saved collections, and search songs, artists, albums and playlist names locally. Playback skips unfinished downloads. The queue marks available songs and supports local jumps, shuffle and repeat. If the server queue fails to load, you can start a local queue from downloaded tracks in the loaded window. Reconnecting leaves the local queue playing.
 - **Background playback** when the app is minimized or the screen is off
 - **System media controls** in notifications and on the lock screen
 - **Bluetooth and headset controls** with track metadata

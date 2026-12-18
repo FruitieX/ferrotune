@@ -164,13 +164,14 @@ fun FerrotuneApp(
 }
 
 @Composable
-private fun OfflineBanner() {
+private fun OfflineBanner(onDownloads: () -> Unit) {
     Surface(
         color = MaterialTheme.colorScheme.errorContainer,
+        onClick = onDownloads,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Text(
-            text = "Offline — showing downloaded content",
+            text = "Offline · Browse downloads",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onErrorContainer,
             modifier = Modifier
@@ -262,7 +263,7 @@ private fun FerrotuneAppContent(
                 .padding(padding),
         ) {
             if (!state.isOnline) {
-                OfflineBanner()
+                OfflineBanner { navController.navigate(Routes.DOWNLOADS) { launchSingleTop = true } }
             }
             // The banner covers the status bar, so screens below it must not pad for it again.
             Box(

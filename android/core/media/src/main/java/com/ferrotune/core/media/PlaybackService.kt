@@ -82,11 +82,9 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import com.ferrotune.core.media.cast.CastMediaItem
 import com.ferrotune.core.media.cast.CastQueueSlice
-import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
-import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.UUID
@@ -118,7 +116,6 @@ class PlaybackService : MediaSessionService() {
 
     companion object {
         private const val TAG = "PlaybackService"
-        private const val SCROBBLE_PATH = "/api/scrobbles"
         private const val PROGRESS_UPDATE_INTERVAL_MS = 1000L
         private const val ACTION_TOGGLE_STAR = "com.ferrotune.TOGGLE_STAR"
         // Keep a wider native window loaded so external controllers like Wear OS
@@ -231,7 +228,8 @@ class PlaybackService : MediaSessionService() {
     private var pausedForAudioOutputLoss = false
     // Offset of the first item in ExoPlayer's queue relative to the server queue
     private var queueOffset: Int = 0
-    private var isOfflinePlaybackQueue: Boolean = false
+    @Volatile private var offlineOrder: OfflineOrder? = null
+    private val isOfflinePlaybackQueue get() = offlineOrder != null
 
     // Volume saved during track transitions (muted to prevent old track audio bleed)
     private var transitionSavedVolume: Float? = null
@@ -302,24 +300,18 @@ class PlaybackService : MediaSessionService() {
     // This matters after audio focus loss, when ExoPlayer is paused while the
     // explicit native invalidation is still in flight.
     private var explicitQueuePlayPending = false
-    // Scrobble state
-    private var accumulatedListenMs: Long = 0
-    private var hasScrobbled = false
-    // A scrobble waits for the track change or pause the app reports anyway,
-    // instead of waking the radio mid-song on its own.
-    private data class PendingScrobble(
-        val songId: String,
-        val timestampMs: Long,
-        val sourceType: String?,
-        val sourceId: String?,
-    )
-    private var pendingScrobble: PendingScrobble? = null
-    // Elapsed-realtime clock of the last listen time accrual; 0 while not playing.
-    private var lastProgressTimestamp: Long = 0
-    // Listening sessions belong to native playback. Android may suspend the
-    // WebView while this service continues through the queue.
-    private val listeningLifecycle = NativeListeningSessionLifecycle()
-    private val playReports by lazy { PlayReportOutbox.get(this) }
+    private val reporting by lazy {
+        PlaybackReporting(
+            { PlayReportOutbox.get(this) }, backgroundExecutor,
+            session = apiClient::getSessionConfigSnapshot,
+            send = apiClient::postPlayReport,
+            onScrobbled = { _events.tryEmit(PlaybackEvent.Scrobbled(trackId = it)) },
+            onFailure = { count, error ->
+                NativeAudioLogger.warn(TAG, "play_reports_queued", "Play reports stay queued", mapOf("pending" to count), error)
+            },
+            elapsed = SystemClock::elapsedRealtime,
+        )
+    }
     // Offset (ms) applied when seeking in transcoded streams via seek-by-reload.
     // The server starts the stream at this offset, so ExoPlayer position is relative.
     // Added to player.currentPosition for correct absolute position reporting.
@@ -332,13 +324,11 @@ class PlaybackService : MediaSessionService() {
     // Reset on each track change so we only pre-apply once per transition.
     private var hasPreAppliedNextGain = false
 
-    // Track retry count for network errors to prevent infinite loops
-    private var networkRetryCount = 0
-    private val MAX_NETWORK_RETRIES = 5
-    private val NETWORK_RETRY_BASE_DELAY_MS = 1_500L
-    private val NETWORK_RETRY_MAX_DELAY_MS = 10_000L
-    private var pendingNetworkRetryRunnable: Runnable? = null
-    private var pendingNetworkRetryTrackId: String? = null
+    private val networkRetryCount get() = recovery.attempts
+    private val recovery = PlaybackRecovery(
+        post = { task, delay -> handler.postDelayed(task, delay) },
+        remove = { handler.removeCallbacks(it) },
+    )
 
     // Detects silent playback stalls (no progress, no ExoPlayer error) so the
     // watchdog can reload or skip instead of leaving the user with frozen audio.
@@ -516,9 +506,9 @@ class PlaybackService : MediaSessionService() {
                 updateLastKnownGoodPosition()
                 emitProgressEvent()
                 // Track accumulated listen time for scrobbling and history.
-                accrueListenTime(stillPlaying = true)
-                checkScrobble()
-                listeningLifecycle.checkpoint()?.let { storeListeningUpdate(it, send = false) }
+                reporting.accrue(stillPlaying = true)
+                reporting.checkThreshold(currentTrack, playbackSettings.scrobbleThreshold, queueSourceType, queueSourceId)
+                reporting.listening.checkpoint()?.let { reporting.report(it, sendNow = false) }
                 handler.postDelayed(this, PROGRESS_UPDATE_INTERVAL_MS)
             }
         }
@@ -547,7 +537,7 @@ class PlaybackService : MediaSessionService() {
                 player.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE &&
                 player.mediaItemCount > 0 &&
                 // Let the dedicated error-retry path own recovery when it is active.
-                pendingNetworkRetryRunnable == null &&
+                recovery.pendingTrackId == null &&
                 (state == Player.STATE_READY || state == Player.STATE_BUFFERING)
             val trackKey = player.currentMediaItem?.mediaId ?: currentTrack?.id
             val positionMs = getAbsolutePlaybackPositionMs()
@@ -682,16 +672,11 @@ class PlaybackService : MediaSessionService() {
             streamOnlyCacheFactory
         }
 
-        val offlineCacheDataSourceFactory = downloadCache?.let {
-            CacheDataSource.Factory()
-                .setCache(it)
-                .setCacheKeyFactory(DownloadManagerHolder.cacheKeyFactory())
-                .setFlags(CacheDataSource.FLAG_BLOCK_ON_CACHE)
-        }
+        val offlineCacheDataSourceFactory = downloadCache?.let(::offlineAudioSource)
 
         val playbackDataSourceFactory = DataSource.Factory {
-            if (isOfflinePlaybackQueue && offlineCacheDataSourceFactory != null) {
-                offlineCacheDataSourceFactory.createDataSource()
+            if (isOfflinePlaybackQueue) {
+                offlineCacheDataSourceFactory?.createDataSource() ?: androidx.media3.datasource.PlaceholderDataSource.INSTANCE
             } else {
                 cacheDataSourceFactory.createDataSource()
             }
@@ -1051,9 +1036,9 @@ class PlaybackService : MediaSessionService() {
         apiExecutor.shutdownNow()
         // Report the track playing right now and let queued reports finish;
         // whatever doesn't go through is sent on the next start.
-        accrueListenTime(stillPlaying = false)
-        listeningLifecycle.finish()?.let(::reportListening)
-        flushPendingScrobble()
+        reporting.accrue(stillPlaying = false)
+        reporting.listening.finish()?.let(reporting::report)
+        reporting.flushPending()
         backgroundExecutor.shutdown()
         mediaSession.release()
         player.release()
@@ -1172,7 +1157,7 @@ class PlaybackService : MediaSessionService() {
         clearAudioOutputLossPause("explicit play()")
         if (player.mediaItemCount == 0 && apiClient.hasSessionConfig()) {
             Log.d(TAG, "play(): no media loaded, bootstrapping from server queue")
-            isOfflinePlaybackQueue = false
+            offlineOrder = null
             handler.removeCallbacks(inactivityTimeoutRunnable)
             val generation = nextQueueLoadGeneration("play bootstrap")
             apiExecutor.execute {
@@ -1363,10 +1348,10 @@ class PlaybackService : MediaSessionService() {
         queue = emptyList()
         queueIndex = -1
         queueInstanceId = null
+        offlineOrder = null
         queueSourceType = null
         queueSourceName = null
         queueSourceId = null
-        isOfflinePlaybackQueue = false
         handler.removeCallbacks(preApplyGainRunnable)
         handler.removeCallbacks(stallWatchdogRunnable)
         stallMonitor.reset()
@@ -1400,9 +1385,9 @@ class PlaybackService : MediaSessionService() {
             ),
         )
         // While the account that listened is still configured.
-        accrueListenTime(stillPlaying = false)
-        listeningLifecycle.finish()?.let(::reportListening)
-        flushPendingScrobble()
+        reporting.accrue(stillPlaying = false)
+        reporting.listening.finish()?.let(reporting::report)
+        reporting.flushPending()
         markPlaybackPauseIntent(reason)
         explicitQueuePlayPending = false
         nextQueueLoadGeneration(reason)
@@ -1432,6 +1417,7 @@ class PlaybackService : MediaSessionService() {
         queue = emptyList()
         queueIndex = -1
         queueInstanceId = null
+        offlineOrder = null
         queueSourceType = null
         queueSourceName = null
         queueSourceId = null
@@ -1530,12 +1516,12 @@ class PlaybackService : MediaSessionService() {
         // Keep an existing healthy/connecting stream when Activity recreation
         // merely re-applies the same immutable config. Cancelling it here used
         // to produce a stale onDisconnected callback and competing reconnect.
-        if (shouldReconnectSSE) {
+        if (shouldReconnectSSE && config.sessionId != null) {
             connectSessionSSE()
         }
         updateSessionSseDemand("session initialized")
         // Plays from before (offline, or the app died) go out now.
-        backgroundExecutor.execute { sendPlayReports(config) }
+        reporting.reconnect(config)
     }
 
     /**
@@ -1713,7 +1699,7 @@ class PlaybackService : MediaSessionService() {
                     }
                     "next" -> {
                         clearAudioOutputLossPause("SSE next command")
-                        listeningLifecycle.markSkipped()
+                        reporting.listening.markSkipped()
                         autonomousSkipNext()
                     }
                     "previous" -> {
@@ -1728,6 +1714,7 @@ class PlaybackService : MediaSessionService() {
                 }
             }
             is SessionEvent.QueueChanged -> {
+                if (isOfflinePlaybackQueue) return
                 if (!nativeOwnsSession) {
                     Log.d(TAG, "Ignoring QueueChanged while not session owner")
                     return
@@ -2021,6 +2008,7 @@ class PlaybackService : MediaSessionService() {
         positionMs: Long? = null,
         currentIndex: Int? = null,
     ) {
+        if (isOfflinePlaybackQueue) return
         if (!apiClient.hasSessionConfig()) {
             Log.w(TAG, "Cannot claim session ownership for $reason: session is not configured")
             return
@@ -2144,7 +2132,7 @@ class PlaybackService : MediaSessionService() {
         Log.d(TAG, "startPlayback(total=$totalCount, index=$currentIndex, " +
             "shuffled=$isShuffled, repeat=$repeatMode, play=$playWhenReady, sessionId=$sessionId, " +
             "sourceType=$sourceType, sourceId=$sourceId)")
-        isOfflinePlaybackQueue = false
+        offlineOrder = null
         NativeAudioLogger.info(
             TAG,
             "start_playback",
@@ -2265,7 +2253,6 @@ class PlaybackService : MediaSessionService() {
         sourceId: String? = null,
     ) {
         Log.d(TAG, "startOfflinePlayback(total=${response.totalCount}, index=${response.currentIndex}, play=$playWhenReady)")
-        isOfflinePlaybackQueue = true
         NativeAudioLogger.info(
             TAG,
             "start_offline_playback",
@@ -2296,6 +2283,7 @@ class PlaybackService : MediaSessionService() {
             lastLocalOwnershipClaimElapsedRealtimeMs = SystemClock.elapsedRealtime()
             handler.removeCallbacks(inactivityTimeoutRunnable)
         }
+        offlineOrder = OfflineOrder(response)
         clearPendingNetworkRetry("startOfflinePlayback")
 
         if (playWhenReady) {
@@ -2710,12 +2698,11 @@ class PlaybackService : MediaSessionService() {
         if (!force && player.currentPosition > 3000) {
             player.playWhenReady = continuePlayback
             seek(0) // Use seek() to properly reload transcoded streams from beginning
-            accumulatedListenMs = 0
-            hasScrobbled = false
+            reporting.resetThreshold()
             return
         }
 
-        listeningLifecycle.markSkipped()
+        reporting.listening.markSkipped()
         seekTimeOffsetMs = 0
         val prevIndex = serverQueueIndex - 1
         if (prevIndex < 0) {
@@ -2810,6 +2797,15 @@ class PlaybackService : MediaSessionService() {
             return deferred
         }
         val currentPositionMs = getAbsolutePlaybackPositionMs()
+        offlineOrder?.let { local ->
+            val reordered = local.reorder(enabled, serverQueueIndex, repeatMode)
+            serverQueueIndex = reordered.currentIndex
+            handleShuffleQueueUpdate(reordered, serverQueueIndex)
+            emitStateChange()
+            if (emitQueueState) emitQueueStateChanged()
+            deferred.complete(Unit)
+            return deferred
+        }
         val generation = nextQueueLoadGeneration("toggle shuffle")
         apiExecutor.execute {
             try {
@@ -3002,7 +2998,7 @@ class PlaybackService : MediaSessionService() {
         // Set ExoPlayer repeat mode for repeat-one
         player.repeatMode = exoRepeatMode(mode)
 
-        apiExecutor.execute {
+        if (!isOfflinePlaybackQueue) apiExecutor.execute {
             try {
                 apiClient.setRepeatMode(mode)
             } catch (e: Exception) {
@@ -3069,7 +3065,7 @@ class PlaybackService : MediaSessionService() {
      * upcoming tracks are right even when the SSE event is late or lost.
      */
     fun refreshQueueAfterEdit(reason: String, restored: Boolean = false) {
-        if (!nativeOwnsSession) return
+        if (!nativeOwnsSession || isOfflinePlaybackQueue) return
         val versionAtStart = invalidateVersion
         val generation = nextQueueLoadGeneration(reason)
         apiExecutor.execute {
@@ -3314,139 +3310,22 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    // === Scrobbling ===
-
-    /**
-     * Adds the time played since the last accrual to the current track. Called
-     * on every progress tick and whenever playback stops or changes track, so
-     * the part of a second since the last tick isn't lost.
-     */
-    private fun accrueListenTime(stillPlaying: Boolean) {
-        val now = SystemClock.elapsedRealtime()
-        if (lastProgressTimestamp > 0) {
-            val elapsedMs = now - lastProgressTimestamp
-            accumulatedListenMs += elapsedMs
-            listeningLifecycle.addProgress(elapsedMs)
-        }
-        lastProgressTimestamp = if (stillPlaying) now else 0
-    }
-
     private fun startProgressUpdates() {
-        accrueListenTime(stillPlaying = player.isPlaying)
+        reporting.accrue(stillPlaying = player.isPlaying)
         handler.removeCallbacks(progressRunnable)
         handler.post(progressRunnable)
     }
 
     private fun resetScrobbleState() {
-        accrueListenTime(stillPlaying = player.isPlaying)
-        accumulatedListenMs = 0
-        hasScrobbled = false
+        reporting.accrue(stillPlaying = player.isPlaying)
+        reporting.resetThreshold()
         lastKnownGoodPositionMs = 0
     }
 
-    /**
-     * Stores a listening update on the device and, with [send], reports it.
-     * Without it nothing touches the network (checkpoints during a track).
-     */
-    private fun storeListeningUpdate(update: NativeListeningUpdate, send: Boolean) {
-        val config = apiClient.getSessionConfigSnapshot() ?: return
-        backgroundExecutor.execute {
-            playReports.add(listeningReport(playReportAccount(config), update))
-            if (send) sendPlayReports(config)
-        }
-    }
+    internal fun reportCastListening(update: NativeListeningUpdate) = reporting.report(update)
 
-    private fun reportListening(update: NativeListeningUpdate) = storeListeningUpdate(update, send = true)
-
-    /**
-     * Sends everything waiting in the outbox; runs on [backgroundExecutor].
-     * What can't be sent goes out with the next report or app start.
-     */
-    private fun sendPlayReports(config: SessionConfig) {
-        try {
-            playReports.flush(
-                account = playReportAccount(config),
-                send = { apiClient.postPlayReport(it.path, it.body, config) },
-                onSent = { report ->
-                    if (report.path == SCROBBLE_PATH) {
-                        // Notify UI so it can update play counts
-                        _events.tryEmit(
-                            PlaybackEvent.Scrobbled(trackId = JSONObject(report.body).getString("id")),
-                        )
-                    }
-                },
-            )
-        } catch (e: IOException) {
-            Log.w(TAG, "Play reports stay queued", e)
-            NativeAudioLogger.warn(
-                TAG,
-                "play_reports_queued",
-                "Play reports could not be sent and stay queued",
-                mapOf("pending" to playReports.pending(playReportAccount(config)).size),
-                e,
-            )
-        }
-    }
-
-    private fun checkScrobble() {
-        if (hasScrobbled) return
-        val track = currentTrack ?: return
-        val durationMs = track.durationMs
-        if (durationMs <= 0) return
-
-        val threshold = playbackSettings.scrobbleThreshold
-        if (accumulatedListenMs.toFloat() / durationMs >= threshold) {
-            hasScrobbled = true
-            Log.d(TAG, "Scrobbling track: ${track.title} (${accumulatedListenMs}ms / ${durationMs}ms)")
-            // A track played again before any pause: its first play still waits.
-            flushPendingScrobble()
-            pendingScrobble = PendingScrobble(
-                songId = track.id,
-                timestampMs = System.currentTimeMillis(),
-                sourceType = queueSourceType,
-                sourceId = queueSourceId,
-            )
-        }
-    }
-
-    /** Sends a scrobble that waited for a track change or pause. */
-    private fun flushPendingScrobble() {
-        val scrobble = pendingScrobble ?: return
-        pendingScrobble = null
-        storeScrobble(scrobble)
-    }
-
-    /**
-     * Listening time of a play on the Cast receiver ([CastListeningTracker]):
-     * kept in the same outbox as local plays, so it survives offline spells.
-     */
-    internal fun reportCastListening(update: NativeListeningUpdate) = reportListening(update)
-
-    /** A play on the Cast receiver reached the scrobble threshold. */
     internal fun reportCastScrobble(songId: String, timestampMs: Long) {
-        storeScrobble(PendingScrobble(songId, timestampMs, queueSourceType, queueSourceId))
-    }
-
-    private fun storeScrobble(scrobble: PendingScrobble) {
-        val config = apiClient.getSessionConfigSnapshot() ?: return
-        val body = JSONObject()
-            .put("id", scrobble.songId)
-            .put("time", scrobble.timestampMs)
-            .put("submission", true)
-            // JSONObject drops keys with null values.
-            .put("queueSourceType", scrobble.sourceType)
-            .put("queueSourceId", scrobble.sourceId)
-        backgroundExecutor.execute {
-            playReports.add(
-                PlayReport(
-                    account = playReportAccount(config),
-                    path = SCROBBLE_PATH,
-                    key = "scrobble:${scrobble.songId}:${scrobble.timestampMs}",
-                    body = body.toString(),
-                ),
-            )
-            sendPlayReports(config)
-        }
+        reporting.cast(songId, timestampMs, queueSourceType, queueSourceId)
     }
 
     private fun syncPositionToServer() {
@@ -3764,7 +3643,7 @@ class PlaybackService : MediaSessionService() {
         // Evict any truncated cached data — a silent stall can be caused by
         // ExoPlayer reading from a cache entry that will never grow further.
         evictCachedStreamForCurrentItem()
-        val recoverPositionMs = maxOf(positionMs, lastKnownGoodPositionMs).coerceAtLeast(0)
+        val recoverPositionMs = PlaybackRecovery.resumePosition(positionMs, 0, lastKnownGoodPositionMs)
         NativeAudioLogger.warn(
             TAG,
             "playback_stall_recovery",
@@ -3800,15 +3679,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun clearPendingNetworkRetry(reason: String) {
-        pendingNetworkRetryRunnable?.let {
-            handler.removeCallbacks(it)
-            Log.d(
-                TAG,
-                "Cleared pending network retry for ${pendingNetworkRetryTrackId ?: "unknown"}: $reason"
-            )
-        }
-        pendingNetworkRetryRunnable = null
-        pendingNetworkRetryTrackId = null
+        recovery.pendingTrackId?.let { Log.d(TAG, "Cleared pending network retry for $it: $reason") }
+        recovery.cancel()
     }
 
     private fun scheduleNetworkRetry(
@@ -3817,138 +3689,32 @@ class PlaybackService : MediaSessionService() {
         mediaIdAtError: String?,
         positionMsAtError: Long,
     ) {
-        clearPendingNetworkRetry("reschedule for ${trackAtError.id}")
-        val playbackIntentGenerationAtSchedule = playbackIntentGeneration
-
-        val retryRunnable = object : Runnable {
-            override fun run() {
-                if (pendingNetworkRetryRunnable !== this) {
-                    return
-                }
-
-                pendingNetworkRetryRunnable = null
-                pendingNetworkRetryTrackId = null
-
-                val track = currentTrack ?: return
-                val currentMediaId = player.currentMediaItem?.mediaId
-
-                if ((mediaIdAtError != null && currentMediaId != null && currentMediaId != mediaIdAtError) ||
-                    track.id != trackAtError.id ||
-                    serverQueueIndex != queueIndexAtError
-                ) {
-                    Log.d(
-                        TAG,
-                        "Skipping stale network retry for ${trackAtError.id}; " +
-                            "currentMediaId=$currentMediaId currentTrack=${track.id} currentQueueIndex=$serverQueueIndex"
-                    )
-                    NativeAudioLogger.debug(
-                        TAG,
-                        "network_retry_stale",
-                        "Skipping stale network retry",
-                        mapOf(
-                            "trackId" to trackAtError.id,
-                            "currentTrackId" to track.id,
-                            "queueIndexAtError" to queueIndexAtError,
-                            "currentQueueIndex" to serverQueueIndex,
-                            "mediaIdAtError" to mediaIdAtError,
-                            "currentMediaId" to currentMediaId,
-                        ),
-                    )
-                    return
-                }
-
-                val retryPlayWhenReady = shouldStartPlaybackAfterAudioOutputLoss(
-                    true,
-                    "network retry for ${track.id}",
-                    playbackIntentGenerationAtSchedule,
-                )
-
-                val livePositionMs = getAbsolutePlaybackPositionMs()
-                val retryPositionMs = maxOf(
-                    livePositionMs,
-                    positionMsAtError,
-                    lastKnownGoodPositionMs,
-                )
-                if (lastKnownGoodPositionMs > maxOf(livePositionMs, positionMsAtError)) {
-                    Log.d(
-                        TAG,
-                        "Network retry: using lastKnownGoodPositionMs=$lastKnownGoodPositionMs " +
-                            "over livePositionMs=$livePositionMs and errorPositionMs=$positionMsAtError"
-                    )
-                }
-                if (playbackSettings.transcodingEnabled) {
-                    // For transcoded streams, rebuild URL with the furthest
-                    // known playback position so a transient player reset at
-                    // the track boundary does not reopen the current item from 0.
-                    reloadCurrentItemAtPosition(track, retryPositionMs, retryPlayWhenReady)
-                    Log.d(
-                        TAG,
-                        "Network retry: reloaded transcoded stream at offset ${retryPositionMs}ms " +
-                            "for ${track.id} (retryPositionMs=$retryPositionMs, errorPositionMs=$positionMsAtError)"
-                    )
-                    NativeAudioLogger.info(
-                        TAG,
-                        "network_retry_execute",
-                        "Reloaded transcoded stream for network retry",
-                        mapOf(
-                            "trackId" to track.id,
-                            "queueIndex" to serverQueueIndex,
-                            "retryPositionMs" to retryPositionMs,
-                            "errorPositionMs" to positionMsAtError,
-                            "networkRetryCount" to networkRetryCount,
-                            "transcoding" to true,
-                        ),
-                    )
-                } else {
-                    reloadCurrentItemAtPosition(track, retryPositionMs, retryPlayWhenReady)
-                    Log.d(
-                        TAG,
-                        "Network retry: re-prepared non-transcoded stream at ${retryPositionMs}ms " +
-                            "for ${track.id} (errorPositionMs=$positionMsAtError)"
-                    )
-                    NativeAudioLogger.info(
-                        TAG,
-                        "network_retry_execute",
-                        "Re-prepared non-transcoded stream for network retry",
-                        mapOf(
-                            "trackId" to track.id,
-                            "queueIndex" to serverQueueIndex,
-                            "retryPositionMs" to retryPositionMs,
-                            "errorPositionMs" to positionMsAtError,
-                            "networkRetryCount" to networkRetryCount,
-                            "transcoding" to false,
-                        ),
-                    )
-                }
-            }
+        val generation = playbackIntentGeneration
+        val delayMs = recovery.schedule(
+            PlaybackRecovery.Entry(trackAtError.id, queueIndexAtError, mediaIdAtError),
+            positionMsAtError,
+            current = {
+                currentTrack?.let { PlaybackRecovery.Entry(it.id, serverQueueIndex, player.currentMediaItem?.mediaId) }
+            },
+            livePosition = ::getAbsolutePlaybackPositionMs,
+            lastGoodPosition = { lastKnownGoodPositionMs },
+        ) { position ->
+            val track = currentTrack ?: return@schedule
+            val play = shouldStartPlaybackAfterAudioOutputLoss(true, "network retry for ${track.id}", generation)
+            reloadCurrentItemAtPosition(track, position, play)
+            NativeAudioLogger.info(
+                TAG, "network_retry_execute", "Reloaded stream for network retry",
+                mapOf("trackId" to track.id, "queueIndex" to serverQueueIndex, "retryPositionMs" to position,
+                    "errorPositionMs" to positionMsAtError, "networkRetryCount" to networkRetryCount,
+                    "transcoding" to playbackSettings.transcodingEnabled),
+            )
         }
-
-        pendingNetworkRetryRunnable = retryRunnable
-        pendingNetworkRetryTrackId = trackAtError.id
-        val delayMs = networkRetryDelayMs()
-        Log.d(TAG, "Scheduling network retry for ${trackAtError.id} in ${delayMs}ms")
         NativeAudioLogger.warn(
-            TAG,
-            "network_retry_scheduled",
-            "Scheduling network retry",
-            mapOf(
-                "trackId" to trackAtError.id,
-                "queueIndex" to queueIndexAtError,
-                "mediaId" to mediaIdAtError,
-                "positionMs" to positionMsAtError,
-                "delayMs" to delayMs,
-                "networkRetryCount" to networkRetryCount,
-                "maxNetworkRetries" to MAX_NETWORK_RETRIES,
-                "transcoding" to playbackSettings.transcodingEnabled,
-            ),
+            TAG, "network_retry_scheduled", "Scheduling network retry",
+            mapOf("trackId" to trackAtError.id, "queueIndex" to queueIndexAtError, "mediaId" to mediaIdAtError,
+                "positionMs" to positionMsAtError, "delayMs" to delayMs, "networkRetryCount" to networkRetryCount,
+                "maxNetworkRetries" to PlaybackRecovery.MAX_RETRIES, "transcoding" to playbackSettings.transcodingEnabled),
         )
-        handler.postDelayed(retryRunnable, delayMs)
-    }
-
-    private fun networkRetryDelayMs(): Long {
-        val retryAttempt = networkRetryCount.coerceAtLeast(1)
-        val exponentialDelay = NETWORK_RETRY_BASE_DELAY_MS * (1L shl (retryAttempt - 1).coerceAtMost(4))
-        return minOf(exponentialDelay, NETWORK_RETRY_MAX_DELAY_MS)
     }
 
     private fun handleTranscodedStreamRestart(
@@ -4055,7 +3821,7 @@ class PlaybackService : MediaSessionService() {
                 "seekTimeOffsetMs=$seekTimeOffsetMs, lastKnownGoodPositionMs=$lastKnownGoodPositionMs, " +
                 "transcoding=${playbackSettings.transcodingEnabled}, " +
                 "bitrate=${playbackSettings.transcodingBitrate}, " +
-                "networkRetryCount=$networkRetryCount/$MAX_NETWORK_RETRIES",
+                "networkRetryCount=$networkRetryCount/${PlaybackRecovery.MAX_RETRIES}",
             error,
         )
         NativeAudioLogger.error(
@@ -4077,7 +3843,7 @@ class PlaybackService : MediaSessionService() {
                 "transcoding" to playbackSettings.transcodingEnabled,
                 "bitrate" to playbackSettings.transcodingBitrate,
                 "networkRetryCount" to networkRetryCount,
-                "maxNetworkRetries" to MAX_NETWORK_RETRIES,
+                "maxNetworkRetries" to PlaybackRecovery.MAX_RETRIES,
             ),
             error,
         )
@@ -4088,7 +3854,7 @@ class PlaybackService : MediaSessionService() {
         val nextIndex = (serverQueueIndex + 1).takeIf { serverTotalCount <= 0 || it < serverTotalCount }
         claimNativeSessionOwnership("explicit nextTrack", 0, nextIndex)
         clearAudioOutputLossPause("explicit nextTrack()")
-        listeningLifecycle.markSkipped()
+        reporting.listening.markSkipped()
         autonomousSkipNext()
     }
 
@@ -4385,7 +4151,7 @@ class PlaybackService : MediaSessionService() {
         fields["sseConnected"] = sseConnected
         fields["hasSessionConfig"] = apiClient.hasSessionConfig()
         fields["networkRetryCount"] = networkRetryCount
-        fields["pendingNetworkRetryTrackId"] = pendingNetworkRetryTrackId
+        fields["pendingNetworkRetryTrackId"] = recovery.pendingTrackId
         fields["transcoding"] = playbackSettings.transcodingEnabled
         fields["pausedForAudioOutputLoss"] = pausedForAudioOutputLoss
         fields["networkAvailable"] = runCatching { isNetworkAvailable() }.getOrNull()
@@ -4762,6 +4528,8 @@ class PlaybackService : MediaSessionService() {
             sessionOwnerClientName = sessionOwnerClientName,
             sessionOwnerClientId = sessionOwnerClientId,
             remote = remotePlayback.takeIf { !nativeOwnsSession },
+            offlineQueue = queue.takeIf { isOfflinePlaybackQueue },
+            loadedWindow = queue,
         )
     }
 
@@ -4950,9 +4718,9 @@ class PlaybackService : MediaSessionService() {
 
     private fun setCurrentTrack(track: TrackInfo?) {
         if (currentTrack?.id != track?.id) {
-            accrueListenTime(stillPlaying = player.isPlaying)
-            listeningLifecycle.changeTrack(track?.id)?.let(::reportListening)
-            flushPendingScrobble()
+            reporting.accrue(stillPlaying = player.isPlaying)
+            reporting.listening.changeTrack(track?.id)?.let(reporting::report)
+            reporting.flushPending()
         }
         currentTrack = track
         preloadNotificationArtwork(track)
@@ -5312,7 +5080,7 @@ class PlaybackService : MediaSessionService() {
                 "positionMs" to getAbsolutePlaybackPositionMs(),
                 "transcoding" to playbackSettings.transcodingEnabled,
                 "networkRetryCount" to networkRetryCount,
-                "maxNetworkRetries" to MAX_NETWORK_RETRIES,
+                "maxNetworkRetries" to PlaybackRecovery.MAX_RETRIES,
             ),
         )
         _events.tryEmit(
@@ -5359,7 +5127,7 @@ class PlaybackService : MediaSessionService() {
         // Also covers holds that change neither play intent nor state: a call or
         // another app's sound suppresses playback and later lets it continue.
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (isPlaying) startProgressUpdates() else accrueListenTime(stillPlaying = false)
+            if (isPlaying) startProgressUpdates() else reporting.accrue(stillPlaying = false)
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -5382,7 +5150,7 @@ class PlaybackService : MediaSessionService() {
                 refreshAudioOutputRouteSnapshot("playback ready")
 
                 // Reset network retry counter on successful playback
-                networkRetryCount = 0
+                recovery.reset()
 
                 transitionSavedVolume?.let { savedVol ->
                     Log.d(TAG, "Restoring volume after transition: $savedVol")
@@ -5408,7 +5176,7 @@ class PlaybackService : MediaSessionService() {
                     sendPlaybackStateHeartbeat(true)
                 }
             } else {
-                accrueListenTime(stillPlaying = player.isPlaying)
+                reporting.accrue(stillPlaying = player.isPlaying)
                 handler.removeCallbacks(progressRunnable)
             }
 
@@ -5604,9 +5372,9 @@ class PlaybackService : MediaSessionService() {
                     sendPlaybackStateHeartbeat(true)
                 }
             } else {
-                accrueListenTime(stillPlaying = false)
-                listeningLifecycle.snapshot()?.let(::reportListening)
-                flushPendingScrobble()
+                reporting.accrue(stillPlaying = false)
+                reporting.listening.snapshot()?.let(reporting::report)
+                reporting.flushPending()
                 markPlaybackPauseIntent(
                     "playWhenReady=false reason=$reasonName"
                 )
@@ -5662,7 +5430,7 @@ class PlaybackService : MediaSessionService() {
             }
 
             // Reset network retry counter on track change
-            networkRetryCount = 0
+            recovery.reset()
 
             // Reset seek offset when the actual track changes (different mediaId).
             // Don't reset on seek-by-reload (same mediaId, REASON_PLAYLIST_CHANGED).
@@ -5682,9 +5450,9 @@ class PlaybackService : MediaSessionService() {
             val nextTrack = queue.getOrNull(exoIndex)
             if (nextTrack != null && nextTrack.id == currentTrack?.id) {
                 // Repeat one, or the same song queued twice in a row.
-                accrueListenTime(stillPlaying = player.isPlaying)
-                listeningLifecycle.repeatTrack()?.let(::reportListening)
-                flushPendingScrobble()
+                reporting.accrue(stillPlaying = player.isPlaying)
+                reporting.listening.repeatTrack()?.let(reporting::report)
+                reporting.flushPending()
             }
             setCurrentTrack(nextTrack)
             applyTrackReplayGain(currentTrack)
@@ -5719,15 +5487,14 @@ class PlaybackService : MediaSessionService() {
                 positionMsAtError,
             )
 
-            if (classification.retryable && networkRetryCount < MAX_NETWORK_RETRIES && trackAtError != null) {
+            if (trackAtError != null && recovery.beginRetry(classification.retryable, isOfflinePlaybackQueue)) {
                 // Evict any partially cached stream data so the retry
                 // fetches fresh bytes instead of replaying truncated data
                 // from the broken connection.
                 evictCachedStreamForCurrentItem()
-                networkRetryCount++
                 Log.d(
                     TAG,
-                    "Network error retry $networkRetryCount/$MAX_NETWORK_RETRIES for track ${trackAtError.id} " +
+                    "Network error retry $networkRetryCount/${PlaybackRecovery.MAX_RETRIES} for track ${trackAtError.id} " +
                         "at ${positionMsAtError}ms (queueIndex=$queueIndexAtError, " +
                         "category=${classification.category.jsValue}, httpStatus=$httpStatusCode, " +
                         "transcoding=${playbackSettings.transcodingEnabled})"
@@ -5741,8 +5508,10 @@ class PlaybackService : MediaSessionService() {
                 return
             }
 
-            val terminalMessage = if (classification.retryable && networkRetryCount >= MAX_NETWORK_RETRIES) {
-                "Network interrupted while streaming after $MAX_NETWORK_RETRIES retries."
+            val terminalMessage = if (isOfflinePlaybackQueue) {
+                "Downloaded audio is unavailable. Download this track again."
+            } else if (classification.retryable && recovery.exhausted) {
+                "Network interrupted while streaming after ${PlaybackRecovery.MAX_RETRIES} retries."
             } else {
                 classification.message
             }

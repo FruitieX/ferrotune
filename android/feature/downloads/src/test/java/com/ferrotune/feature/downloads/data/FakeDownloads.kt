@@ -14,6 +14,10 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 
+internal fun completedEngine(vararg ids: String) = FakeDownloadEngine().apply {
+    snapshotResult = ids.map { DownloadInfo("audio:$it", it, "audio", "completed", 100f, 100, 100) }
+}
+
 internal class FakeDownloadEngine : DownloadEngine {
     override val events = MutableSharedFlow<DownloadStateEventPayload>(extraBufferCapacity = 8)
     var snapshotResult: List<DownloadInfo> = emptyList()

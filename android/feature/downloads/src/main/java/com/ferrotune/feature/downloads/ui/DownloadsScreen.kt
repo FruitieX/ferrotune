@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,6 +25,9 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.activity.compose.BackHandler
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -85,6 +89,16 @@ fun DownloadsScreen(
     sync: OfflineSyncViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var query by rememberSaveable { mutableStateOf("") }
+    val songs = remember(state.songs, query) { state.songs.matching(query) }
+    val collections = state.containers.filter {
+        state.selected == null && it.container.name.contains(query.trim(), ignoreCase = true)
+    }
+    fun leaveCollection() {
+        query = ""
+        viewModel.browse(null)
+    }
+    BackHandler(enabled = state.selected != null) { leaveCollection() }
     val nowPlaying = rememberNowPlaying()
     var songSheet by remember { mutableStateOf<DownloadedSongEntity?>(null) }
     var containerSheet by remember { mutableStateOf<DownloadedContainerEntity?>(null) }
@@ -97,9 +111,9 @@ fun DownloadsScreen(
     ) { padding ->
         val actionBar: @Composable () -> Unit = {
             DetailActionBar(
-                onPlayAll = { viewModel.play() },
-                onShuffle = { viewModel.play(shuffle = true) },
-                playEnabled = state.songs.isNotEmpty(),
+                onPlayAll = { viewModel.play(query = query) },
+                onShuffle = { viewModel.play(shuffle = true, query = query) },
+                playEnabled = songs.any { state.states[it.songId]?.isDownloaded == true },
                 actions = {
                     Spacer(Modifier.weight(1f))
                     Box {
@@ -155,17 +169,23 @@ fun DownloadsScreen(
                 item(key = "hero") {
                     DetailHero(backdropColor = DOWNLOADS_BACKDROP) {
                         DetailHeader(
-                            title = "Downloads",
+                            title = state.selected?.name ?: "Downloads",
                             label = "On this device",
                             icon = Icons.Filled.DownloadDone,
                             iconGradient = DOWNLOADS_ICON_GRADIENT,
                             meta = downloadsMeta(state),
                             showBackButton = true,
-                            onBack = onBack,
+                            onBack = { if (state.selected != null) leaveCollection() else onBack() },
                         )
                     }
                 }
-                item(key = "automatic") { OfflineSyncControl(sync) }
+                if (state.selected == null) {
+                    item(key = "automatic") { OfflineSyncControl(sync) }
+                } else {
+                    item(key = "all-downloads") {
+                        TextButton(onClick = ::leaveCollection) { Text("All downloads") }
+                    }
+                }
                 if (state.isEmpty) {
                     item(key = "empty") {
                         EmptyState(
@@ -177,14 +197,29 @@ fun DownloadsScreen(
                     return@LazyColumn
                 }
                 item(key = ACTION_BAR_ITEM_KEY) { actionBar() }
-                if (state.containers.isNotEmpty()) {
+                item(key = "offline-search") {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        label = { Text(if (state.selected == null) "Search downloads" else "Search this collection") },
+                        trailingIcon = if (query.isBlank()) null else {
+                            { TextButton(onClick = { query = "" }) { Text("Clear") } }
+                        },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    )
+                }
+                if (songs.isEmpty() && collections.isEmpty()) {
+                    item { Text("No matching downloads", Modifier.padding(16.dp)) }
+                }
+                if (collections.isNotEmpty()) {
                     item(key = "containers-header") { SectionHeader("Albums & playlists") }
                     item(key = "containers") {
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            items(state.containers, key = { it.container.containerId }) { item ->
+                            items(collections, key = { it.container.containerId }) { item ->
                                 val container = item.container
                                 ShelfCard(
                                     title = container.name,
@@ -192,29 +227,32 @@ fun DownloadsScreen(
                                     coverModel = coverModel(null, container.coverArtId),
                                     seed = container.containerId,
                                     titleIcon = containerIcon(container.type),
-                                    onClick = { viewModel.playContainer(container) },
+                                    onClick = {
+                                        query = ""
+                                        viewModel.browse(container)
+                                    },
                                     onLongClick = { containerSheet = container },
                                 )
                             }
                         }
                     }
                 }
-                if (state.songs.isNotEmpty()) {
+                if (songs.isNotEmpty()) {
                     item(key = "songs-header") {
                         SectionHeader(
                             title = "Songs",
-                            subtitle = state.pendingCount.takeIf { it > 0 }?.let { "${formatCount(it, "song")} still downloading" },
+                            subtitle = "${songs.count { state.states[it.songId]?.isDownloaded == true }} of ${songs.size} available offline",
                         )
                     }
                     item(key = "columns") { TrackListHeader(showIndex = false) }
-                    items(state.songs, key = { it.songId }) { song ->
+                    items(songs, key = { it.songId }) { song ->
                         val isCurrent = nowPlaying.songId == song.songId
                         TrackRow(
                             title = song.title,
                             subtitle = listOfNotNull(song.artist, song.album).joinToString(" • "),
                             coverModel = inlineCoverModel(song.coverArtData),
                             coverSeed = song.albumId ?: song.songId,
-                            onPlay = { viewModel.play(song.songId) },
+                            onPlay = { viewModel.play(song.songId, query = query) },
                             onLongClick = { songSheet = song },
                             isCurrent = isCurrent,
                             isPlaying = isCurrent && nowPlaying.isPlaying,
@@ -240,7 +278,7 @@ fun DownloadsScreen(
         seed = song?.albumId ?: song?.songId,
         actions = song?.let {
             listOf(
-                MediaAction("Play", Icons.Filled.PlayArrow) { viewModel.play(it.songId) },
+                MediaAction("Play", Icons.Filled.PlayArrow) { viewModel.play(it.songId, query = query) },
                 if (it.autoOwner != null) {
                     MediaAction("Keep download", Icons.Filled.DownloadDone) { viewModel.keepSong(it) }
                 } else {
@@ -319,8 +357,7 @@ private fun containerIcon(type: String?) = when (type) {
 }
 
 /**
- * Finished downloads show nothing (everything on this page is downloaded);
- * only work in progress or problems get an indicator.
+ * Only completed downloads are playable. Missing index records also need attention.
  */
 @Composable
 private fun DownloadStatusIndicator(state: SongDownloadState?) {
@@ -333,9 +370,9 @@ private fun DownloadStatusIndicator(state: SongDownloadState?) {
         )
         DownloadStatus.QUEUED -> Icon(Icons.Filled.Schedule, contentDescription = "Queued", tint = muted, modifier = Modifier.size(18.dp))
         DownloadStatus.PAUSED -> Icon(Icons.Filled.Pause, contentDescription = "Paused", tint = muted, modifier = Modifier.size(18.dp))
-        DownloadStatus.FAILED -> Icon(
+        null, DownloadStatus.FAILED -> Icon(
             Icons.Filled.ErrorOutline,
-            contentDescription = "Download failed",
+            contentDescription = "Unavailable offline",
             tint = MaterialTheme.colorScheme.error,
             modifier = Modifier.size(18.dp),
         )

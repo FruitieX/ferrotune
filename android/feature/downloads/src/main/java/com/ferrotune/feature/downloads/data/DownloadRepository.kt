@@ -201,6 +201,16 @@ class DownloadRepository @Inject constructor(
     }
 
     /** A saved album/playlist's songs in their saved order. */
+    internal fun playable(songs: List<DownloadedSongEntity>): List<DownloadedSongEntity> {
+        val snapshot = states.value
+        return songs.filter { snapshot[it.songId]?.isDownloaded == true }
+    }
+
+    private fun automaticPrefix(owner: String) = "automatic:${owner.length}:$owner:"
+
+    internal suspend fun syncedSongs(key: String) =
+        containerSongs(automaticPrefix(apiProvider.requireAccount().id) + key)
+
     suspend fun containerSongs(containerId: String): List<DownloadedSongEntity> {
         val songIds = dao.containerSongIds(containerId)
         if (songIds.isEmpty()) return emptyList()
@@ -277,7 +287,7 @@ class DownloadRepository @Inject constructor(
             val settings = settingsRepository.settings.value
             val existing = dao.songsOnce()
             val snapshot = states.value
-            val prefix = "automatic:${owner.length}:$owner:"
+            val prefix = automaticPrefix(owner)
             val (plan, collections) = withContext(Dispatchers.Default) {
                 val plan = offlinePlan(owner, policy.budget, sources, existing, snapshot, settings)
                 val collections = sources.mapNotNull { source ->

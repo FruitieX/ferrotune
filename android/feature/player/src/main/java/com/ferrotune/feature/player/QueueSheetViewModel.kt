@@ -7,6 +7,7 @@ import androidx.paging.PagingConfig
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import com.ferrotune.core.actions.UserMessages
+import com.ferrotune.core.media.OfflineQueueSource
 import com.ferrotune.core.media.PlaybackStarter
 import com.ferrotune.core.media.PlaybackStatus
 import com.ferrotune.core.media.TrackInfo
@@ -53,6 +54,8 @@ data class QueueSheetUiState(
     val repeatMode: String = "off",
     /** The engine's playing track, shown above the list. */
     val track: TrackInfo? = null,
+    val offlineQueue: List<TrackInfo>? = null,
+    val loadedWindow: List<TrackInfo> = emptyList(),
 )
 
 /** What forces a fresh page load: a different session, queue shape, or an explicit refresh. */
@@ -70,7 +73,21 @@ class QueueSheetViewModel @Inject constructor(
     private val queueRepository: QueueRepository,
     private val playbackStarter: PlaybackStarter,
     private val messages: UserMessages,
+    private val offline: OfflineQueueSource,
 ) : ViewModel() {
+
+    val available = offline.available.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    fun playDownloadedWindow(songId: String) {
+        val tracks = playbackStarter.state.value.loadedWindow
+        viewModelScope.launch {
+            runCatching {
+                val queue = offline.offlineQueue("downloads", null, songId, tracks.map { it.id })
+                    ?: error("Download unavailable")
+                playbackStarter.startOfflineQueue(queue, true)
+            }.onFailure { messages.failure("Couldn’t play downloads", it) }
+        }
+    }
 
     private val refreshes = MutableStateFlow(0)
 
@@ -89,13 +106,15 @@ class QueueSheetViewModel @Inject constructor(
         queueRepository.historyStart,
     ) { state, upNextCount, historyStart ->
         QueueSheetUiState(
-            sessionId = state.sessionId,
+            sessionId = state.sessionId.takeIf { state.offlineQueue == null },
+            offlineQueue = state.offlineQueue,
+            loadedWindow = state.loadedWindow,
             currentIndex = state.queueIndex,
             isPlaying = state.status == PlaybackStatus.PLAYING || state.status == PlaybackStatus.BUFFERING,
             sourceName = state.sourceName,
             sourceType = state.sourceType,
             sourceId = state.sourceId,
-            upNextCount = upNextCount,
+            upNextCount = if (state.offlineQueue == null) upNextCount else 0,
             historyStart = historyStart.coerceIn(0, state.queueIndex.coerceAtLeast(0)),
             isShuffled = state.isShuffled,
             repeatMode = state.repeatMode,
@@ -113,7 +132,7 @@ class QueueSheetViewModel @Inject constructor(
         playbackStarter.state,
         refreshes,
     ) { state, refresh ->
-        QueueGeneration(state.sessionId, state.queueLength, state.isShuffled, state.sourceId, refresh)
+        QueueGeneration(state.sessionId.takeIf { state.offlineQueue == null }, state.queueLength, state.isShuffled, state.sourceId, refresh)
     }
         .distinctUntilChanged()
         .flatMapLatest { generation ->

@@ -8,11 +8,11 @@ import com.ferrotune.core.database.DownloadedContainerEntity
 import com.ferrotune.core.database.DownloadedSongEntity
 import com.ferrotune.core.media.PlaybackStarter
 import com.ferrotune.feature.downloads.data.DownloadRepository
-import com.ferrotune.feature.downloads.data.DownloadStatus
 import com.ferrotune.feature.downloads.data.SongDownloadState
 import com.ferrotune.feature.downloads.data.materializeOfflineQueue
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 
 data class DownloadsUiState(
     val songs: List<DownloadedSongEntity> = emptyList(),
+    val selected: DownloadedContainerEntity? = null,
     val containers: List<ContainerWithCount> = emptyList(),
     val states: Map<String, SongDownloadState> = emptyMap(),
 ) {
@@ -30,13 +31,16 @@ data class DownloadsUiState(
     /** Total length of the downloaded songs, in seconds (like [DownloadedSongEntity.duration]). */
     val totalDurationSeconds: Long get() = songs.sumOf { it.duration }
 
-    /** Songs still queued, downloading, paused, or failed. */
-    val pendingCount: Int get() = songs.count { states[it.songId]?.status.isPending() }
+    val readyCount: Int get() = songs.count { states[it.songId]?.isDownloaded == true }
 }
 
-private fun String?.isPending(): Boolean =
-    this == DownloadStatus.QUEUED || this == DownloadStatus.DOWNLOADING ||
-        this == DownloadStatus.PAUSED || this == DownloadStatus.FAILED
+internal fun List<DownloadedSongEntity>.matching(query: String): List<DownloadedSongEntity> {
+    val term = query.trim()
+    if (term.isEmpty()) return this
+    return filter { song ->
+        song.title.contains(term, true) || song.artist.contains(term, true) || song.album?.contains(term, true) == true
+    }
+}
 
 /**
  * The Downloads page. Everything here plays from local storage, so it works
@@ -49,19 +53,37 @@ class DownloadsViewModel @Inject constructor(
     private val messages: UserMessages,
 ) : ViewModel() {
 
-    val uiState: StateFlow<DownloadsUiState> = combine(
-        repository.downloadedSongs,
-        repository.containersWithCount,
-        repository.states,
-    ) { songs, containers, states ->
-        DownloadsUiState(songs = songs, containers = containers, states = states)
+    private val selection = MutableStateFlow<String?>(null)
+
+    fun browse(container: DownloadedContainerEntity?) {
+        selection.value = container?.containerId
+    }
+
+    private val collection = combine(
+        repository.downloadedSongs, repository.containersWithCount, selection,
+    ) { all, containers, selectedId ->
+        val selected = containers.find { it.container.containerId == selectedId }?.container
+        val songs = if (selected == null) all else repository.containerSongs(selected.containerId)
+        DownloadsUiState(songs = songs, containers = containers, selected = selected)
+    }
+
+    val uiState: StateFlow<DownloadsUiState> = combine(collection, repository.states) { page, states ->
+        page.copy(states = states)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DownloadsUiState())
 
-    /** Plays every downloaded song, starting at [songId] (or shuffled). */
-    fun play(songId: String? = null, shuffle: Boolean = false) {
+    /** Keep the visible collection and local search order when starting playback. */
+    fun play(songId: String? = null, shuffle: Boolean = false, query: String = "") {
+        val selected = uiState.value.selected
         launchPlayback {
-            val songs = repository.downloadedSongs.first()
-            startQueue(if (shuffle) songs.shuffled() else songs, "downloads", null, songId)
+            val rows = if (selected == null) repository.downloadedSongs.first()
+                else repository.containerSongs(selected.containerId)
+            val songs = rows.matching(query)
+            startQueue(
+                if (shuffle) songs.shuffled() else songs,
+                selected?.type ?: "downloads",
+                selected?.containerId?.substringAfter(':'),
+                songId,
+            )
         }
     }
 
@@ -126,9 +148,13 @@ class DownloadsViewModel @Inject constructor(
         sourceId: String?,
         startSongId: String?,
     ) {
-        if (songs.isEmpty()) return
+        val ready = repository.playable(songs)
+        if (ready.isEmpty() || (startSongId != null && ready.none { it.songId == startSongId })) {
+            messages.show("Download unavailable. Finish downloading before playing offline.")
+            return
+        }
         playbackStarter.startOfflineQueue(
-            materializeOfflineQueue(songs, sourceType, sourceId, startSongId),
+            materializeOfflineQueue(ready, sourceType, sourceId, startSongId),
             playWhenReady = true,
         )
     }

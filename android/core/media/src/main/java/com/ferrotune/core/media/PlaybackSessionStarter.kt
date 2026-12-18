@@ -5,7 +5,9 @@ import com.ferrotune.core.media.cast.CastHandoffPlayback
 import com.ferrotune.core.media.cast.CastQueueSlice
 import com.ferrotune.core.media.cast.CastRoute
 import com.ferrotune.core.media.cast.ReceiverStreamEvent
+import com.ferrotune.core.network.ConnectivityMonitor
 import com.ferrotune.core.network.FerrotuneApiProvider
+import com.ferrotune.core.network.FerrotuneApiException
 import com.ferrotune.core.network.apiCall
 import com.ferrotune.core.network.dto.ConnectSessionRequest
 import com.ferrotune.core.network.dto.QueueParams
@@ -54,6 +56,7 @@ class PlaybackSessionStarter @Inject constructor(
     private val offlineQueueSource: OfflineQueueSource,
     private val playbackSettingsRepository: PlaybackSettingsRepository,
     private val castRoute: CastRoute,
+    private val connectivity: ConnectivityMonitor,
 ) : PlaybackStarter, CastHandoffPlayback {
     /** Serializes explicit queue starts with launch-time session restores. */
     private val sessionMutex = Mutex()
@@ -77,6 +80,9 @@ class PlaybackSessionStarter @Inject constructor(
         // the queue loads, and Android only grants the foreground now. Not
         // while casting: the receiver plays the new queue, not the phone.
         if (!castRoute.isCasting.value) runCatching { repository.holdForegroundForPendingPlayback() }
+        if (!connectivity.isOnline.value && !castRoute.isCasting.value) {
+            if (sessionMutex.withLock { startOfflineQueue(spec) }) return
+        }
         val queued = if (appliesSearchTermsToQueue()) spec else spec.withoutSearchTerm()
         sessionMutex.withLock { startQueueLocked(queued) }
     }
@@ -95,12 +101,13 @@ class PlaybackSessionStarter @Inject constructor(
      * restored (no account, already attached, empty queue, or offline).
      */
     override suspend fun restoreSession(): Boolean {
+        if (!connectivity.isOnline.value) return false
         val startsBefore = explicitStarts
         return sessionMutex.withLock {
             if (explicitStarts != startsBefore) return@withLock false
             val account = accountStore.activeAccount.first() ?: return@withLock false
             val current = repository.refreshState()
-            if (current.sessionId != null && current.track != null) return@withLock false
+            if (current.offlineQueue != null || (current.sessionId != null && current.track != null)) return@withLock false
 
             val clientId = accountStore.clientId()
             val api = apiProvider.requireApi()
@@ -150,15 +157,15 @@ class PlaybackSessionStarter @Inject constructor(
 
         val session = try {
             apiCall { api.connectSession(ConnectSessionRequest(clientId = clientId)) }
-        } catch (e: Exception) {
-            if (startOfflineQueue(spec)) return
+        } catch (e: FerrotuneApiException) {
+            if (e.canUseDownloads() && startOfflineQueue(spec)) return
             throw e
         }
         val request = buildStartQueueRequest(spec, session.id, clientId)
         val queue = try {
             apiCall { api.startQueue(request) }
-        } catch (e: Exception) {
-            if (startOfflineQueue(spec)) return
+        } catch (e: FerrotuneApiException) {
+            if (e.canUseDownloads() && startOfflineQueue(spec)) return
             throw e
         }
 
@@ -198,6 +205,8 @@ class PlaybackSessionStarter @Inject constructor(
             sourceType = spec.sourceType,
             sourceId = spec.sourceId,
             startSongId = spec.startSongId,
+            songIds = spec.songIds,
+            shuffle = spec.shuffle,
         ) ?: return false
         if (response.totalCount == 0) return false
         if (!ensureOfflineSession()) return false
@@ -303,31 +312,26 @@ class PlaybackSessionStarter @Inject constructor(
         response: GetQueueResponse,
         playWhenReady: Boolean,
     ) {
-        check(ensureOfflineSession()) { "Not signed in" }
-        repository.startOfflinePlayback(response, playWhenReady)
+        explicitStarts++
+        sessionMutex.withLock {
+            check(ensureOfflineSession()) { "Not signed in" }
+            repository.startOfflinePlayback(response, playWhenReady)
+        }
     }
 
-    /**
-     * A cold start without connectivity never connected a session, and the
-     * engine ignores offline playback without credentials (it needs them for
-     * the download cache). Configures the account without a session id, which
-     * also keeps SSE from reconnecting while offline. False when signed out.
-     */
+    /** Detach an old server session too, so reconnects cannot replace the local order. */
     private suspend fun ensureOfflineSession(): Boolean {
-        if (!repository.hasSessionConfig()) {
-            val account = accountStore.activeAccount.first() ?: return false
-            repository.initSession(
-                config = SessionConfig(
-                    serverUrl = account.serverUrl,
-                    username = account.username,
-                    sessionToken = account.sessionToken,
-                    sessionExpiresAt = account.sessionExpiresAt,
-                    clientId = accountStore.clientId(),
-                ),
-                settings = playbackSettingsRepository.ensureLoaded(),
-            )
-        }
-        repository.applySettings(playbackSettingsRepository.ensureLoaded())
+        val account = accountStore.activeAccount.first() ?: return false
+        repository.initSession(
+            config = SessionConfig(
+                serverUrl = account.serverUrl,
+                username = account.username,
+                sessionToken = account.sessionToken,
+                sessionExpiresAt = account.sessionExpiresAt,
+                clientId = accountStore.clientId(),
+            ),
+            settings = playbackSettingsRepository.settings.value,
+        )
         return true
     }
 
@@ -477,3 +481,5 @@ fun queueTextFilter(filter: String): Map<String, JsonElement> {
     val trimmed = filter.trim()
     return if (trimmed.isEmpty()) emptyMap() else mapOf("filter" to JsonPrimitive(trimmed))
 }
+
+internal fun FerrotuneApiException.canUseDownloads() = statusCode == 0 || statusCode == 408 || statusCode in 500..599

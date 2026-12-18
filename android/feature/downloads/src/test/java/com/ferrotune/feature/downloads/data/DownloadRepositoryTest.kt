@@ -344,15 +344,16 @@ class DownloadRepositoryTest {
     @Test
     fun `offline source uses downloaded container songs and falls back to all`() = runTest {
         val dao = FakeDownloadDao()
-        val repository = repository(dao = dao)
+        val repository = repository(completedEngine("album-1-1", "album-1-2"), dao)
         repository.downloadAlbum("album-1", "Album", null)
         repository.enqueueSong("loose-song")
-        val source = RoomOfflineQueueSource(dao)
+        val source = RoomOfflineQueueSource(repository)
 
         val albumQueue = source.offlineQueue("album", "album-1", null)
         assertEquals(listOf("album-1-1", "album-1-2"), albumQueue!!.window.songs.map { it.song.id })
 
-        assertNull(source.offlineQueue("library", null, null))
+        assertEquals(2, source.offlineQueue("library", null, null)!!.totalCount)
+        assertNull(source.offlineQueue("library", null, "loose-song"))
         assertNull(source.offlineQueue("album", "unknown", null))
     }
 

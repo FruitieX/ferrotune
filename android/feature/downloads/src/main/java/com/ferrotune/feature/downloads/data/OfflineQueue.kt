@@ -1,7 +1,9 @@
 package com.ferrotune.feature.downloads.data
 
 import com.ferrotune.core.database.DownloadContainerType
-import com.ferrotune.core.database.DownloadDao
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import com.ferrotune.core.database.DownloadedSongEntity
 import com.ferrotune.core.media.GetQueueResponse
 import com.ferrotune.core.media.OfflineQueueSource
@@ -65,41 +67,48 @@ fun materializeOfflineQueue(
 
 @Singleton
 class RoomOfflineQueueSource @Inject constructor(
-    private val dao: DownloadDao,
+    private val repository: DownloadRepository,
 ) : OfflineQueueSource {
+    override val available = repository.states.map { states ->
+        states.filterValues { it.isDownloaded }.keys
+    }.distinctUntilChanged()
+
     override suspend fun offlineQueue(
         sourceType: String,
         sourceId: String?,
         startSongId: String?,
+        songIds: List<String>?,
+        shuffle: Boolean,
     ): GetQueueResponse? {
-        val songs = when {
-            sourceType == "album" && sourceId != null -> containerSongs(
-                DownloadContainerType.ALBUM,
-                sourceId,
-            )
-
-            sourceType == "playlist" && sourceId != null -> containerSongs(
-                DownloadContainerType.PLAYLIST,
-                sourceId,
-            )
-
-            sourceType == "smartPlaylist" && sourceId != null -> containerSongs(
-                DownloadContainerType.SMART_PLAYLIST,
-                sourceId,
-            )
-
+        val songs = repository.downloadedSongs.first()
+        val candidates = when {
+            !songIds.isNullOrEmpty() -> {
+                val byId = songs.associateBy { it.songId }
+                songIds.mapNotNull(byId::get)
+            }
+            sourceType == "library" || sourceType == "downloads" -> songs
+            sourceType == "artist" && sourceId != null -> songs.filter { it.artistId == sourceId }
+            sourceType == "album" && sourceId != null ->
+                repository.containerSongs(DownloadContainerType.id(sourceType, sourceId))
+                    .ifEmpty { songs.filter { it.albumId == sourceId }.sortedBy { it.track } }
+            sourceType in setOf("playlist", "smartPlaylist") && sourceId != null ->
+                repository.containerSongs(DownloadContainerType.id(sourceType, sourceId))
+                    .ifEmpty { repository.syncedSongs(OfflinePlaylist(sourceId, "", sourceType == "smartPlaylist").key) }
+            sourceType == "favorites" -> repository.syncedSongs("favorites")
+            sourceType == "history" -> repository.syncedSongs("recents")
+            sourceType == "dailyRadio" && sourceId == "discover" -> repository.syncedSongs("discovery")
             else -> emptyList()
         }
-        if (songs.isEmpty()) return null
-        return materializeOfflineQueue(songs, sourceType, sourceId, startSongId)
-    }
-
-    private suspend fun containerSongs(type: String, sourceId: String): List<DownloadedSongEntity> {
-        val containerId = DownloadContainerType.id(type, sourceId)
-        val songIds = dao.containerSongIds(containerId)
-        if (songIds.isEmpty()) return emptyList()
-        val songsById = dao.songsOnce().associateBy { it.songId }
-        return songIds.mapNotNull { songsById[it] }
+        // Never substitute the first downloaded track when a specific song is missing.
+        val ready = repository.playable(candidates)
+        if (startSongId != null && ready.none { it.songId == startSongId }) {
+            if (candidates.isNotEmpty() || songIds != null) return null
+            val single = repository.playable(songs.filter { it.songId == startSongId })
+            if (single.isEmpty()) return null
+            return materializeOfflineQueue(single, "downloads", null, startSongId)
+        }
+        if (ready.isEmpty()) return null
+        return materializeOfflineQueue(if (shuffle) ready.shuffled() else ready, sourceType, sourceId, startSongId)
     }
 }
 
