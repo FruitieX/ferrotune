@@ -218,7 +218,10 @@ test.describe.serial("Queue Management", () => {
     await expect(page.getByTestId("player-bar")).toContainText(
       "FLAC Track Two",
     );
-    await panel.getByRole("button", { name: "Save queue as playlist" }).click();
+    await panel.getByRole("button", { name: "Queue options" }).click();
+    await page
+      .getByRole("menuitem", { name: "Save queue as playlist" })
+      .click();
     const save = page.getByRole("dialog", { name: "Save queue as playlist" });
     await expect(
       save.getByRole("radio", { name: /Up next only/ }),
@@ -705,41 +708,50 @@ test.describe.serial("Queue Management", () => {
     await expect(queuePanel.getByText("Third Song")).toBeVisible();
   });
 
-  test("queue sheet on mobile viewport renders visible rows without scrolling", async ({
-    authenticatedPage: page,
-  }) => {
-    // Use a mobile viewport so the queue renders as a sheet inside the
-    // fullscreen player instead of the desktop sidebar.
-    await page.setViewportSize({ width: 375, height: 667 });
-    await page.goto("/");
+  test.describe("touch queue sheet", () => {
+    test.use({ hasTouch: true, isMobile: true });
+    test("queue sheet on mobile viewport renders visible rows without scrolling", async ({
+      authenticatedPage: page,
+    }) => {
+      // Use a mobile viewport so the queue renders as a sheet inside the
+      // fullscreen player instead of the desktop sidebar.
+      await page.setViewportSize({ width: 375, height: 667 });
+      await page.goto("/");
 
-    await playFirstSong(page);
-    await waitForPlayerReady(page);
+      await playFirstSong(page);
+      await waitForPlayerReady(page);
 
-    // Open the fullscreen player, then the queue sheet
-    await page.getByTestId("player-bar").click();
-    const fullscreenQueueButton = page
-      .locator('[data-fullscreen-player="true"]')
-      .getByRole("button", { name: "Queue" })
-      .first();
-    await expect(fullscreenQueueButton).toBeVisible({ timeout: 10000 });
-    await fullscreenQueueButton.click();
+      // Open the fullscreen player, then the queue sheet
+      await page.getByTestId("player-bar").click();
+      const fullscreenQueueButton = page
+        .locator('[data-fullscreen-player="true"]')
+        .getByRole("button", { name: "Queue" })
+        .first();
+      await expect(fullscreenQueueButton).toBeVisible({ timeout: 10000 });
+      await fullscreenQueueButton.click();
 
-    const queuePanel = page.locator('[role="dialog"]').filter({
-      has: page.getByRole("heading", { name: "Queue" }),
+      const queuePanel = page.locator('[role="dialog"]').filter({
+        has: page.getByRole("heading", { name: "Queue" }),
+      });
+      await expect(
+        queuePanel.locator('[data-testid="queue-item"]').first(),
+      ).toBeVisible({ timeout: 10000 });
+      await expect(queuePanel.getByText("First Song")).toBeVisible();
+      await expect(queuePanel.getByText("Second Song")).toBeVisible();
+      await expect(queuePanel.getByText("Third Song")).toBeVisible();
+      await queuePanel.getByRole("button", { name: "Queue options" }).click();
+      const options = page.getByRole("dialog", { name: "Queue options" });
+      await options.getByText("Save queue as playlist").click();
+      const save = page.getByRole("dialog", { name: "Save queue as playlist" });
+      await expect(save).toBeVisible();
+      await save.getByRole("button", { name: "Close" }).click();
+      await queuePanel.getByRole("button", { name: "Search queue" }).click();
+      const search = page.getByRole("dialog", { name: "Search queue" });
+      await search.getByRole("textbox").fill("third");
+      await expect(
+        search.getByRole("button", { name: /Third Song/ }),
+      ).toBeInViewport();
     });
-    await expect(
-      queuePanel.locator('[data-testid="queue-item"]').first(),
-    ).toBeVisible({ timeout: 10000 });
-    await expect(queuePanel.getByText("First Song")).toBeVisible();
-    await expect(queuePanel.getByText("Second Song")).toBeVisible();
-    await expect(queuePanel.getByText("Third Song")).toBeVisible();
-    await queuePanel.getByRole("button", { name: "Search queue" }).click();
-    const search = page.getByRole("dialog", { name: "Search queue" });
-    await search.getByRole("textbox").fill("third");
-    await expect(
-      search.getByRole("button", { name: /Third Song/ }),
-    ).toBeInViewport();
   });
 
   test("dragging a queue row by its handle reorders the queue", async ({

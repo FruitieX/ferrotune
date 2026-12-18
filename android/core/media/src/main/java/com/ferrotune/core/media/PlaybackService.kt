@@ -1388,7 +1388,7 @@ class PlaybackService : MediaSessionService() {
                     "next" -> {
                         audioFocus.clearAudioOutputLossPause("SSE next command")
                         reporting.listening.markSkipped()
-                        autonomousSkipNext()
+                        if (!tryEndlessAutoplay(manual = true)) autonomousSkipNext()
                     }
                     "previous" -> {
                         audioFocus.clearAudioOutputLossPause("SSE previous command")
@@ -2217,50 +2217,65 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    // Only natural ends reach here. Explicit skips, repeat, sleep and remote
-    // playback keep their normal semantics. A pause or handoff wins in flight.
-    private fun tryEndlessAutoplay(): Boolean {
-        if (!playbackSettings.endlessAutoplay) return false
+    // A user jump includes every suggestion up to the one they tapped.
+    fun playAutoplay(through: List<String>) {
+        if (through.isEmpty()) return
+        audioFocus.clearAudioOutputLossPause("play autoplay suggestion")
+        claimNativeSessionOwnership("play autoplay suggestion")
+        reporting.listening.markSkipped()
+        tryEndlessAutoplay(manual = true, through = through)
+    }
+
+    private var pendingAutoplay: Int? = null
+
+    private fun tryEndlessAutoplay(manual: Boolean = false, through: List<String> = emptyList()): Boolean {
+        if (!playbackSettings.endlessAutoplay || !nativeOwnsSession || repeatMode != "off" || pausedForAudioOutputLoss) return false
         val song = currentTrack?.id ?: return false
         val index = serverQueueIndex
-        if (!PlaybackResumeLogic.canExtend(index, serverTotalCount, repeatMode, nativeOwnsSession) ||
-            !player.playWhenReady || pausedForAudioOutputLoss) return false
+        if (through.isEmpty() && !PlaybackResumeLogic.canExtend(index, serverTotalCount, repeatMode, nativeOwnsSession)) return false
+        if (!manual && !player.playWhenReady) return false
         val generation = queueLoadGeneration
+        if (pendingAutoplay == generation) return true
         val intent = playbackIntentGeneration
-        fun stillEnded() = generation == queueLoadGeneration && intent == playbackIntentGeneration &&
-            nativeOwnsSession && player.playWhenReady && !pausedForAudioOutputLoss &&
-            serverQueueIndex == index && currentTrack?.id == song && player.playbackState == Player.STATE_ENDED
+        val local = offlineOrder
+        val instance = queueInstanceId
+        if (local == null && instance == null) return false
+        pendingAutoplay = generation
+        fun finish(loaded: GetQueueResponse?) {
+            if (pendingAutoplay == generation) pendingAutoplay = null
+            if (generation != queueLoadGeneration || intent != playbackIntentGeneration ||
+                !nativeOwnsSession || pausedForAudioOutputLoss || serverQueueIndex != index ||
+                currentTrack?.id != song || offlineOrder !== local || queueInstanceId != instance ||
+                !playbackSettings.endlessAutoplay || repeatMode != "off" ||
+                (!manual && (!player.playWhenReady || player.playbackState != Player.STATE_ENDED))) return
+            val response = if (local == null) loaded else loaded?.let { local.extend(it, isShuffled, through) }
+            if (response == null) {
+                if (through.isEmpty()) autonomousSkipNext()
+                return
+            }
+            nextQueueLoadGeneration("autoplay")
+            prefetch.reset()
+            resetScrobbleState()
+            handleQueueWindowResponse(response, response.currentIndex, 0L, true, intent)
+        }
 
-        offlineOrder?.let { local ->
-            val downloads = local.downloads ?: return false
+        if (local != null) {
             val exclude = local.songIds()
             autoplayScope.launch {
                 val available = withContext(Dispatchers.IO) {
-                    runCatching { downloads.autoplayCandidates(exclude) }
+                    runCatching { local.downloads?.autoplayCandidates(exclude) }
                         .onFailure { Log.w(TAG, "Offline autoplay unavailable", it) }.getOrNull()
                 }
-                if (!stillEnded() || offlineOrder !== local) return@launch
-                val extended = if (playbackSettings.endlessAutoplay && repeatMode == "off")
-                    available?.let { local.extend(it, isShuffled) } else null
-                if (extended == null) {
-                    autonomousSkipNext()
-                    return@launch
-                }
-                nextQueueLoadGeneration("offline autoplay")
-                prefetch.reset()
-                resetScrobbleState()
-                handleQueueWindowResponse(extended, extended.currentIndex, 0L, true, intent)
+                finish(available)
             }
-            return true
-        }
-        val instance = queueInstanceId ?: return false
-        apiExecutor.execute {
-            val added = runCatching { apiClient.extendEndedQueue(instance, index, song) }
-                .onFailure { Log.w(TAG, "Autoplay unavailable", it) }.getOrDefault(0)
-            handler.post {
-                if (!stillEnded() || queueInstanceId != instance || !playbackSettings.endlessAutoplay) return@post
-                if (added > 0) serverTotalCount = index + 1 + added
-                autonomousSkipNext()
+        } else {
+            apiExecutor.execute {
+                val response = runCatching {
+                    val added = apiClient.extendEndedQueue(requireNotNull(instance), index, song, through)
+                    if (added == 0) null else apiClient.getQueueWindow(QUEUE_WINDOW_RADIUS)
+                        .takeIf { it.instanceId == instance && it.currentIndex == it.totalCount - 1 }
+                }.onFailure { Log.w(TAG, "Autoplay unavailable", it) }.getOrNull()
+                handler.post { finish(response) }
             }
         }
         return true
@@ -3215,7 +3230,7 @@ class PlaybackService : MediaSessionService() {
         } else if (!isConfirmedTrackEnd) {
             seek(absoluteOldPositionMs)
         } else {
-            autonomousSkipNext()
+            if (!tryEndlessAutoplay(manual = true)) autonomousSkipNext()
         }
         return true
     }
@@ -3284,7 +3299,7 @@ class PlaybackService : MediaSessionService() {
         claimNativeSessionOwnership("explicit nextTrack", 0, nextIndex)
         audioFocus.clearAudioOutputLossPause("explicit nextTrack()")
         reporting.listening.markSkipped()
-        autonomousSkipNext()
+        if (!tryEndlessAutoplay(manual = true)) autonomousSkipNext()
     }
 
     /**

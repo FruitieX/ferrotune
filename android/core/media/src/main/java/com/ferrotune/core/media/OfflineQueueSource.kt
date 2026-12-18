@@ -30,17 +30,17 @@ internal class OfflineOrder(
 
     fun songIds(): Set<String> = original.window.songs.mapTo(mutableSetOf()) { it.song.id }
 
-    fun extend(available: GetQueueResponse, shuffled: Boolean): GetQueueResponse? {
+    fun extend(available: GetQueueResponse, shuffled: Boolean, through: List<String> = emptyList()): GetQueueResponse? {
         val existing = original.window.songs
         val seen = existing.mapTo(mutableSetOf()) { it.song.id }
         val additions = available.window.songs.asSequence()
-            .filter { seen.add(it.song.id) }.take(10).toList()
-        if (additions.isEmpty()) return null
+            .filter { seen.add(it.song.id) }.take(through.size.coerceAtLeast(1)).toList()
+        if (additions.isEmpty() || (through.isNotEmpty() && additions.map { it.song.id } != through)) return null
         val songs = existing + additions
         order = order + (existing.size until songs.size)
         original = original.copy(totalCount = songs.size, window = QueueWindow(0, songs))
         return original.copy(
-            currentIndex = existing.size,
+            currentIndex = songs.lastIndex,
             positionMs = 0,
             isShuffled = shuffled,
             repeatMode = "off",

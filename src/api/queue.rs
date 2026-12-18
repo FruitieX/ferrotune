@@ -37,11 +37,13 @@ use std::sync::Arc;
 use ts_rs::TS;
 pub(super) mod tools;
 
+mod autoplay;
 mod commands;
 mod materialization;
 mod reorder;
 mod window;
 
+pub use autoplay::*;
 pub use commands::*;
 pub use materialization::*;
 pub use reorder::*;

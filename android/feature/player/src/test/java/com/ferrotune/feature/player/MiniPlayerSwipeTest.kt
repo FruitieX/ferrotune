@@ -6,6 +6,15 @@ import org.junit.Test
 class MiniPlayerSwipeTest {
 
     @Test
+    fun `endless autoplay keeps next available at the last track`() {
+        val last = PlayerUiState(queueLength = 3, queueIndex = 2, endlessAutoplay = true)
+        assertEquals(true, last.canSwipeNext)
+        assertEquals(false, last.copy(endlessAutoplay = false).canSwipeNext)
+        assertEquals(false, last.copy(repeatMode = "one").canSwipeNext)
+        assertEquals(false, PlayerUiState(endlessAutoplay = true).canSwipeNext)
+    }
+
+    @Test
     fun `swipe past the distance threshold goes next`() {
         assertEquals(-1, miniPlayerSwipeDirection(-60f, 0f, 50f, 300f))
     }

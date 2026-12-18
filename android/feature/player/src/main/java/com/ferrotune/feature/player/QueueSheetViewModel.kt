@@ -161,14 +161,14 @@ class QueueSheetViewModel @Inject constructor(
     internal suspend fun autoplayPreview(session: String?, local: List<TrackInfo>?): List<AutoplaySong> {
         if (local != null) {
             val exclude = local.mapTo(mutableSetOf()) { it.id }
-            return offline.autoplayCandidates(exclude)?.window?.songs.orEmpty().take(5).map {
+            return offline.autoplayCandidates(exclude)?.window?.songs.orEmpty().take(10).map {
                 val song = it.song
-                AutoplaySong(song.title, song.artist, song.coverArtData, song.duration * 1000L)
+                AutoplaySong(song.id, song.title, song.artist, song.coverArtData, song.duration * 1000L)
             }
         }
         if (session == null) return emptyList()
         return queueRepository.autoplayPreview(session).map {
-            AutoplaySong(it.title, it.artist, it.coverArtData, it.duration * 1000L)
+            AutoplaySong(it.id, it.title, it.artist, it.coverArtData, it.duration * 1000L)
         }
     }
 

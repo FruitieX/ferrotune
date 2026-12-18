@@ -27,6 +27,7 @@ import { queueDropLabel } from "@/lib/queue/queue-move";
 import { hapticTap } from "@/lib/utils/haptic";
 import {
   endlessAutoplayAtom,
+  playAutoplayAtom,
   serverQueueStateAtom,
   queueWindowAtom,
   isQueueLoadingAtom,
@@ -94,7 +95,16 @@ function QueueItemPlaceholder() {
 }
 
 /** Only mounted as the end of the virtual list comes into range. */
-function AutoplayPreview({ tail }: { tail: string[] }) {
+function AutoplayPreview({
+  tail,
+  expanded,
+  toggle,
+}: {
+  tail: string[];
+  expanded: boolean;
+  toggle: () => void;
+}) {
+  const play = useSetAtom(playAutoplayAtom);
   const session = useAtomValue(effectiveSessionIdAtom);
   const state = useAtomValue(serverQueueStateAtom);
   const enabled = useAtomValue(endlessAutoplayAtom);
@@ -109,7 +119,7 @@ function AutoplayPreview({ tail }: { tail: string[] }) {
       tail,
     ],
     queryFn: () => getClient()!.autoplayPreview(session!),
-    enabled: active,
+    enabled: active && expanded,
     retry: false,
     staleTime: 30000,
     gcTime: 60000,
@@ -117,45 +127,61 @@ function AutoplayPreview({ tail }: { tail: string[] }) {
   if (!active) return null;
   return (
     <section aria-label="Endless autoplay" className="px-2 pb-3">
-      <QueueSectionHeader label="Endless autoplay" />
-      {isError ? (
-        <button className="px-3 py-2 text-sm" onClick={() => void refetch()}>
-          Suggestions unavailable · Retry
-        </button>
-      ) : !data?.length ? (
-        <p className="px-3 py-2 text-xs text-muted-foreground">
-          {isPending ? "Finding suggestions…" : "No more suggestions"}
-        </p>
-      ) : (
-        <ol
-          className={
-            data.length > 4
-              ? "[mask-image:linear-gradient(to_bottom,black_55%,transparent)]"
-              : undefined
-          }
-        >
-          {data.slice(0, 4).map((song) => (
-            <li key={song.id} className="flex items-center gap-3 px-3 py-2">
-              <CoverImage
-                inlineData={song.coverArtData}
-                alt=""
-                colorSeed={song.album ?? undefined}
-                type="song"
-                size="sm"
-              />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium">{song.title}</p>
-                <p className="truncate text-xs text-muted-foreground">
-                  {song.artist}
-                </p>
-              </div>
-              <span className="text-xs text-muted-foreground tabular-nums">
-                {formatDuration(song.duration)}
-              </span>
-            </li>
-          ))}
-        </ol>
-      )}
+      <button
+        type="button"
+        className="flex items-center gap-1 w-full border-t border-border/50 px-3 py-2 text-xs font-semibold text-muted-foreground hover:text-foreground"
+        aria-expanded={expanded}
+        onClick={toggle}
+      >
+        <ChevronRight className={cn("size-3", expanded && "rotate-90")} />
+        Endless autoplay
+      </button>
+      {expanded &&
+        (isError ? (
+          <button className="px-3 py-2 text-sm" onClick={() => void refetch()}>
+            Suggestions unavailable · Retry
+          </button>
+        ) : !data?.length ? (
+          <p className="px-3 py-2 text-xs text-muted-foreground">
+            {isPending ? "Finding suggestions…" : "No more suggestions"}
+          </p>
+        ) : (
+          <ol className="space-y-1">
+            {data.slice(0, 10).map((song, index) => (
+              <li key={song.id}>
+                <button
+                  type="button"
+                  aria-label={`Play ${song.title} by ${song.artist}`}
+                  onClick={() =>
+                    void play({
+                      manual: true,
+                      through: data.slice(0, index + 1).map((s) => s.id),
+                    })
+                  }
+                  className="group flex w-full items-center gap-2 rounded-lg bg-card p-2 text-left hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  <Play className="size-4 shrink-0 text-muted-foreground group-hover:text-primary" />
+                  <CoverImage
+                    inlineData={song.coverArtData}
+                    alt=""
+                    colorSeed={song.album ?? undefined}
+                    type="song"
+                    size="sm"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium">{song.title}</p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {song.artist}
+                    </p>
+                  </div>
+                  <span className="text-xs text-muted-foreground tabular-nums">
+                    {formatDuration(song.duration)}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ol>
+        ))}
     </section>
   );
 }
@@ -512,6 +538,7 @@ export const VirtualizedQueueDisplay = forwardRef<
   );
   const { currentRow, gap, hidden } = history;
   const visibleCount = totalCount - hidden;
+  const [autoplayExpanded, setAutoplayExpanded] = useState(true);
   const reveal = useRef<"earlier" | "played" | "current" | null>(null);
 
   // Reset the initial scroll offset whenever the queue instance changes so
@@ -1123,6 +1150,8 @@ export const VirtualizedQueueDisplay = forwardRef<
         </div>
         {virtualItems.at(-1)?.index === visibleCount - 1 && (
           <AutoplayPreview
+            expanded={autoplayExpanded}
+            toggle={() => setAutoplayExpanded((v) => !v)}
             tail={Array.from(
               { length: Math.min(20, totalCount) },
               (_, i) => songsByPosition.get(totalCount - 1 - i)?.song.id ?? "",

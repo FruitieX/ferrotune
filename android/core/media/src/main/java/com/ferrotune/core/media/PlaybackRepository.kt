@@ -160,6 +160,8 @@ class PlaybackRepository @Inject constructor(
         service.resetSession()
     }
 
+    suspend fun playAutoplay(through: List<String>) = awaitService().playAutoplay(through)
+
     suspend fun nextTrack() = awaitService().nextTrack()
 
     suspend fun previousTrack(force: Boolean = false) = awaitService().previousTrack(force)

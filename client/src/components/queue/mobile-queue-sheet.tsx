@@ -21,7 +21,6 @@ import {
   Heart,
   History,
   Library,
-  ListStart,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getQueueSourceHref } from "@/lib/utils/source-links";
@@ -50,7 +49,6 @@ import {
   type VirtualizedQueueDisplayHandle,
 } from "@/components/queue/virtualized-queue-display";
 import { QueueTools } from "./queue-tools";
-import { QueueOptionsMenu } from "@/components/queue/queue-options-menu";
 
 const SHEET_WIDTH = 400; // px
 
@@ -499,7 +497,7 @@ export function MobileQueueSheet() {
             )}
           >
             {/* Header */}
-            <div className="flex items-center justify-between px-4 py-3 border-b border-border shrink-0">
+            <div className="flex items-center justify-between pl-4 pr-2 py-2 border-b border-border shrink-0">
               <h2
                 aria-label="Queue"
                 className="font-semibold flex items-center gap-2"
@@ -507,19 +505,8 @@ export function MobileQueueSheet() {
                 <ListMusic className="w-5 h-5" />
                 Queue
               </h2>
-              <div className="flex items-center gap-1">
-                {queueState && queueState.totalCount > 0 && !isQueueLoading && (
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={handleJumpToNowPlaying}
-                    className="text-muted-foreground hover:text-foreground h-8 w-8"
-                    aria-label="Jump to now playing"
-                  >
-                    <ListStart className="w-4 h-4" />
-                  </Button>
-                )}
-                <QueueOptionsMenu />
+              <div className="flex min-w-0 flex-1 items-center gap-1">
+                <QueueTools onJump={handleJumpToNowPlaying} />
                 <Button
                   variant="ghost"
                   size="icon"
@@ -538,7 +525,7 @@ export function MobileQueueSheet() {
                 setIsFullscreen(false);
               }}
             />
-            <QueueTools />
+
             <VirtualizedQueueDisplay
               ref={queueDisplayRef}
               key={queueState?.source?.instanceId ?? "no-queue"}

@@ -77,10 +77,11 @@ class RoomOfflineQueueSource internal constructor(
     override suspend fun autoplayCandidates(exclude: Set<String>): GetQueueResponse? {
         val disabled = disabledIds()
         val picks = repository.playable(repository.downloadedSongs.first())
-            .filterNot { it.songId in exclude || it.songId in disabled }
             // The queue sheet and playback engine independently read this order.
             .sortedBy { it.songId }
-            .shuffled(kotlin.random.Random(exclude.hashCode())).take(10)
+            .shuffled(kotlin.random.Random(0))
+            .filterNot { it.songId in exclude || it.songId in disabled }
+            .take(10)
         if (picks.isEmpty()) return null
         return materializeOfflineQueue(picks, "downloads", null, null)
     }

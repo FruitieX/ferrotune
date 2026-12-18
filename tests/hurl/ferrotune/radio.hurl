@@ -153,6 +153,7 @@ Authorization: Basic {{auth_basic}}
 HTTP 200
 [Captures]
 suggestion: jsonpath "$[0].id"
+following: jsonpath "$[1].id"
 [Asserts]
 jsonpath "$[0].id" != "{{song}}"
 
@@ -176,12 +177,75 @@ Authorization: Basic {{auth_basic}}
 HTTP 200
 [Asserts]
 jsonpath "$.window.songs[1].song.id" == "{{suggestion}}"
+jsonpath "$.totalCount" == 2
+jsonpath "$.currentIndex" == 1
+jsonpath "$.upNextCount" == 0
+
+GET {{base_url}}/api/queue/autoplay?sessionId={{session}}
+Authorization: Basic {{auth_basic}}
+HTTP 200
+[Asserts]
+jsonpath "$[0].id" == "{{following}}"
 
 GET {{base_url}}/api/playlists/{{playlist}}/songs
 Authorization: Basic {{auth_basic}}
 HTTP 200
 [Asserts]
 jsonpath "$.totalEntries" == 1
+
+# Jump over both an Up Next block and unplayed source tracks.
+POST {{base_url}}/api/queue/start
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{"sessionId":"{{session}}","clientId":"radio","sourceType":"other","shuffle":true,"startSongId":"{{first}}","songIds":["{{first}}","{{second}}"]}
+HTTP 200
+[Captures]
+jump: jsonpath "$.source.instanceId"
+
+POST {{base_url}}/api/queue/add
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{"sessionId":"{{session}}","songIds":["{{third}}"],"position":"next"}
+HTTP 200
+
+GET {{base_url}}/api/queue/autoplay?sessionId={{session}}
+Authorization: Basic {{auth_basic}}
+HTTP 200
+[Captures]
+skip: jsonpath "$[0].id"
+target: jsonpath "$[1].id"
+
+POST {{base_url}}/api/queue/autoplay
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{"sessionId":"{{session}}","clientId":"radio","instanceId":"{{jump}}","currentIndex":0,"songId":"{{first}}","through":["{{target}}"]}
+HTTP 200
+[Asserts]
+jsonpath "$.addedCount" == 0
+
+POST {{base_url}}/api/queue/autoplay
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{"sessionId":"{{session}}","clientId":"radio","instanceId":"{{jump}}","currentIndex":0,"songId":"{{first}}","through":["{{skip}}","{{target}}"]}
+HTTP 200
+[Asserts]
+jsonpath "$.newIndex" == 4
+jsonpath "$.addedCount" == 2
+jsonpath "$.upNextCount" == 0
+
+GET {{base_url}}/api/queue?sessionId={{session}}
+Authorization: Basic {{auth_basic}}
+HTTP 200
+[Asserts]
+jsonpath "$.isShuffled" == true
+jsonpath "$.historyStart" == 0
+jsonpath "$.currentIndex" == 4
+jsonpath "$.totalCount" == 5
+jsonpath "$.upNextCount" == 0
+jsonpath "$.window.songs[1].song.id" == "{{third}}"
+jsonpath "$.window.songs[2].song.id" == "{{second}}"
+jsonpath "$.window.songs[3].song.id" == "{{skip}}"
+jsonpath "$.window.songs[4].song.id" == "{{target}}"
 
 POST {{base_url}}/api/songs/{{song}}/like
 Authorization: Basic {{auth_basic}}

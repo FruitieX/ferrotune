@@ -978,6 +978,8 @@ pub struct QueueEdit {
     /// `(entry_id, song_id)` rows to insert starting at this stored position,
     /// applied after the removal; rows at or after it shift up.
     pub insert_entries: Option<(i64, Vec<(String, String)>)>,
+    /// Append after any insertion, in the same transaction as the cursor change.
+    pub append_entries: Option<(i64, Vec<(String, String)>)>,
     /// Up-next entry ids to delete.
     pub remove_up_next: Vec<String>,
     /// `(entry_id, song_id)` rows to add to up next; placed by `up_next_order`.
@@ -1053,6 +1055,7 @@ pub(crate) async fn apply_playback_edit(
         super::sessions::begin_playback(database, user_id, session_id, claim).await?
     } else if edit.remove_entry_at.is_none()
         && edit.insert_entries.is_none()
+        && edit.append_entries.is_none()
         && edit.remove_up_next.is_empty()
         && edit.insert_up_next.is_empty()
         && edit.up_next_order.is_none()
@@ -1101,7 +1104,11 @@ pub(crate) async fn apply_playback_edit(
             .await?;
     }
 
-    if let Some((position, rows)) = edit.insert_entries.filter(|(_, rows)| !rows.is_empty()) {
+    for (position, rows) in [edit.insert_entries, edit.append_entries]
+        .into_iter()
+        .flatten()
+        .filter(|(_, rows)| !rows.is_empty())
+    {
         let count = rows.len() as i64;
         entity::play_queue_entries::Entity::update_many()
             .col_expr(

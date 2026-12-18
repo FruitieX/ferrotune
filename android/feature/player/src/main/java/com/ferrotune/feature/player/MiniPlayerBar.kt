@@ -261,7 +261,7 @@ private fun NowPlayingRow(
             modifier = Modifier
                 .weight(1f)
                 .onSizeChanged { infoWidthPx = it.width }
-                .pointerInput(track.id, state.previousTrack, state.nextTrack) {
+                .pointerInput(track.id, state.previousTrack, state.canSwipeNext) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val tracker = VelocityTracker()
@@ -281,7 +281,7 @@ private fun NowPlayingRow(
                                 onExpandDrag(amount.y)
                             } else if (vertical == false) {
                                 val blocked = (amount.x > 0 && state.previousTrack == null) ||
-                                    (amount.x < 0 && state.nextTrack == null)
+                                    (amount.x < 0 && !state.canSwipeNext)
                                 if (!blocked) {
                                     totalX += amount.x
                                     maxHorizontal = max(maxHorizontal, abs(totalX))
@@ -302,7 +302,7 @@ private fun NowPlayingRow(
                                 )
                                 val hasAdjacent = when {
                                     direction > 0 -> state.previousTrack != null
-                                    direction < 0 -> state.nextTrack != null
+                                    direction < 0 -> state.canSwipeNext
                                     else -> false
                                 }
                                 if (direction != 0 && hasAdjacent) {

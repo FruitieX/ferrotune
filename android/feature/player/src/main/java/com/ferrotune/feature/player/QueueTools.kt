@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
@@ -34,7 +33,6 @@ internal fun QueueToolsBar(
     player: PlayerViewModel,
 ) {
     var search by remember { mutableStateOf(false) }
-    var save by remember { mutableStateOf(false) }
     var totals by remember { mutableStateOf<QueueToolsResponse?>(null) }
     LaunchedEffect(session, count, state.currentIndex, state.upNextCount, state.track?.id, state.isShuffled) {
         totals = null
@@ -47,21 +45,19 @@ internal fun QueueToolsBar(
         }
     }
     Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
+        Modifier.fillMaxWidth().padding(start = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             totals?.let { QueueTime(it, player, state.repeatMode == "off") }
         }
         IconButton(onClick = { search = true }) { Icon(Icons.Default.Search, "Search queue") }
-        IconButton(onClick = { save = true }) { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, "Save queue as playlist") }
     }
     if (search) {
         key(count, state.sourceId, state.isShuffled) {
             SearchQueue(session, viewModel) { search = false }
         }
     }
-    if (save) SaveQueue(session, count, state, viewModel) { save = false }
 }
 
 @Composable
@@ -75,7 +71,7 @@ private fun QueueTime(totals: QueueToolsResponse, player: PlayerViewModel, showF
         val flags = DateUtils.FORMAT_SHOW_TIME or (if (DateUtils.isToday(end)) 0 else DateUtils.FORMAT_SHOW_DATE)
         " · Ends " + DateUtils.formatDateTime(context, end, flags)
     } else ""
-    Text("${formatClockDuration(remaining)} left$finish", style = MaterialTheme.typography.bodySmall)
+    Text("${formatClockDuration(remaining)} left$finish", style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
     if (totals.upNextSeconds > 0) {
         Text("Up next · ${formatClockDuration(totals.upNextSeconds * 1000)}", style = MaterialTheme.typography.bodySmall)
     }
@@ -154,7 +150,7 @@ private fun SearchQueue(session: String, viewModel: QueueSheetViewModel, close: 
 }
 
 @Composable
-private fun SaveQueue(session: String, count: Int, state: QueueSheetUiState, viewModel: QueueSheetViewModel, close: () -> Unit) {
+internal fun SaveQueue(session: String, count: Int, state: QueueSheetUiState, viewModel: QueueSheetViewModel, close: () -> Unit) {
     var name by remember { mutableStateOf("") }
     var selection by remember { mutableStateOf("entire") }
     var saving by remember { mutableStateOf(false) }

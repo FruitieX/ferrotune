@@ -165,13 +165,13 @@ test("queue options and playback settings share endless autoplay", async ({
   await expect(toggle).not.toBeChecked();
 });
 
-test("autoplay fades the last preview rows when more songs are available", async ({
+test("ten autoplay songs collapse independently of the queue", async ({
   authenticatedPage: page,
 }) => {
   await setServerPreference(page, "endless-autoplay", true);
   await page.route("**/api/queue/autoplay?*", (route) =>
     route.fulfill({
-      json: Array.from({ length: 5 }, (_, i) => ({
+      json: Array.from({ length: 10 }, (_, i) => ({
         id: "pick-" + i,
         title: "Suggestion " + i,
         artist: "Sam",
@@ -185,11 +185,12 @@ test("autoplay fades the last preview rows when more songs are available", async
   await pausePlayback(page);
   const panel = await openQueuePanel(page);
   const preview = panel.getByRole("region", { name: "Endless autoplay" });
-  await expect(preview.getByRole("listitem")).toHaveCount(4);
-  await expect(preview.getByRole("list")).toHaveCSS(
-    "mask-image",
-    /linear-gradient/,
-  );
+  await expect(preview.getByRole("listitem")).toHaveCount(10);
+  const fold = preview.getByRole("button", { name: "Endless autoplay" });
+  await fold.click();
+  await expect(preview.getByRole("listitem")).toHaveCount(0);
+  await fold.click();
+  await expect(preview.getByRole("listitem")).toHaveCount(10);
   await panel.getByRole("button", { name: "Queue options" }).click();
   await page
     .getByRole("menuitemcheckbox", { name: "Endless autoplay" })
@@ -197,41 +198,66 @@ test("autoplay fades the last preview rows when more songs are available", async
   await expect(preview).toHaveCount(0);
 });
 
-test("natural queue end continues with suggested songs when opted in", async ({
+test("jumping into autoplay plays the chosen suggestion and keeps the remaining order", async ({
   authenticatedPage: page,
 }) => {
   await setServerPreference(page, "endless-autoplay", true);
   await page.reload();
   await playFirstSong(page);
   await waitForPlayerReady(page);
-  const bar = page.getByTestId("player-bar");
-  for (const name of ["Second Song", "Third Song"]) {
-    await bar.getByRole("button", { name: /next/i }).click();
-    await expect(bar).toContainText(name);
-    await expect(
-      bar.getByRole("button", { name: "Pause", exact: true }),
-    ).toBeVisible();
-  }
-  await expect
-    .poll(() =>
-      page.evaluate(() =>
-        Array.from(document.querySelectorAll("audio")).some(
-          (a) => !a.paused && a.currentTime > 0.1,
-        ),
-      ),
-    )
-    .toBeTruthy();
-  const extended = page.waitForResponse((r) =>
-    r.url().endsWith("/api/queue/autoplay"),
-  );
-  await page.evaluate(() =>
-    document.querySelectorAll("audio").forEach((a) => {
-      if (!a.paused) a.dispatchEvent(new Event("ended"));
-    }),
-  );
-  expect((await (await extended).json()).addedCount).toBeGreaterThan(0);
-  await expect(bar).not.toContainText("Third Song");
-  await expect(
-    bar.getByRole("button", { name: "Pause", exact: true }),
-  ).toBeVisible();
+  await pausePlayback(page);
+  const panel = await openQueuePanel(page);
+  const preview = panel.getByRole("region", { name: "Endless autoplay" });
+  const rows = preview.getByRole("listitem");
+  const title = await rows.nth(1).locator("p").first().innerText();
+  const following = await rows.nth(2).locator("p").first().innerText();
+  await rows.nth(1).getByRole("button").click();
+  await expect(page.getByTestId("player-bar")).toContainText(title);
+  await expect(panel.getByRole("button", { name: "Played (4)" })).toBeVisible();
+  await expect(rows.first()).toContainText(following);
+  await expect(panel.locator('[data-origin="upNext"]')).toHaveCount(0);
 });
+
+for (const manual of [true, false])
+  test(
+    (manual ? "Next at queue end" : "natural queue end") +
+      " continues with suggested songs when opted in",
+    async ({ authenticatedPage: page }) => {
+      await setServerPreference(page, "endless-autoplay", true);
+      await page.reload();
+      await playFirstSong(page);
+      await waitForPlayerReady(page);
+      const bar = page.getByTestId("player-bar");
+      for (const name of ["Second Song", "Third Song"]) {
+        await bar.getByRole("button", { name: /next/i }).click();
+        await expect(bar).toContainText(name);
+        await expect(
+          bar.getByRole("button", { name: "Pause", exact: true }),
+        ).toBeVisible();
+      }
+      await expect
+        .poll(() =>
+          page.evaluate(() =>
+            Array.from(document.querySelectorAll("audio")).some(
+              (a) => !a.paused && a.currentTime > 0.1,
+            ),
+          ),
+        )
+        .toBeTruthy();
+      const extended = page.waitForResponse((r) =>
+        r.url().endsWith("/api/queue/autoplay"),
+      );
+      if (manual) await bar.getByRole("button", { name: /next/i }).click();
+      // Otherwise let the short fixture finish on its own.
+      expect(await (await extended).json()).toMatchObject({
+        addedCount: 1,
+        upNextCount: 0,
+        newIndex: 3,
+        totalCount: 4,
+      });
+      await expect(bar).not.toContainText(/Third Song|Not playing/);
+      await expect(
+        bar.getByRole("button", { name: "Pause", exact: true }),
+      ).toBeVisible();
+    },
+  );

@@ -75,12 +75,16 @@ class PlaybackRecoveryTest {
         val downloads = queue("a", "c", "c", "b", "d")
         val extended = requireNotNull(local.extend(downloads, shuffled = true))
         assertEquals(2, extended.currentIndex)
-        assertEquals(4, extended.totalCount)
-        assertEquals(listOf("b", "a", "c", "d"), extended.window.songs.map { it.song.id })
-        assertEquals(listOf(0, 1, 2, 3), extended.window.songs.map { it.position })
+        assertEquals(3, extended.totalCount)
+        assertNull(local.extend(downloads, true, listOf("stale")))
+        val jumped = requireNotNull(local.extend(queue("d", "e", "f"), true, listOf("d", "e")))
+        assertEquals(4, jumped.currentIndex)
+        assertEquals(5, jumped.totalCount)
+        assertEquals(listOf("b", "a", "c", "d", "e"), jumped.window.songs.map { it.song.id })
+        assertEquals(listOf(0, 1, 2, 3, 4), jumped.window.songs.map { it.position })
         assertNull(local.extend(downloads, shuffled = true))
         val restored = local.reorder(false, 2, "off")
-        assertEquals(listOf("a", "b", "c", "d"), restored.window.songs.map { it.song.id })
+        assertEquals(listOf("a", "b", "c", "d", "e"), restored.window.songs.map { it.song.id })
     }
 
     @Test

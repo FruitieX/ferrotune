@@ -420,7 +420,7 @@ class FerrotuneApiClient {
     }
 
     /** The server checks the account opt-in, owner, queue instance and cursor. */
-    fun extendEndedQueue(instance: String, index: Int, song: String): Int {
+    fun extendEndedQueue(instance: String, index: Int, song: String, through: List<String>): Int {
         val config = getConfig()
         val json = JSONObject().apply {
             put("sessionId", config.sessionId ?: return 0)
@@ -428,6 +428,7 @@ class FerrotuneApiClient {
             put("instanceId", instance)
             put("currentIndex", index)
             put("songId", song)
+            if (through.isNotEmpty()) put("through", org.json.JSONArray(through))
         }
         val request = Request.Builder()
             .url(buildApiUrl("/api/queue/autoplay"))

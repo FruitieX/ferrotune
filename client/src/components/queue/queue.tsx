@@ -15,7 +15,6 @@ import {
   Heart,
   History,
   Library,
-  ListStart,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { hapticTap } from "@/lib/utils/haptic";
@@ -27,17 +26,12 @@ import {
 } from "@/lib/store/server-queue";
 import { useHydrated } from "@/lib/hooks/use-hydrated";
 import { Button } from "@/components/ui/button";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+
 import {
   VirtualizedQueueDisplay,
   type VirtualizedQueueDisplayHandle,
 } from "@/components/queue/virtualized-queue-display";
 import { QueueTools } from "./queue-tools";
-import { QueueOptionsMenu } from "@/components/queue/queue-options-menu";
 
 const QUEUE_SIDEBAR_WIDTH = 360;
 
@@ -185,35 +179,19 @@ function QueuePanelBody({
       {/* Header */}
       <div
         className={cn(
-          "flex items-center justify-between px-4 py-3 border-b shrink-0",
+          "flex items-center justify-between pl-4 pr-2 py-2 border-b shrink-0",
           borderClass,
         )}
       >
         <h2
           aria-label="Queue"
-          className="font-semibold flex items-center gap-2 text-sm"
+          className="font-semibold flex items-center gap-2 text-base"
         >
           <ListMusic className="w-4 h-4" />
           Queue
         </h2>
-        <div className="flex items-center gap-1">
-          {queueState && queueState.totalCount > 0 && !isQueueLoading && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={handleJumpToNowPlaying}
-                  className="text-muted-foreground hover:text-foreground h-8 w-8"
-                  aria-label="Jump to now playing"
-                >
-                  <ListStart className="w-4 h-4" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Jump to now playing</TooltipContent>
-            </Tooltip>
-          )}
-          <QueueOptionsMenu />
+        <div className="flex min-w-0 flex-1 items-center gap-1">
+          <QueueTools onJump={handleJumpToNowPlaying} />
           <Button
             variant="ghost"
             size="icon"
@@ -230,7 +208,7 @@ function QueuePanelBody({
       </div>
 
       <QueueSourceDisplay />
-      <QueueTools />
+
       <VirtualizedQueueDisplay
         ref={queueDisplayRef}
         key={queueState?.source?.instanceId ?? "no-queue"}

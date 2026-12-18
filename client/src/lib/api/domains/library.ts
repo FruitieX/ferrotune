@@ -121,6 +121,7 @@ export const library = defineDomain({
     instanceId: string,
     currentIndex: number,
     songId: string,
+    through?: string[],
   ) {
     return this.request<QueueSuccessResponse>("/api/queue/autoplay", {
       method: "POST",
@@ -130,6 +131,7 @@ export const library = defineDomain({
         instanceId,
         currentIndex,
         songId,
+        through,
       }),
     });
   },

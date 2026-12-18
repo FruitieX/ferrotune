@@ -18,10 +18,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,8 +49,11 @@ import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.VerticalAlignCenter
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.filled.AllInclusive
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.ferrotune.core.designsystem.components.MediaActionSheet
+import com.ferrotune.core.designsystem.components.MediaActionRow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -276,9 +276,9 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
     var moveEntry by remember { mutableStateOf<QueueEntry?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
     var historyExpanded by remember { mutableStateOf(false) }
-    var widthPx by remember { mutableFloatStateOf(0f) }
-    // 0 = off screen to the right, 1 = fully shown.
-    val shown = remember { Animatable(0f) }
+    var autoplayExpanded by remember { mutableStateOf(true) }
+    var saveQueue by remember(state.sessionId) { mutableStateOf(false) }
+    val slide = remember { QueueSlide(scope) }
     val density = LocalDensity.current
 
     val layout = queueListLayout(
@@ -292,17 +292,12 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
     // Long-running effects (edge scrolling) read the layout of the latest composition.
     val currentLayout by rememberUpdatedState(layout)
 
-    fun close() {
-        scope.launch {
-            shown.animateTo(0f, tween(250))
-            onDismiss()
-        }
-    }
+    fun close() = slide.close(onDismiss)
 
     val appActions = LocalMediaActions.current
     val actions = remember(appActions) { appActions.closingBeforeNavigation(onDismiss) }
 
-    LaunchedEffect(Unit) { shown.animateTo(1f, tween(320)) }
+    LaunchedEffect(Unit) { slide.open() }
     LaunchedEffect(Unit) { viewModel.reload() }
     LaunchedEffect(Unit) { viewModel.pageRefreshes.collect { entries.refresh() } }
     LaunchedEffect(state.sessionId, entries.itemCount) { reorder.cancel() }
@@ -386,29 +381,13 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .onSizeChanged { widthPx = it.width.toFloat() }
-                .background(Color.Black.copy(alpha = 0.5f * shown.value)),
+                .background(Color.Black.copy(alpha = 0.5f * slide.progress)),
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { translationX = (1f - shown.value) * size.width }
-                    .background(MaterialTheme.colorScheme.background)
-                    .draggable(
-                        orientation = Orientation.Horizontal,
-                        state = rememberDraggableState { delta ->
-                            if (widthPx > 0f) {
-                                scope.launch { shown.snapTo((shown.value - delta / widthPx).coerceIn(0f, 1f)) }
-                            }
-                        },
-                        onDragStopped = { velocity ->
-                            if (shown.value < 0.7f || velocity > with(density) { 800.dp.toPx() }) {
-                                close()
-                            } else {
-                                shown.animateTo(1f, tween(200))
-                            }
-                        },
-                    ),
+                    .queueSlide(slide, onDismiss)
+                    .background(MaterialTheme.colorScheme.background),
             ) {
                 // The Now Playing backdrop, washed further so rows stay legible.
                 NowPlayingBackground(state.track, wash = 0.82f)
@@ -422,7 +401,15 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
                         dropLabel = preview?.takeUnless { it.settled }?.let {
                             queueDropLabel(it.from, it.target, state.currentIndex, state.upNextCount)
                         },
-                        hasEntries = state.offlineQueue == null && entries.itemCount > 0,
+                        hasEntries = state.sessionId != null && entries.itemCount > 0,
+                        tools = {
+                            state.sessionId?.takeIf { entries.itemCount > 0 }?.let { session ->
+                                androidx.compose.runtime.key(session) {
+                                    QueueToolsBar(session, entries.itemCount, state, viewModel, playerViewModel)
+                                }
+                            }
+                        },
+                        onSave = { saveQueue = true },
                         upNextCount = state.upNextCount,
                         onJumpToCurrent = {
                             scope.launch {
@@ -476,7 +463,8 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
                             }
                             if (!unavailable && player.endlessAutoplay && state.repeatMode == "off") {
                                 item(key = "offline-autoplay") {
-                                    AutoplayPreview(viewModel, null, local)
+                                    AutoplayPreview(viewModel, null, local, autoplayExpanded,
+                                        { autoplayExpanded = !autoplayExpanded }, playerViewModel::playAutoplay)
                                 }
                             }
                         }
@@ -487,10 +475,8 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
                             description = "Play something to fill the queue.",
                         )
                     } else {
-                        state.sessionId?.let { session ->
-                            androidx.compose.runtime.key(session) {
-                                QueueToolsBar(session, entries.itemCount, state, viewModel, playerViewModel)
-                            }
+                        if (saveQueue) state.sessionId?.let { session ->
+                            SaveQueue(session, entries.itemCount, state, viewModel) { saveQueue = false }
                         }
                         QueueNowPlaying(
                             track = state.track,
@@ -512,7 +498,7 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
                         val historyStart = state.historyStart
                         if (state.currentIndex in 1 until entries.itemCount) {
                             val played = state.currentIndex - historyStart
-                            HistoryToggle(
+                            QueueSectionToggle(
                                 label = if (played > 0) "Played" else earlierLabel(sourceLabel),
                                 detail = when {
                                     played == 0 -> formatCount(historyStart, "song")
@@ -592,6 +578,7 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
                                 val positions = currentLayout
                                 val first = listState.firstVisibleItemIndex
                                 val offset = listState.firstVisibleItemScrollOffset
+                                if (first >= positions.headers.size + positions.entryRows) return@derivedStateOf null
                                 positions.headers.lastOrNull { header ->
                                     val index = positions.headerIndexOf(header.position)
                                     index < first || (index == first && offset > 0)
@@ -603,8 +590,9 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
                         fun pinnedShift(): Float {
                             val current = pinned ?: return 0f
                             val positions = currentLayout
-                            val next = positions.headers.firstOrNull { it.position > current.position } ?: return 0f
-                            val nextIndex = positions.headerIndexOf(next.position)
+                            val next = positions.headers.firstOrNull { it.position > current.position }
+                            val nextIndex = next?.let { positions.headerIndexOf(it.position) }
+                                ?: (positions.headers.size + positions.entryRows)
                             val nextItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == nextIndex } ?: return 0f
                             return (nextItem.offset - pinnedHeightPx).coerceAtMost(0).toFloat()
                         }
@@ -654,7 +642,10 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
                                         val tail = (maxOf(0, entries.itemCount - 20) until entries.itemCount)
                                             .map { entries.peek(it)?.entryId }
                                         androidx.compose.runtime.key(state.sessionId, entries.itemCount, state.isShuffled, tail) {
-                                            AutoplayPreview(viewModel, state.sessionId, null)
+                                            AutoplayPreview(
+                                                viewModel, state.sessionId, null, autoplayExpanded,
+                                                { autoplayExpanded = !autoplayExpanded }, playerViewModel::playAutoplay,
+                                            )
                                         }
                                     }
                                 } else if (layout.entryRows == 0 || layout.firstShown + layout.entryRows <= state.currentIndex + 1) {
@@ -757,9 +748,11 @@ private const val QUEUE_ENTRY_TYPE = "queue-entry"
 private const val SECTION_HEADER_TYPE = "section-header"
 
 @Composable
-private fun QueueHeader(
+internal fun QueueHeader(
     dropLabel: String?,
     hasEntries: Boolean,
+    tools: @Composable () -> Unit,
+    onSave: () -> Unit,
     upNextCount: Int,
     onJumpToCurrent: () -> Unit,
     endlessAutoplay: Boolean,
@@ -780,52 +773,40 @@ private fun QueueHeader(
             color = if (dropLabel == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
             style = if (dropLabel == null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.weight(1f),
+            modifier = if (dropLabel == null && hasEntries) Modifier else Modifier.weight(1f),
         )
-        Box {
-            IconButton(onClick = { menuOpen = true }) {
-                Icon(Icons.Filled.MoreVert, contentDescription = "Queue options")
-            }
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                DropdownMenuItem(
-                    text = { Text("Endless autoplay") },
-                    trailingIcon = {
-                        FerrotuneSwitch(checked = endlessAutoplay, onCheckedChange = null)
-                    },
-                    onClick = {
-                        menuOpen = false
-                        onAutoplayChange(!endlessAutoplay)
-                    },
-                )
-                if (hasEntries) {
-                    DropdownMenuItem(
-                        text = { Text("Jump to now playing") },
-                        leadingIcon = { Icon(Icons.Filled.VerticalAlignCenter, contentDescription = null) },
-                        onClick = {
-                            menuOpen = false
-                            onJumpToCurrent()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(if (upNextCount > 0) "Clear up next ($upNextCount)" else "Clear up next") },
-                        leadingIcon = { Icon(Icons.Filled.DeleteSweep, contentDescription = null) },
-                        enabled = upNextCount > 0,
-                        onClick = {
-                            menuOpen = false
-                            onClearUpNext()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Clear all") },
-                        leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
-                        onClick = {
-                            menuOpen = false
-                            onClearAll()
-                        },
-                    )
-                }
-            }
+        if (dropLabel == null && hasEntries) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) { tools() }
         }
+        IconButton(onClick = { menuOpen = true }) {
+            Icon(Icons.Filled.MoreVert, contentDescription = "Queue options")
+        }
+        MediaActionSheet(
+            expanded = menuOpen,
+            onDismiss = { menuOpen = false },
+            title = "Queue options",
+            placeholder = Icons.AutoMirrored.Filled.QueueMusic,
+            headerContent = {
+                MediaActionRow(
+                    icon = Icons.Filled.AllInclusive,
+                    label = "Endless autoplay",
+                    closesSheet = false,
+                    onClick = { onAutoplayChange(!endlessAutoplay) },
+                    trailing = { FerrotuneSwitch(checked = endlessAutoplay, onCheckedChange = null) },
+                )
+            },
+            actions = buildList {
+                if (hasEntries) {
+                    add(MediaAction("Jump to now playing", Icons.Filled.VerticalAlignCenter, onClick = onJumpToCurrent))
+                    add(MediaAction("Save queue as playlist", Icons.AutoMirrored.Filled.PlaylistAdd, onClick = onSave))
+                    if (upNextCount > 0) {
+                        add(MediaAction("Clear up next ($upNextCount)", Icons.Filled.DeleteSweep, separatorBefore = true, onClick = onClearUpNext))
+                    }
+                    add(MediaAction("Clear all", Icons.Filled.Delete, separatorBefore = upNextCount == 0,
+                        destructive = true, onClick = onClearAll))
+                }
+            },
+        )
         IconButton(onClick = onClose) {
             Icon(Icons.Filled.Close, contentDescription = "Close queue")
         }
@@ -926,19 +907,19 @@ private fun earlierLabel(sourceName: String?): String = sourceName?.let { "Earli
  * started partway through its list and nothing before the track was played.
  */
 @Composable
-private fun HistoryToggle(label: String, detail: String, expanded: Boolean, onToggle: () -> Unit) {
+internal fun QueueSectionToggle(label: String, detail: String, expanded: Boolean, onToggle: () -> Unit, icon: ImageVector = Icons.Filled.History) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp)
             .clip(RoundedCornerShape(8.dp))
-            .clickable(onClickLabel = if (expanded) "Hide earlier songs" else "Show earlier songs", onClick = onToggle)
+            .clickable(onClickLabel = if (expanded) "Collapse $label" else "Expand $label", onClick = onToggle)
             .padding(horizontal = 8.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Icon(
-            Icons.Filled.History,
+            icon,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(18.dp),

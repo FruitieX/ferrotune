@@ -64,7 +64,10 @@ data class PlayerUiState(
     val progressBarStyle: String = "waveform",
     val endlessAutoplay: Boolean = false,
     val waveform: WaveformData = WaveformData(),
-)
+) {
+    val canSwipeNext: Boolean get() = nextTrack != null ||
+        (endlessAutoplay && repeatMode == "off" && queueLength > 0 && queueIndex == queueLength - 1)
+}
 
 /** The current song's waveform: flat bars while [loading], none when the song has no data. */
 @Immutable
@@ -289,6 +292,10 @@ class PlayerViewModel @Inject constructor(
             runCatching { playbackSettingsRepository.setEndlessAutoplay(enabled) }
                 .onFailure { messages.failure("Could not update autoplay", it) }
         }
+    }
+
+    fun playAutoplay(through: List<String>) {
+        viewModelScope.launch { repository.playAutoplay(through) }
     }
 
     fun next() {

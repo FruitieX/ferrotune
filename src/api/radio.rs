@@ -20,6 +20,8 @@ use ts_rs::TS;
 struct Options {
     #[serde(skip)]
     queue_seeds: HashSet<String>,
+    #[serde(skip)]
+    pending: Vec<String>,
     count: usize,
     familiarity: u8,
     artist_spacing: usize,
@@ -34,6 +36,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             queue_seeds: HashSet::new(),
+            pending: vec![],
             count: 100,
             familiarity: 50,
             artist_spacing: 2,
@@ -134,11 +137,13 @@ pub(super) async fn autoplay_songs(
     user: i64,
     tail: &[String],
     total: usize,
+    pending: Vec<String>,
 ) -> FerrotuneApiResult<Vec<Song>> {
     let tracks = repo::radio::tracks(db, user).await?;
     let options = Options {
         queue_seeds: tail.iter().rev().take(5).cloned().collect(),
         exclude_song_ids: tail.iter().cloned().collect(),
+        pending,
         count: 10,
         seed: total as i64,
         ..Default::default()
@@ -410,14 +415,21 @@ fn rank(
     }
     let mut seen = HashSet::new();
     candidates.retain(|c| seen.insert((&c.track.artist_id, &c.track.title)));
+    // Keep eligible, unplayed suggestions in the order already shown. New
+    // picks still use the updated reference songs and artist spacing.
     let mut selected = Vec::new();
     let mut candidates = std::collections::VecDeque::from(candidates);
     let mut recent = std::collections::VecDeque::<&str>::new();
+    let mut pending = options.pending.iter();
     while selected.len() < options.count && !candidates.is_empty() {
         // Relax the oldest constraint only when no other artist is available.
-        let index = candidates
-            .iter()
-            .position(|c| !recent.contains(&c.track.artist_id.as_str()));
+        let index = pending
+            .find_map(|id| candidates.iter().position(|c| &c.track.id == id))
+            .or_else(|| {
+                candidates
+                    .iter()
+                    .position(|c| !recent.contains(&c.track.artist_id.as_str()))
+            });
         let Some(index) = index else {
             recent.pop_front();
             continue;

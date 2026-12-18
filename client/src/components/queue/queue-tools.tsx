@@ -1,7 +1,8 @@
+import { QueueOptionsMenu } from "./queue-options-menu";
 import { useState } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ListPlus, Play, Search } from "lucide-react";
+import { Play, Search } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -71,7 +72,7 @@ function QueueTime(props: Props) {
       : { month: "short", day: "numeric" }),
   });
   return (
-    <div className="flex-1 text-xs tabular-nums text-muted-foreground">
+    <div className="min-w-0 flex-1 text-xs tabular-nums text-muted-foreground [&>div]:truncate">
       <div>
         {formatDuration(remaining)} left
         {playing && !autoplay && props.queue.repeatMode === "off" && (
@@ -254,12 +255,13 @@ function SaveQueue({ queue, session, close }: Props & { close: () => void }) {
   );
 }
 
-export function QueueTools() {
+export function QueueTools({ onJump }: { onJump: () => void }) {
   const session = useAtomValue(effectiveSessionIdAtom);
   const queue = useAtomValue(serverQueueStateAtom);
-  if (!session || !queue?.totalCount) return null;
+  if (!session || !queue?.totalCount) return <QueueOptionsMenu />;
   return (
     <Tools
+      onJump={onJump}
       key={session + queue.source.instanceId}
       session={session}
       queue={queue}
@@ -267,30 +269,23 @@ export function QueueTools() {
   );
 }
 
-function Tools(props: Props) {
+function Tools(props: Props & { onJump: () => void }) {
   const [mode, setMode] = useState<"search" | "save" | null>(null);
   const close = () => setMode(null);
   return (
-    <div className="flex shrink-0 items-center gap-1 border-b px-4 py-1">
+    <div className="flex min-w-0 flex-1 items-center gap-1 pl-3">
       <QueueTime {...props} />
       <Button
         size="icon"
         variant="ghost"
+        className="size-8"
         aria-label="Search queue"
         title="Search queue"
         onClick={() => setMode("search")}
       >
         <Search />
       </Button>
-      <Button
-        size="icon"
-        variant="ghost"
-        aria-label="Save queue as playlist"
-        title="Save queue as playlist"
-        onClick={() => setMode("save")}
-      >
-        <ListPlus />
-      </Button>
+      <QueueOptionsMenu onJump={props.onJump} onSave={() => setMode("save")} />
       <Dialog
         open={mode !== null}
         onOpenChange={(open) => {

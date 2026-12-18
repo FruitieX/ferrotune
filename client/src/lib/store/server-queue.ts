@@ -369,7 +369,11 @@ export const canGoNextAtom = atom<boolean>((get) => {
   const state = get(serverQueueStateAtom);
   if (!state) return false;
 
-  if (state.repeatMode === "all") return state.totalCount > 0;
+  if (
+    state.repeatMode === "all" ||
+    (state.repeatMode === "off" && get(endlessAutoplayAtom))
+  )
+    return state.totalCount > 0;
   return state.currentIndex < state.totalCount - 1;
 });
 
@@ -814,6 +818,7 @@ export const goToNextAtom = atom(null, async (get, set) => {
     state.isShuffled,
   );
   if (!advance) {
+    if (await set(playAutoplayAtom, { manual: true })) return;
     const { playbackStateAtom, currentTimeAtom } = await import("./player");
     set(currentTimeAtom, 0);
     set(playbackStateAtom, "ended");
@@ -885,55 +890,86 @@ export const endlessAutoplayAtom = atomWithServerStorage(
   false,
 );
 
-export const extendEndedQueueAtom = atom(null, async (get, set) => {
-  const client = getClient(),
-    state = get(serverQueueStateAtom),
-    song = get(currentSongAtom);
-  const session = get(effectiveSessionIdAtom),
-    owner = get(clientIdAtom);
-  if (
-    !client ||
-    !state ||
-    !session ||
-    !song ||
-    !owner ||
-    !get(endlessAutoplayAtom) ||
-    state.repeatMode !== "off" ||
-    state.currentIndex + 1 !== state.totalCount
-  )
-    return;
-  try {
-    const result = await client.autoplay(
-      session,
-      owner,
-      state.source.instanceId,
-      state.currentIndex,
-      song.id,
-    );
-    const current = get(serverQueueStateAtom);
+// A suggestion is only committed when it starts playing. A jump includes
+// the displayed prefix so stale previews can never start a different song.
+const autoplayPendingAtom = atom(false);
+export const playAutoplayAtom = atom(
+  null,
+  async (
+    get,
+    set,
+    { manual, through }: { manual: boolean; through?: string[] },
+  ) => {
+    const client = getClient(),
+      state = get(serverQueueStateAtom),
+      song = get(currentSongAtom);
+    const session = get(effectiveSessionIdAtom);
     if (
-      !result.addedCount ||
-      !result.totalCount ||
-      !current ||
-      !isCurrentSession(get, session) ||
-      current.source.instanceId !== state.source.instanceId ||
-      current.currentIndex !== state.currentIndex ||
-      get(currentSongAtom)?.id !== song.id ||
-      get(playbackStateAtom) !== "ended" ||
+      !client ||
+      !state ||
+      !session ||
+      !song ||
       !get(endlessAutoplayAtom) ||
-      get(ownerClientIdAtom) !== owner ||
-      current.repeatMode !== "off"
+      state.repeatMode !== "off" ||
+      (!through && state.currentIndex + 1 !== state.totalCount)
     )
-      return;
-    set(serverQueueStateAtom, {
-      ...current,
-      totalCount: result.totalCount,
-      upNextCount: result.addedCount,
-    });
-    await set(goToNextAtom);
-  } catch (error) {
-    console.debug("Autoplay unavailable", error);
-  }
+      return false;
+    if (get(autoplayPendingAtom)) return true;
+    const signal = get(trackChangeSignalAtom);
+    set(autoplayPendingAtom, true);
+    try {
+      const owner = manual
+        ? await ensureLocalPositionOwner(get, set, client, session)
+        : get(clientIdAtom);
+      if (!owner || owner !== get(ownerClientIdAtom)) return false;
+      const result = await client.autoplay(
+        session,
+        owner,
+        state.source.instanceId,
+        state.currentIndex,
+        song.id,
+        through,
+      );
+      if (!result.addedCount) {
+        if (through) toast.error("Suggestions changed. Choose a track again.");
+        return false;
+      }
+      const response = await client.getQueueCurrentWindow(20, "small", session);
+      const current = get(serverQueueStateAtom);
+      if (
+        !current ||
+        !isCurrentSession(get, session) ||
+        current.source.instanceId !== state.source.instanceId ||
+        response.source.instanceId !== state.source.instanceId ||
+        response.currentIndex !== result.newIndex ||
+        // The queue event can update the cursor before this read returns.
+        // That passive refresh still needs our playback signal.
+        (current.currentIndex !== state.currentIndex &&
+          current.currentIndex !== result.newIndex) ||
+        get(trackChangeSignalAtom) !== signal ||
+        !get(endlessAutoplayAtom) ||
+        current.repeatMode !== "off" ||
+        get(ownerClientIdAtom) !== owner ||
+        (!manual && get(playbackStateAtom) !== "ended")
+      )
+        return true;
+      set(isRestoringQueueAtom, false);
+      set(serverQueueStateAtom, queueStateFromResponse(response, state));
+      set(queueWindowAtom, response.window);
+      set(trackChangeSignalAtom, get(trackChangeSignalAtom) + 1);
+      return true;
+    } catch (error) {
+      if (manual) toast.error("Couldn't play autoplay suggestions");
+      console.debug("Autoplay unavailable", error);
+      return false;
+    } finally {
+      set(autoplayPendingAtom, false);
+    }
+  },
+);
+
+export const extendEndedQueueAtom = atom(null, async (_get, set) => {
+  await set(playAutoplayAtom, { manual: false });
 });
 
 // Go to previous track

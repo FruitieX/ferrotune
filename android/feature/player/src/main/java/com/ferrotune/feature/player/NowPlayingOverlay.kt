@@ -127,7 +127,7 @@ fun NowPlayingOverlay(
                                     }
 
                                     offsetX < -skipThresholdPx &&
-                                        playerState.nextTrack != null -> {
+                                        playerState.canSwipeNext -> {
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                         state.commitArtSwipe(
                                             direction = -1,
@@ -155,7 +155,7 @@ fun NowPlayingOverlay(
                                 state.dragBy(amount.y)
                             } else if (vertical == false) {
                                 val blocked = (amount.x > 0 && playerState.previousTrack == null) ||
-                                    (amount.x < 0 && playerState.nextTrack == null)
+                                    (amount.x < 0 && !playerState.canSwipeNext)
                                 if (!blocked) state.dragArtBy(amount.x)
                             }
                         },

@@ -340,6 +340,7 @@ struct DiagnosticsRequestState {
 
 /// Per-session state: broadcast channel + connected clients.
 struct SessionState {
+    autoplay: Option<queue::AutoplayPlan>,
     sender: broadcast::Sender<SessionEvent>,
     clients: HashMap<String, ConnectedClientState>,
     /// Latest owner heartbeat snapshot. This is intentionally kept in memory:
@@ -442,6 +443,7 @@ impl SessionManager {
         sessions.insert(
             session_id.to_string(),
             SessionState {
+                autoplay: None,
                 sender: tx.clone(),
                 clients: HashMap::new(),
                 latest_position_update: None,
@@ -495,6 +497,7 @@ impl SessionManager {
         let mut sessions = self.sessions.write().await;
         if let Some(state) = sessions.get_mut(session_id) {
             state.clients.clear();
+            state.autoplay = None;
             state.latest_position_update = None;
         }
     }
