@@ -144,7 +144,7 @@ impl ServerRuntime {
             .await?;
         }
 
-        match db::queries::cleanup_orphaned_queues(&database, 7).await {
+        match crate::db::repo::queue::cleanup_orphaned_queues(&database, 7).await {
             Ok(0) => {}
             Ok(count) => tracing::info!("Cleaned up {} orphaned queue rows", count),
             Err(error) => tracing::warn!("Failed to clean up orphaned queues: {}", error),
@@ -317,8 +317,11 @@ fn spawn_inactive_owner_cleanup(
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(sweep_seconds));
         loop {
             interval.tick().await;
-            match db::queries::get_sessions_with_inactive_owners(&database, inactivity_seconds)
-                .await
+            match crate::db::repo::sessions::get_sessions_with_inactive_owners(
+                &database,
+                inactivity_seconds,
+            )
+            .await
             {
                 Ok(sessions) => {
                     for session in sessions {
@@ -359,15 +362,26 @@ fn spawn_inactive_owner_cleanup(
                             "Clearing inactive session owner"
                         );
 
-                        if let Err(error) =
-                            db::queries::clear_session_owner(&database, &session.id).await
-                        {
-                            tracing::warn!(
-                                "Failed to clear inactive owner for session {}: {}",
-                                session.id,
-                                error
-                            );
+                        let Some(owner) = session.owner_client_id.as_deref() else {
                             continue;
+                        };
+                        match crate::db::repo::sessions::release_owner(
+                            &database,
+                            &session.id,
+                            Some(owner),
+                        )
+                        .await
+                        {
+                            Ok(true) => {}
+                            Ok(false) => continue,
+                            Err(error) => {
+                                tracing::warn!(
+                                    "Failed to clear inactive owner for session {}: {}",
+                                    session.id,
+                                    error
+                                );
+                                continue;
+                            }
                         }
                         session_manager
                             .broadcast(

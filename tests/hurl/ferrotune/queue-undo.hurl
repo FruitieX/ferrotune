@@ -35,6 +35,13 @@ HTTP 200
 [Captures]
 remove: jsonpath "$.undoToken"
 
+# A rejected replacement cannot consume the previous undo.
+POST {{base_url}}/api/queue/start
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{"sessionId":"{{session}}","sourceType":"library","songIds":[],"clientId":"owner"}
+HTTP 404
+
 # Dropping the current track inside its own Up Next block previews "No change".
 # This must leave the previous removal recoverable.
 POST {{base_url}}/api/queue/move

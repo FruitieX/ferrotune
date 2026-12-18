@@ -250,7 +250,7 @@ pub async fn delete_music_folder(
         .await?;
 
         for song_id in &song_ids {
-            crate::db::queries::delete_song(&state.database, song_id)
+            crate::db::repo::songs::delete_song(&state.database, song_id)
                 .await
                 .map_err(|e| {
                     Error::Internal(format!("Failed to delete song {}: {}", song_id, e))

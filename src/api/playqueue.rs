@@ -51,11 +51,11 @@ pub async fn save_play_queue(
         .iter()
         .map(|song_id| (song_id.clone(), None))
         .collect();
-    crate::db::queries::create_queue_for_session(
+    crate::db::repo::queue::create_queue_at(
         &state.database,
         user.user_id,
         &session_id,
-        crate::db::queries::NewQueue {
+        crate::db::repo::queue::NewQueue {
             source_type: "other",
             source_id: None,
             source_name: None,
@@ -68,18 +68,10 @@ pub async fn save_play_queue(
             sort_json: None,
             changed_by: "ferrotune",
         },
-        crate::db::queries::NewQueueSource::Stored(&entries),
+        crate::db::repo::queue::NewQueueSource::Stored(&entries),
+        request.position.unwrap_or_default(),
     )
     .await?;
-
-    if let Some(position_ms) = request.position {
-        crate::db::queries::update_queue_position_ms_by_session(
-            &state.database,
-            &session_id,
-            position_ms,
-        )
-        .await?;
-    }
 
     Ok((
         StatusCode::OK,

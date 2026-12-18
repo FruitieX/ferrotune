@@ -24,14 +24,8 @@ static SQLITE_MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations/s
 // PostgreSQL migrations intentionally track the server-mode subset as it is ported.
 static POSTGRES_MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations/postgres");
 
-/// Transitional runtime database handle.
-///
-/// Wraps both the legacy `sqlx` pool (still used by unported code in
-/// `src/db/queries.rs` and across `src/api/**`) and a `sea_orm::DatabaseConnection`
-/// built on top of the same underlying pool. New code should prefer
-/// [`Database::conn`] and the [`repo`] module; old code continues to call
-/// [`Database::sqlite_pool`] / [`Database::postgres_pool`] until it is
-/// ported in Phase 4 of the SeaORM migration.
+/// Shared database pool for migrations and SeaORM. Application queries
+/// use the domain repositories in [`repo`] through [`Database::conn`].
 #[derive(Clone)]
 pub enum Database {
     Sqlite {

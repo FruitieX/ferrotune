@@ -404,9 +404,21 @@ pub async fn fetch_playlist_shares(
 pub async fn replace_playlist_shares(
     database: &Database,
     playlist_id: &str,
+    owner: i64,
     shares: &[PlaylistShareInput],
 ) -> Result<()> {
-    let tx = database.conn().begin().await?;
+    let tx = super::playlist_entries::begin_edit(database, playlist_id).await?;
+    let current = entity::playlists::Entity::find_by_id(playlist_id.to_owned())
+        .select_only()
+        .column(entity::playlists::Column::OwnerId)
+        .into_tuple::<i64>()
+        .one(&tx)
+        .await?;
+    if current != Some(owner) {
+        return Err(crate::error::Error::Forbidden(
+            "Playlist ownership changed".into(),
+        ));
+    }
 
     entity::playlist_shares::Entity::delete_many()
         .filter(entity::playlist_shares::Column::PlaylistId.eq(playlist_id))
@@ -670,21 +682,24 @@ pub async fn list_visible_playlists_for_user(
 }
 
 /// Touch `playlists.last_played_at` to now.
-pub async fn touch_playlist_last_played(database: &Database, playlist_id: &str) -> Result<()> {
+pub async fn touch_playlist_last_played(
+    tx: &sea_orm::DatabaseTransaction,
+    playlist_id: &str,
+) -> Result<()> {
     entity::playlists::Entity::update_many()
         .col_expr(
             entity::playlists::Column::LastPlayedAt,
             Expr::current_timestamp(),
         )
         .filter(entity::playlists::Column::Id.eq(playlist_id))
-        .exec(database.conn())
+        .exec(tx)
         .await?;
     Ok(())
 }
 
 /// Touch `smart_playlists.last_played_at` to now.
 pub async fn touch_smart_playlist_last_played(
-    database: &Database,
+    tx: &sea_orm::DatabaseTransaction,
     smart_playlist_id: &str,
 ) -> Result<()> {
     entity::smart_playlists::Entity::update_many()
@@ -693,7 +708,7 @@ pub async fn touch_smart_playlist_last_played(
             Expr::current_timestamp(),
         )
         .filter(entity::smart_playlists::Column::Id.eq(smart_playlist_id))
-        .exec(database.conn())
+        .exec(tx)
         .await?;
     Ok(())
 }
@@ -789,43 +804,6 @@ pub async fn song_exists(database: &Database, song_id: &str) -> Result<bool> {
         .one(database.conn())
         .await?;
     Ok(found.is_some())
-}
-
-/// All playlist_songs entries for a playlist, ordered by position.
-#[derive(Debug, Clone, FromQueryResult)]
-pub struct PlaylistSongReorderRow {
-    pub song_id: String,
-    pub added_at: DateTime<Utc>,
-    pub entry_id: Option<String>,
-}
-
-pub async fn list_playlist_songs_for_reorder(
-    database: &Database,
-    playlist_id: &str,
-) -> Result<Vec<PlaylistSongReorderRow>> {
-    use entity::playlist_songs::Column as P;
-    let rows: Vec<(Option<String>, DateTime<Utc>, Option<String>)> =
-        entity::playlist_songs::Entity::find()
-            .select_only()
-            .column(P::SongId)
-            .column(P::AddedAt)
-            .column(P::EntryId)
-            .filter(P::PlaylistId.eq(playlist_id))
-            .filter(P::SongId.is_not_null())
-            .order_by_asc(P::Position)
-            .into_tuple()
-            .all(database.conn())
-            .await?;
-    Ok(rows
-        .into_iter()
-        .filter_map(|(sid, added, eid)| {
-            sid.map(|song_id| PlaylistSongReorderRow {
-                song_id,
-                added_at: added,
-                entry_id: eid,
-            })
-        })
-        .collect())
 }
 
 /// Full entry row used by the list-entries endpoint.
@@ -1341,46 +1319,9 @@ pub async fn list_playlist_entries_full(
     Ok(rows)
 }
 
-/// Delete all songs from a playlist (inside a transaction).
-pub async fn delete_all_playlist_songs<C: sea_orm::ConnectionTrait>(
-    conn: &C,
-    playlist_id: &str,
-) -> Result<()> {
-    entity::playlist_songs::Entity::delete_many()
-        .filter(entity::playlist_songs::Column::PlaylistId.eq(playlist_id))
-        .exec(conn)
-        .await?;
-    Ok(())
-}
-
-/// Insert a single playlist song entry at a given position.
-#[allow(clippy::too_many_arguments)]
-pub async fn insert_playlist_song_entry<C: sea_orm::ConnectionTrait>(
-    conn: &C,
-    playlist_id: &str,
-    song_id: &str,
-    position: i64,
-    added_at: DateTime<Utc>,
-    entry_id: &str,
-) -> Result<()> {
-    let active = entity::playlist_songs::ActiveModel {
-        playlist_id: Set(playlist_id.to_string()),
-        song_id: Set(Some(song_id.to_string())),
-        position: Set(position),
-        missing_entry_data: Set(None),
-        missing_search_text: Set(None),
-        added_at: Set(added_at.fixed_offset()),
-        entry_id: Set(Some(entry_id.to_string())),
-    };
-    entity::playlist_songs::Entity::insert(active)
-        .exec(conn)
-        .await?;
-    Ok(())
-}
-
 /// Get current position of an entry by its `entry_id`.
 pub async fn get_entry_position_by_entry_id(
-    database: &Database,
+    tx: &sea_orm::DatabaseTransaction,
     playlist_id: &str,
     entry_id: &str,
 ) -> Result<Option<i64>> {
@@ -1390,20 +1331,23 @@ pub async fn get_entry_position_by_entry_id(
         .filter(entity::playlist_songs::Column::PlaylistId.eq(playlist_id))
         .filter(entity::playlist_songs::Column::EntryId.eq(entry_id))
         .into_tuple()
-        .one(database.conn())
+        .one(tx)
         .await?;
     Ok(row)
 }
 
 /// Count entries in a playlist.
-pub async fn count_playlist_entries(database: &Database, playlist_id: &str) -> Result<i64> {
+pub async fn count_playlist_entries(
+    tx: &sea_orm::DatabaseTransaction,
+    playlist_id: &str,
+) -> Result<i64> {
     use entity::playlist_songs::Column as P;
     let count: i64 = entity::playlist_songs::Entity::find()
         .select_only()
         .expr_as(P::PlaylistId.count(), "c")
         .filter(P::PlaylistId.eq(playlist_id))
         .into_tuple()
-        .one(database.conn())
+        .one(tx)
         .await?
         .unwrap_or(0);
     Ok(count)
@@ -1427,39 +1371,36 @@ pub async fn update_entry_position_at<C: sea_orm::ConnectionTrait>(
     Ok(())
 }
 
-/// Transfer playlist ownership and bump `updated_at`.
+/// A stale transfer must not overwrite a newer owner. Folders belong to
+/// the previous user, so the playlist starts at the new owner's root.
 pub async fn transfer_playlist_ownership(
     database: &Database,
     playlist_id: &str,
-    new_owner_id: i64,
+    owner: i64,
+    new_owner: i64,
 ) -> Result<()> {
-    entity::playlists::Entity::update_many()
-        .col_expr(
-            entity::playlists::Column::OwnerId,
-            Expr::value(new_owner_id),
-        )
-        .col_expr(
-            entity::playlists::Column::UpdatedAt,
-            Expr::current_timestamp(),
-        )
-        .filter(entity::playlists::Column::Id.eq(playlist_id))
-        .exec(database.conn())
+    use entity::playlist_shares::Column as S;
+    use entity::playlists::Column as P;
+    let tx = database.conn().begin().await?;
+    let result = entity::playlists::Entity::update_many()
+        .col_expr(P::OwnerId, Expr::value(new_owner))
+        .col_expr(P::FolderId, Expr::value(None::<String>))
+        .col_expr(P::UpdatedAt, Expr::current_timestamp())
+        .filter(P::Id.eq(playlist_id))
+        .filter(P::OwnerId.eq(owner))
+        .exec(&tx)
         .await?;
-    Ok(())
-}
-
-/// Remove any share entries for a user on a playlist (used after ownership
-/// transfer).
-pub async fn remove_playlist_share(
-    database: &Database,
-    playlist_id: &str,
-    shared_with_user_id: i64,
-) -> Result<()> {
+    if result.rows_affected != 1 {
+        return Err(crate::error::Error::Forbidden(
+            "Playlist ownership changed".into(),
+        ));
+    }
     entity::playlist_shares::Entity::delete_many()
-        .filter(entity::playlist_shares::Column::PlaylistId.eq(playlist_id))
-        .filter(entity::playlist_shares::Column::SharedWithUserId.eq(shared_with_user_id))
-        .exec(database.conn())
+        .filter(S::PlaylistId.eq(playlist_id))
+        .filter(S::SharedWithUserId.eq(new_owner))
+        .exec(&tx)
         .await?;
+    tx.commit().await?;
     Ok(())
 }
 

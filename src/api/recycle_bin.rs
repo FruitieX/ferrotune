@@ -135,18 +135,12 @@ pub async fn mark_for_deletion(
         return Err(Error::InvalidRequest("No song IDs provided".to_string()).into());
     }
 
-    let now = Utc::now();
-    let mut marked_count = 0;
-
-    for song_id in &request.song_ids {
-        let affected =
-            crate::db::repo::recycle_bin::mark_for_deletion(&state.database, song_id, now).await;
-
-        if let Ok(true) = affected {
-            marked_count += 1;
-        }
-    }
-
+    let marked_count = crate::db::repo::recycle_bin::set_marked(
+        &state.database,
+        &request.song_ids,
+        Some(Utc::now()),
+    )
+    .await?;
     Ok(Json(MarkForDeletionResponse {
         success: true,
         marked_count,
@@ -171,16 +165,8 @@ pub async fn restore_songs(
         return Err(Error::InvalidRequest("No song IDs provided".to_string()).into());
     }
 
-    let mut restored_count = 0;
-
-    for song_id in &request.song_ids {
-        let affected = crate::db::repo::recycle_bin::restore(&state.database, song_id).await;
-
-        if let Ok(true) = affected {
-            restored_count += 1;
-        }
-    }
-
+    let restored_count =
+        crate::db::repo::recycle_bin::set_marked(&state.database, &request.song_ids, None).await?;
     Ok(Json(RestoreSongsResponse {
         success: true,
         restored_count,
@@ -232,68 +218,98 @@ pub async fn list_recycle_bin(
     }))
 }
 
+/// A same-directory rename is reversible until commit. On rollback or task
+/// cancellation, restore without overwriting a replacement at the old name.
+struct StagedFile {
+    original: std::path::PathBuf,
+    pending: Option<std::path::PathBuf>,
+}
+
+impl StagedFile {
+    fn stage(folder: &str, relative: &str) -> crate::error::Result<Self> {
+        use std::path::{Component, Path};
+        let invalid = || Error::InvalidRequest("Invalid recycle bin file path".into());
+        let rel = Path::new(relative);
+        if rel.file_name().is_none() || !rel.components().all(|c| matches!(c, Component::Normal(_)))
+        {
+            return Err(invalid());
+        }
+        let root = Path::new(folder).canonicalize()?;
+        let original = root.join(rel);
+        let mut file = Self {
+            original,
+            pending: None,
+        };
+        match file.original.symlink_metadata() {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(file),
+            Err(e) => return Err(e.into()),
+            Ok(meta) if !meta.is_file() => return Err(invalid()),
+            Ok(_) => {}
+        }
+        if !file.original.canonicalize()?.starts_with(&root) {
+            return Err(invalid());
+        }
+        let pending = file
+            .original
+            .with_file_name(format!(".ferrotune-delete-{}", uuid::Uuid::new_v4()));
+        std::fs::rename(&file.original, &pending)?;
+        file.pending = Some(pending);
+        Ok(file)
+    }
+}
+impl Drop for StagedFile {
+    fn drop(&mut self) {
+        if let Some(path) = &self.pending {
+            if let Err(e) =
+                std::fs::hard_link(path, &self.original).and_then(|_| std::fs::remove_file(path))
+            {
+                tracing::error!(?path,original=?self.original,%e,"Could not restore file after failed recycle-bin deletion");
+            }
+        }
+    }
+}
+
+async fn purge_one(
+    db: &crate::db::Database,
+    id: &str,
+    cutoff: Option<DateTime<Utc>>,
+) -> crate::error::Result<Option<std::path::PathBuf>> {
+    use sea_orm::TransactionTrait;
+    let tx = db.conn().begin().await?;
+    let row = crate::db::repo::recycle_bin::get_song_for_permanent_delete(&tx, cutoff, id)
+        .await?
+        .ok_or_else(|| Error::InvalidRequest("Song is no longer eligible for deletion".into()))?;
+    if !crate::db::repo::songs::delete_song_in(&tx, id).await? {
+        return Err(Error::NotFound("Song not found".into()));
+    }
+    let mut staged = StagedFile::stage(&row.folder_path, &row.file_path)?;
+    tx.commit().await?;
+    Ok(staged.pending.take())
+}
+
 /// Internal helper to delete songs - returns the response data
 async fn delete_songs_internal(
     state: &AppState,
     song_ids: &[String],
-    require_marked: bool,
+    cutoff: Option<DateTime<Utc>>,
 ) -> PermanentDeleteResponse {
     let mut deleted_count = 0;
     let mut errors: Vec<String> = Vec::new();
 
     for song_id in song_ids {
-        // Get song info including path
-        let song_with_folder = match crate::db::repo::recycle_bin::get_song_for_permanent_delete(
-            &state.database,
-            song_id,
-        )
-        .await
-        {
-            Ok(result) => result,
-            Err(e) => {
-                errors.push(format!("Error finding song {}: {}", song_id, e));
-                continue;
-            }
-        };
-
-        let (file_path, folder_path, marked_at) = match song_with_folder {
-            Some(row) => (row.file_path, row.folder_path, row.marked_for_deletion_at),
-            None => {
-                errors.push(format!("Song not found: {}", song_id));
-                continue;
-            }
-        };
-
-        // Only delete if it's in the recycle bin (when required)
-        if require_marked && marked_at.is_none() {
-            errors.push(format!(
-                "Song {} is not in recycle bin - mark it for deletion first",
-                song_id
-            ));
-            continue;
-        }
-
-        // Construct full path and delete file
-        let full_path = std::path::PathBuf::from(&folder_path).join(&file_path);
-
-        if full_path.exists() {
-            if let Err(e) = std::fs::remove_file(&full_path) {
-                errors.push(format!("Failed to delete file {:?}: {}", full_path, e));
-                continue;
-            }
-        }
-
-        // Delete from database
-        match crate::db::queries::delete_song(&state.database, song_id).await {
-            Ok(true) => {
+        match purge_one(&state.database, song_id, cutoff).await {
+            Ok(staged) => {
                 deleted_count += 1;
+                if let Some(path) = staged {
+                    if let Err(e) = std::fs::remove_file(&path) {
+                        tracing::error!(?path, %e,"Failed to unlink committed recycle-bin file");
+                        errors.push(format!(
+                            "Song {song_id} removed from index, staged file cleanup failed: {e}"
+                        ));
+                    }
+                }
             }
-            Ok(false) => {
-                errors.push(format!("Failed to delete song from database: {}", song_id));
-            }
-            Err(e) => {
-                errors.push(format!("Database error deleting {}: {}", song_id, e));
-            }
+            Err(e) => errors.push(format!("Failed to delete {song_id}: {e}")),
         }
     }
 
@@ -343,7 +359,7 @@ pub async fn delete_permanently(
         return Err(Error::InvalidRequest("No song IDs provided".to_string()).into());
     }
 
-    let response = delete_songs_internal(&state, &request.song_ids, true).await;
+    let response = delete_songs_internal(&state, &request.song_ids, None).await;
     Ok(Json(response))
 }
 
@@ -376,7 +392,7 @@ pub async fn empty_recycle_bin(
         }));
     }
 
-    let response = delete_songs_internal(&state, &ids, true).await;
+    let response = delete_songs_internal(&state, &ids, None).await;
     Ok(Json(response))
 }
 
@@ -414,6 +430,25 @@ pub async fn purge_expired(
 
     tracing::info!("Purging {} expired songs from recycle bin", ids.len());
 
-    let response = delete_songs_internal(&state, &ids, true).await;
+    let response = delete_songs_internal(&state, &ids, Some(cutoff)).await;
     Ok(Json(response))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::StagedFile;
+    #[test]
+    fn rollback_restores_staged_audio_and_rejects_parent_paths() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir(&dir).unwrap();
+        let song = dir.join("song.mp3");
+        std::fs::write(&song, b"audio").unwrap();
+        let root = dir.to_str().unwrap();
+        assert!(StagedFile::stage(root, "../song.mp3").is_err());
+        let staged = StagedFile::stage(root, "song.mp3").unwrap();
+        assert!(!song.exists());
+        drop(staged);
+        assert_eq!(std::fs::read(&song).unwrap(), b"audio");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

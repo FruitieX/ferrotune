@@ -2688,8 +2688,6 @@ async fn save_single_track(
     rescan_keys: &[&str],
     user: &FerrotuneAuthenticatedUser,
 ) -> Result<SaveSingleTrackResult, String> {
-    use crate::db::queries;
-
     let mut result = SaveSingleTrackResult {
         needs_rescan: false,
         new_song_path: None,
@@ -2954,7 +2952,7 @@ async fn save_single_track(
                         format!("{}.{}", song.file_path, new_ext)
                     };
 
-                    if let Err(e) = queries::update_song_path_and_format(
+                    if let Err(e) = crate::db::repo::songs::update_song_path_and_format(
                         database,
                         track_id,
                         &new_rel_path,
@@ -3123,10 +3121,16 @@ async fn save_single_track(
                         .and_then(|e| e.to_str())
                         .unwrap_or("")
                         .to_lowercase();
-                    queries::update_song_path_and_format(database, track_id, &new_rel_path, &ext)
-                        .await
+                    crate::db::repo::songs::update_song_path_and_format(
+                        database,
+                        track_id,
+                        &new_rel_path,
+                        &ext,
+                    )
+                    .await
                 } else {
-                    queries::update_song_path(database, track_id, &new_rel_path).await
+                    crate::db::repo::songs::update_song_path(database, track_id, &new_rel_path)
+                        .await
                 };
 
                 if let Err(e) = db_result {

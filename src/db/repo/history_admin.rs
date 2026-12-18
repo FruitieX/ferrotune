@@ -2,8 +2,8 @@
 
 use chrono::{DateTime, Utc};
 use sea_orm::{
-    ColumnTrait, ConnectionTrait, EntityTrait, FromQueryResult, QueryFilter, Statement, Value,
-    Values,
+    ColumnTrait, ConnectionTrait, EntityTrait, FromQueryResult, QueryFilter, Statement,
+    TransactionTrait, Value, Values,
 };
 
 use crate::db::entity;
@@ -360,8 +360,49 @@ pub async fn list_history_entries(
     Ok(HistoryEntryPage { rows, total })
 }
 
-pub async fn delete_scrobbles_by_ids(
-    database: &Database,
+/// A combined play may span two tables. Never commit only one half.
+pub(crate) async fn delete_ids(
+    db: &Database,
+    user: i64,
+    scrobbles: &[i64],
+    sessions: &[i64],
+) -> Result<(i64, i64)> {
+    let tx = db.conn().begin().await?;
+    let mut sc = 0;
+    let mut ls = 0;
+    for ids in scrobbles.chunks(500) {
+        sc += delete_scrobbles_by_ids(&tx, user, ids).await? as i64;
+    }
+    for ids in sessions.chunks(500) {
+        ls += delete_listening_sessions_by_ids(&tx, user, ids).await? as i64;
+    }
+    tx.commit().await?;
+    Ok((sc, ls))
+}
+
+pub(crate) async fn delete_matching(
+    db: &Database,
+    user: i64,
+    filter: &HistoryEntryFilter,
+    kinds: HistoryEntryKinds,
+) -> Result<(i64, i64)> {
+    let tx = db.conn().begin().await?;
+    let sc = if kinds.scrobbles {
+        delete_matching_scrobbles(&tx, user, filter).await? as i64
+    } else {
+        0
+    };
+    let ls = if kinds.sessions {
+        delete_matching_listening_sessions(&tx, user, filter).await? as i64
+    } else {
+        0
+    };
+    tx.commit().await?;
+    Ok((sc, ls))
+}
+
+async fn delete_scrobbles_by_ids(
+    tx: &sea_orm::DatabaseTransaction,
     user_id: i64,
     ids: &[i64],
 ) -> Result<u64> {
@@ -372,14 +413,14 @@ pub async fn delete_scrobbles_by_ids(
     let result = entity::scrobbles::Entity::delete_many()
         .filter(entity::scrobbles::Column::UserId.eq(user_id))
         .filter(entity::scrobbles::Column::Id.is_in(ids.iter().copied()))
-        .exec(database.conn())
+        .exec(tx)
         .await?;
 
     Ok(result.rows_affected)
 }
 
-pub async fn delete_listening_sessions_by_ids(
-    database: &Database,
+async fn delete_listening_sessions_by_ids(
+    tx: &sea_orm::DatabaseTransaction,
     user_id: i64,
     ids: &[i64],
 ) -> Result<u64> {
@@ -390,14 +431,14 @@ pub async fn delete_listening_sessions_by_ids(
     let result = entity::listening_sessions::Entity::delete_many()
         .filter(entity::listening_sessions::Column::UserId.eq(user_id))
         .filter(entity::listening_sessions::Column::Id.is_in(ids.iter().copied()))
-        .exec(database.conn())
+        .exec(tx)
         .await?;
 
     Ok(result.rows_affected)
 }
 
-pub async fn delete_matching_scrobbles(
-    database: &Database,
+async fn delete_matching_scrobbles(
+    tx: &sea_orm::DatabaseTransaction,
     user_id: i64,
     filter: &HistoryEntryFilter,
 ) -> Result<u64> {
@@ -411,12 +452,12 @@ pub async fn delete_matching_scrobbles(
         query = query.filter(entity::scrobbles::Column::PlayedAt.lte(to.fixed_offset()));
     }
 
-    let result = query.exec(database.conn()).await?;
+    let result = query.exec(tx).await?;
     Ok(result.rows_affected)
 }
 
-pub async fn delete_matching_listening_sessions(
-    database: &Database,
+async fn delete_matching_listening_sessions(
+    tx: &sea_orm::DatabaseTransaction,
     user_id: i64,
     filter: &HistoryEntryFilter,
 ) -> Result<u64> {
@@ -439,54 +480,15 @@ pub async fn delete_matching_listening_sessions(
             .filter(entity::listening_sessions::Column::DurationSeconds.lte(max_duration_seconds));
     }
 
-    let result = query.exec(database.conn()).await?;
+    let result = query.exec(tx).await?;
     Ok(result.rows_affected)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sea_orm::{ActiveModelTrait, ActiveValue};
 
-    async fn setup_database() -> Database {
-        let database = Database::new_sqlite_in_memory()
-            .await
-            .expect("create sqlite memory db");
-        entity::users::ActiveModel {
-            id: ActiveValue::Set(1),
-            username: ActiveValue::Set("history-test".to_string()),
-            password_hash: ActiveValue::Set("x".to_string()),
-            is_admin: ActiveValue::Set(false),
-            ..Default::default()
-        }
-        .insert(database.conn())
-        .await
-        .expect("insert user");
-        entity::artists::ActiveModel {
-            id: ActiveValue::Set("artist-1".to_string()),
-            name: ActiveValue::Set("Test Artist".to_string()),
-            ..Default::default()
-        }
-        .insert(database.conn())
-        .await
-        .expect("insert artist");
-        for song_id in ["song-1", "song-2"] {
-            entity::songs::ActiveModel {
-                id: ActiveValue::Set(song_id.to_string()),
-                title: ActiveValue::Set(song_id.to_string()),
-                artist_id: ActiveValue::Set("artist-1".to_string()),
-                file_path: ActiveValue::Set(format!("/tmp/{song_id}.mp3")),
-                file_size: ActiveValue::Set(0),
-                file_format: ActiveValue::Set("mp3".to_string()),
-                ..Default::default()
-            }
-            .insert(database.conn())
-            .await
-            .expect("insert song");
-        }
-        database
-    }
-
+    use super::super::atomicity_tests::setup_database;
     #[tokio::test]
     async fn combined_listing_pairs_a_session_with_its_scrobble() {
         let database = setup_database().await;

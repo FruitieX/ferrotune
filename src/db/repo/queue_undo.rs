@@ -1,6 +1,6 @@
 //! Short-lived recovery snapshots. Keep the exact row identities, including
 //! duplicates, shuffle state and the cursor of a live source (no materialization).
-use crate::db::{entity, queries, Database};
+use crate::db::{entity, Database};
 use crate::error::{Error, Result};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, TransactionTrait};
 
@@ -80,13 +80,13 @@ impl Snapshot {
             }
         };
         if let Some(entries) = self.entries {
-            queries::delete_session_queue(&tx, &self.queue.session_id).await?;
+            crate::db::repo::queue::delete_session_queue(&tx, &self.queue.session_id).await?;
             self.queue.updated_at = chrono::Utc::now().fixed_offset();
             self.queue.version += 1;
             q::Entity::insert(q::ActiveModel::from(self.queue))
                 .exec(&tx)
                 .await?;
-            for chunk in entries.chunks(queries::QUEUE_ROW_BATCH) {
+            for chunk in entries.chunks(crate::db::repo::queue::QUEUE_ROW_BATCH) {
                 e::Entity::insert_many(chunk.iter().cloned().map(e::ActiveModel::from))
                     .exec(&tx)
                     .await?;
@@ -97,7 +97,10 @@ impl Snapshot {
                 .exec(&tx)
                 .await?;
         }
-        for chunk in self.upcoming.chunks(queries::QUEUE_ROW_BATCH) {
+        for chunk in self
+            .upcoming
+            .chunks(crate::db::repo::queue::QUEUE_ROW_BATCH)
+        {
             u::Entity::insert_many(chunk.iter().cloned().map(u::ActiveModel::from))
                 .exec(&tx)
                 .await?;

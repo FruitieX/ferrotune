@@ -20,35 +20,30 @@ pub async fn count_marked_for_deletion(database: &Database) -> Result<i64> {
     Ok(n as i64)
 }
 
-/// Mark a song for deletion only if it is not already marked. Returns
-/// `true` when the row transitioned from "not marked" to "marked".
-pub async fn mark_for_deletion(
+/// Mark or restore a selection in one transaction. Duplicate and already
+/// transitioned IDs do not inflate the count.
+pub async fn set_marked(
     database: &Database,
-    song_id: &str,
-    at: DateTime<Utc>,
-) -> Result<bool> {
-    let res = entity::songs::Entity::update_many()
-        .col_expr(entity::songs::Column::MarkedForDeletionAt, Expr::value(at))
-        .filter(entity::songs::Column::Id.eq(song_id))
-        .filter(entity::songs::Column::MarkedForDeletionAt.is_null())
-        .exec(database.conn())
-        .await?;
-    Ok(res.rows_affected > 0)
-}
-
-/// Restore a song from the recycle bin if it is currently marked.
-/// Returns true when the row was restored.
-pub async fn restore(database: &Database, song_id: &str) -> Result<bool> {
-    let res = entity::songs::Entity::update_many()
-        .col_expr(
-            entity::songs::Column::MarkedForDeletionAt,
-            Expr::value(Option::<DateTime<Utc>>::None),
-        )
-        .filter(entity::songs::Column::Id.eq(song_id))
-        .filter(entity::songs::Column::MarkedForDeletionAt.is_not_null())
-        .exec(database.conn())
-        .await?;
-    Ok(res.rows_affected > 0)
+    ids: &[String],
+    at: Option<DateTime<Utc>>,
+) -> Result<i32> {
+    use entity::songs::Column as S;
+    use sea_orm::TransactionTrait;
+    let tx = database.conn().begin().await?;
+    let mut count = 0;
+    for chunk in ids.chunks(500) {
+        let update = entity::songs::Entity::update_many()
+            .col_expr(S::MarkedForDeletionAt, Expr::value(at))
+            .filter(S::Id.is_in(chunk.iter().cloned()));
+        let update = if at.is_some() {
+            update.filter(S::MarkedForDeletionAt.is_null())
+        } else {
+            update.filter(S::MarkedForDeletionAt.is_not_null())
+        };
+        count += update.exec(&tx).await?.rows_affected as i32;
+    }
+    tx.commit().await?;
+    Ok(count)
 }
 
 /// Fetch a page of recycle-bin songs joined with artist/album metadata.
@@ -87,24 +82,35 @@ pub async fn list_marked_for_deletion<T: FromQueryResult>(
 pub struct SongDeletionRow {
     pub file_path: String,
     pub folder_path: String,
-    pub marked_for_deletion_at: Option<DateTime<Utc>>,
 }
 
 pub async fn get_song_for_permanent_delete(
-    database: &Database,
+    tx: &sea_orm::DatabaseTransaction,
+    cutoff: Option<DateTime<Utc>>,
     song_id: &str,
 ) -> Result<Option<SongDeletionRow>> {
+    // Claim only a still-marked row. This also serializes restores and purges.
+    use entity::songs::Column as S;
+    let mut claim = entity::songs::Entity::update_many()
+        .col_expr(S::MarkedForDeletionAt, Expr::col(S::MarkedForDeletionAt))
+        .filter(S::Id.eq(song_id))
+        .filter(S::MarkedForDeletionAt.is_not_null());
+    if let Some(limit) = cutoff {
+        claim = claim.filter(S::MarkedForDeletionAt.lt(limit));
+    }
+    if claim.exec(tx).await?.rows_affected == 0 {
+        return Ok(None);
+    }
     entity::songs::Entity::find_by_id(song_id.to_string())
         .select_only()
         .column(entity::songs::Column::FilePath)
         .column_as(entity::music_folders::Column::Path, "folder_path")
-        .column(entity::songs::Column::MarkedForDeletionAt)
         .join(
             JoinType::InnerJoin,
             entity::songs::Relation::MusicFolders.def(),
         )
         .into_model::<SongDeletionRow>()
-        .one(database.conn())
+        .one(tx)
         .await
         .map_err(Into::into)
 }

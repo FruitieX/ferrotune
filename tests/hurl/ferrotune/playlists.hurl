@@ -242,8 +242,21 @@ jsonpath "$.entries[1].entryId" == "{{entry_id_0}}"
 # PUT /api/playlists/:id/reorder
 # ----------------------------------------------------------------------------
 
-# Skipped: Reorder via songIds is not supported for playlists with missing entries
-# or duplicates. The backend implementation requires unique song IDs.
+# Duplicate songs retain separate entry IDs and missing rows keep their slots.
+PUT {{base_url}}/api/playlists/{{playlist_id}}/reorder
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{"songIds":["{{song_id}}","{{song_id}}"]}
+HTTP 204
+
+GET {{base_url}}/api/playlists/{{playlist_id}}/songs
+Authorization: Basic {{auth_basic}}
+HTTP 200
+[Asserts]
+jsonpath "$.entries[0].entryId" == "{{entry_id_1}}"
+jsonpath "$.entries[0].entryType" == "missing"
+jsonpath "$.entries[1].entryId" == "{{entry_id_0}}"
+jsonpath "$.entries[2].entryId" == "{{entry_id_2}}"
 
 # ----------------------------------------------------------------------------
 # POST /api/playlists/:id/match-missing

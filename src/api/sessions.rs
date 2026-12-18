@@ -8,7 +8,6 @@ use crate::api::auth::FerrotuneAuthenticatedUser;
 use crate::api::{
     AppState, ConnectedClient, ConnectedClientMetadata, DiagnosticsBundle, SessionEvent,
 };
-use crate::db::queries;
 use crate::db::repo::push_devices::{self, PushDevice};
 use crate::error::{Error, FerrotuneApiError, FerrotuneApiResult};
 use axum::{
@@ -353,32 +352,18 @@ pub async fn connect_session(
     State(state): State<Arc<AppState>>,
     Json(request): Json<ConnectSessionRequest>,
 ) -> FerrotuneApiResult<Json<ConnectSessionResponse>> {
-    // Check if session already exists
-    let existing = queries::get_user_session(&state.database, user.user_id).await?;
-    let is_new = existing.is_none();
-
-    let session = queries::get_or_create_session(&state.database, user.user_id).await?;
-
-    let new_owner = request.client_id.as_ref().filter(|_| is_new);
-    let (owner_client_id, owner_client_name) = if let Some(client_id) = new_owner {
-        queries::update_session_owner(
-            &state.database,
-            &session.id,
-            Some(client_id),
-            &request.client_name,
-        )
-        .await?;
-
-        (Some(client_id.clone()), request.client_name.clone())
-    } else {
-        (session.owner_client_id, session.owner_client_name)
-    };
-
+    let (session, is_new) = crate::db::repo::sessions::connect(
+        &state.database,
+        user.user_id,
+        request.client_id.as_deref(),
+        &request.client_name,
+    )
+    .await?;
     Ok(Json(ConnectSessionResponse {
         id: session.id,
         is_new_session: is_new,
-        owner_client_id,
-        owner_client_name,
+        owner_client_id: session.owner_client_id,
+        owner_client_name: session.owner_client_name,
     }))
 }
 
@@ -387,7 +372,8 @@ pub async fn get_session_info(
     user: FerrotuneAuthenticatedUser,
     State(state): State<Arc<AppState>>,
 ) -> FerrotuneApiResult<Json<SessionResponse>> {
-    let session = queries::get_or_create_session(&state.database, user.user_id).await?;
+    let session =
+        crate::db::repo::sessions::get_or_create_session(&state.database, user.user_id).await?;
 
     Ok(Json(SessionResponse {
         id: session.id,
@@ -405,7 +391,8 @@ pub async fn list_clients(
     user: FerrotuneAuthenticatedUser,
     State(state): State<Arc<AppState>>,
 ) -> FerrotuneApiResult<Json<ClientListResponse>> {
-    let session = queries::get_or_create_session(&state.database, user.user_id).await?;
+    let session =
+        crate::db::repo::sessions::get_or_create_session(&state.database, user.user_id).await?;
     let clients = state.session_manager.get_clients(&session.id).await;
     let mut client_responses = compute_display_names(&clients, session.owner_client_id.as_deref());
     if crate::push::sender().is_some() {
@@ -431,9 +418,10 @@ pub async fn session_heartbeat(
     Json(request): Json<HeartbeatRequest>,
 ) -> FerrotuneApiResult<Json<SessionSuccessResponse>> {
     // Verify session belongs to user
-    let session = queries::get_session(&state.database, &session_id, user.user_id)
-        .await?
-        .ok_or_else(|| Error::NotFound("Session not found".to_string()))?;
+    let session =
+        crate::db::repo::sessions::get_session(&state.database, &session_id, user.user_id)
+            .await?
+            .ok_or_else(|| Error::NotFound("Session not found".to_string()))?;
 
     // Refresh (or re-create) this client's entry in the in-memory
     // `SessionManager`. The connected-clients list is keyed on SSE liveness,
@@ -470,39 +458,40 @@ pub async fn session_heartbeat(
         .is_some_and(|client_id| session.owner_client_id.as_deref() == Some(client_id));
 
     if is_owner_heartbeat && is_current_owner {
-        queries::update_session_heartbeat_with_position(
+        if crate::db::repo::sessions::record_heartbeat(
             &state.database,
             &session_id,
             request.is_playing,
             request.current_song_id.as_deref(),
             request.current_song_title.as_deref(),
             request.current_song_artist.as_deref(),
-            request.current_index.map(|i| i as i64),
-            request.position_ms,
+            request.client_id.as_deref(),
         )
-        .await?;
-
-        // Broadcast position update to SSE subscribers
-        state
-            .session_manager
-            .broadcast(
-                &session_id,
-                SessionEvent::PositionUpdate {
-                    current_index: request.current_index.unwrap_or(0),
-                    position_ms: request.position_ms.unwrap_or(0),
-                    is_playing: request.is_playing,
-                    current_song_id: request.current_song_id.clone(),
-                    current_song_title: request.current_song_title.clone(),
-                    current_song_artist: request.current_song_artist.clone(),
-                },
-            )
-            .await;
+        .await?
+        {
+            // Broadcast position update to SSE subscribers
+            state
+                .session_manager
+                .broadcast(
+                    &session_id,
+                    SessionEvent::PositionUpdate {
+                        current_index: request.current_index.unwrap_or(0),
+                        position_ms: request.position_ms.unwrap_or(0),
+                        is_playing: request.is_playing,
+                        current_song_id: request.current_song_id.clone(),
+                        current_song_title: request.current_song_title.clone(),
+                        current_song_artist: request.current_song_artist.clone(),
+                    },
+                )
+                .await;
+        }
     } else {
         // Follower keepalive or stale owner heartbeat: only update the
         // heartbeat timestamp. Stale owners can otherwise keep overwriting the
         // real owner's queue position after a handover if their hidden tab or
         // native service wakes up late.
-        queries::update_session_heartbeat_timestamp(&state.database, &session_id).await?;
+        crate::db::repo::sessions::update_session_heartbeat_timestamp(&state.database, &session_id)
+            .await?;
     }
 
     Ok(Json(SessionSuccessResponse { success: true }))
@@ -539,7 +528,7 @@ async fn detach_client(
     client_id: &str,
     force: bool,
 ) {
-    let session = queries::get_session(&state.database, session_id, user_id)
+    let session = crate::db::repo::sessions::get_session(&state.database, session_id, user_id)
         .await
         .ok()
         .flatten();
@@ -624,7 +613,9 @@ async fn detach_client(
     }
 
     let owner_cleared = if is_owner && !owner_push_reachable {
-        match queries::clear_session_owner(&state.database, session_id).await {
+        match crate::db::repo::sessions::release_owner(&state.database, session_id, Some(client_id))
+            .await
+        {
             Ok(cleared) => {
                 tracing::warn!(
                     target: "session_ownership",
@@ -704,9 +695,10 @@ pub async fn request_android_diagnostics(
     request: Option<Json<DiagnosticsPullRequest>>,
 ) -> FerrotuneApiResult<(StatusCode, Json<DiagnosticsPullResponse>)> {
     let request = request.map(|Json(request)| request).unwrap_or_default();
-    let session = queries::get_session(&state.database, &session_id, user.user_id)
-        .await?
-        .ok_or_else(|| Error::NotFound("Session not found".to_string()))?;
+    let session =
+        crate::db::repo::sessions::get_session(&state.database, &session_id, user.user_id)
+            .await?
+            .ok_or_else(|| Error::NotFound("Session not found".to_string()))?;
 
     let push_enabled = crate::push::sender().is_some();
     let devices = if push_enabled {
@@ -803,7 +795,7 @@ pub async fn get_android_diagnostics(
     State(state): State<Arc<AppState>>,
     Path((session_id, request_id)): Path<(String, String)>,
 ) -> FerrotuneApiResult<(StatusCode, Json<DiagnosticsPullResponse>)> {
-    queries::get_session(&state.database, &session_id, user.user_id)
+    crate::db::repo::sessions::get_session(&state.database, &session_id, user.user_id)
         .await?
         .ok_or_else(|| Error::NotFound("Session not found".to_string()))?;
     let upload = state
@@ -915,7 +907,7 @@ pub async fn upload_android_diagnostics(
     Path((session_id, request_id)): Path<(String, String)>,
     Json(bundle): Json<DiagnosticsBundle>,
 ) -> FerrotuneApiResult<Json<SessionSuccessResponse>> {
-    queries::get_session(&state.database, &session_id, user.user_id)
+    crate::db::repo::sessions::get_session(&state.database, &session_id, user.user_id)
         .await?
         .ok_or_else(|| Error::NotFound("Session not found".to_string()))?;
 
@@ -961,9 +953,10 @@ pub async fn session_events(
     connect_info: Option<Extension<ConnectInfo<SocketAddr>>>,
 ) -> FerrotuneApiResult<Sse<impl Stream<Item = std::result::Result<Event, Infallible>>>> {
     // Verify session belongs to user
-    let session = queries::get_session(&state.database, &session_id, user.user_id)
-        .await?
-        .ok_or_else(|| Error::NotFound("Session not found".to_string()))?;
+    let session =
+        crate::db::repo::sessions::get_session(&state.database, &session_id, user.user_id)
+            .await?
+            .ok_or_else(|| Error::NotFound("Session not found".to_string()))?;
 
     let mut rx = state.session_manager.subscribe(&session.id).await;
 
@@ -1002,7 +995,12 @@ pub async fn session_events(
 
     // Read current queue position from the database for accurate initial state
     let (current_index, position_ms) = if let Ok(Some(queue)) =
-        queries::get_play_queue_by_session(&state.database, &session.id, user.user_id).await
+        crate::db::repo::queue::get_play_queue_by_session(
+            &state.database,
+            &session.id,
+            user.user_id,
+        )
+        .await
     {
         (queue.current_index as usize, queue.position_ms)
     } else {
@@ -1141,9 +1139,10 @@ pub async fn session_command(
     Json(request): Json<SessionCommandRequest>,
 ) -> FerrotuneApiResult<Json<SessionSuccessResponse>> {
     // Verify session belongs to user
-    let session = queries::get_session(&state.database, &session_id, user.user_id)
-        .await?
-        .ok_or_else(|| Error::NotFound("Session not found".to_string()))?;
+    let session =
+        crate::db::repo::sessions::get_session(&state.database, &session_id, user.user_id)
+            .await?
+            .ok_or_else(|| Error::NotFound("Session not found".to_string()))?;
 
     // Validate command
     let valid_actions = [
@@ -1188,22 +1187,21 @@ pub async fn session_command(
             "Processing explicit session ownership claim"
         );
 
-        queries::update_session_owner(
+        let _guard = state
+            .session_manager
+            .queue_history
+            .lock(user.user_id, &session_id)
+            .await;
+        if !crate::db::repo::sessions::transfer_owner(
             &state.database,
             &session_id,
             Some(new_client_id),
             new_client_name,
+            request.position_ms,
         )
-        .await?;
-
-        // Update queue position if provided (avoids stale position from heartbeat lag)
-        if let Some(position_ms) = request.position_ms {
-            let _ = queries::update_queue_position_ms_by_session(
-                &state.database,
-                &session_id,
-                position_ms,
-            )
-            .await;
+        .await?
+        {
+            return Err(Error::NotFound("Session not found".into()).into());
         }
 
         // Broadcast owner changed event
@@ -1298,7 +1296,7 @@ pub async fn disconnect_client(
     Query(query): Query<DisconnectClientQuery>,
 ) -> FerrotuneApiResult<Json<SessionSuccessResponse>> {
     // Verify session belongs to user
-    queries::get_session(&state.database, &session_id, user.user_id)
+    crate::db::repo::sessions::get_session(&state.database, &session_id, user.user_id)
         .await?
         .ok_or_else(|| Error::NotFound("Session not found".to_string()))?;
 

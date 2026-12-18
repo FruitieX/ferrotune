@@ -7,7 +7,6 @@ use crate::api::auth::FerrotuneAuthenticatedUser;
 use crate::api::common::fs_utils::move_file_cross_fs;
 use crate::api::common::utils::get_content_type_for_format;
 use crate::api::AppState;
-use crate::db::queries;
 use crate::db::repo;
 use crate::error::{Error, FerrotuneApiResult};
 use async_walkdir::WalkDir;
@@ -1411,8 +1410,12 @@ pub async fn rename_files(
         }
 
         // Update database path
-        if let Err(e) =
-            queries::update_song_path(&state.database, &entry.song_id, &new_relative_path).await
+        if let Err(e) = crate::db::repo::songs::update_song_path(
+            &state.database,
+            &entry.song_id,
+            &new_relative_path,
+        )
+        .await
         {
             // Try to rollback the file move
             let _ = move_file_cross_fs(&new_path, &current).await;

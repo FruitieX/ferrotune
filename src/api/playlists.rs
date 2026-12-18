@@ -17,7 +17,7 @@ use axum::{
     http::StatusCode,
     Json,
 };
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 use sea_orm::ExprTrait;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -571,9 +571,10 @@ pub async fn move_playlist(
 ) -> FerrotuneApiResult<StatusCode> {
     use crate::api::common::playlist_access::get_playlist_access;
 
-    let playlist = crate::db::queries::get_playlist_by_id(&state.database, &playlist_id)
-        .await?
-        .ok_or_else(|| Error::NotFound("Playlist not found".to_string()))?;
+    let playlist =
+        crate::db::repo::playlist_entries::get_playlist_by_id(&state.database, &playlist_id)
+            .await?
+            .ok_or_else(|| Error::NotFound("Playlist not found".to_string()))?;
 
     let access = get_playlist_access(
         &state.database,
@@ -644,16 +645,10 @@ pub async fn reorder_playlist_songs(
 ) -> FerrotuneApiResult<StatusCode> {
     use crate::api::common::playlist_access::get_playlist_access;
 
-    #[derive(sea_orm::FromQueryResult)]
-    struct ExistingEntryRow {
-        song_id: String,
-        added_at: DateTime<Utc>,
-        entry_id: Option<String>,
-    }
-
-    let playlist = crate::db::queries::get_playlist_by_id(&state.database, &playlist_id)
-        .await?
-        .ok_or_else(|| Error::NotFound("Playlist not found".to_string()))?;
+    let playlist =
+        crate::db::repo::playlist_entries::get_playlist_by_id(&state.database, &playlist_id)
+            .await?
+            .ok_or_else(|| Error::NotFound("Playlist not found".to_string()))?;
 
     let access = get_playlist_access(
         &state.database,
@@ -668,69 +663,8 @@ pub async fn reorder_playlist_songs(
         return Err(Error::NotFound("Playlist not found".to_string()).into());
     }
 
-    // Verify all provided song IDs are in the playlist and get their added_at timestamps and entry_ids
-    let existing_entries: Vec<ExistingEntryRow> =
-        crate::db::repo::playlists::list_playlist_songs_for_reorder(&state.database, &playlist_id)
-            .await?
-            .into_iter()
-            .map(|r| ExistingEntryRow {
-                song_id: r.song_id,
-                added_at: r.added_at,
-                entry_id: r.entry_id,
-            })
-            .collect();
-
-    // Create a map from song_id to (added_at, entry_id) for preserving timestamps and entry_ids
-    let entry_data_map: std::collections::HashMap<String, (DateTime<Utc>, Option<String>)> =
-        existing_entries
-            .iter()
-            .map(|entry| {
-                (
-                    entry.song_id.clone(),
-                    (entry.added_at, entry.entry_id.clone()),
-                )
-            })
-            .collect();
-
-    // Check that the reorder request contains the same songs
-    let mut existing_sorted: Vec<String> = existing_entries
-        .iter()
-        .map(|entry| entry.song_id.clone())
-        .collect();
-    let mut requested_sorted = request.song_ids.clone();
-    existing_sorted.sort();
-    requested_sorted.sort();
-
-    if existing_sorted != requested_sorted {
-        return Err(Error::InvalidRequest(
-            "Song IDs must match existing playlist songs".to_string(),
-        )
-        .into());
-    }
-
-    // Update positions in a transaction
-    // We need to delete all songs and re-insert them to avoid UNIQUE constraint violations
-    use sea_orm::TransactionTrait;
-    let tx = state.database.conn().begin().await?;
-
-    crate::db::repo::playlists::delete_all_playlist_songs(&tx, &playlist_id).await?;
-
-    for (position, song_id) in request.song_ids.iter().enumerate() {
-        let (added_at, entry_id) = entry_data_map.get(song_id).cloned().unwrap_or_default();
-        let entry_id = entry_id.unwrap_or_else(|| Uuid::new_v4().to_string());
-        crate::db::repo::playlists::insert_playlist_song_entry(
-            &tx,
-            &playlist_id,
-            song_id,
-            position as i64,
-            added_at,
-            &entry_id,
-        )
+    crate::db::repo::playlist_entries::reorder(&state.database, &playlist_id, &request.song_ids)
         .await?;
-    }
-
-    tx.commit().await?;
-
     crate::api::queue::notify_live_playlist_queues(&state, &playlist_id).await;
 
     Ok(StatusCode::NO_CONTENT)
@@ -756,9 +690,10 @@ pub async fn match_missing_entry(
 ) -> FerrotuneApiResult<StatusCode> {
     use crate::api::common::playlist_access::get_playlist_access;
 
-    let playlist = crate::db::queries::get_playlist_by_id(&state.database, &playlist_id)
-        .await?
-        .ok_or_else(|| Error::NotFound("Playlist not found".to_string()))?;
+    let playlist =
+        crate::db::repo::playlist_entries::get_playlist_by_id(&state.database, &playlist_id)
+            .await?
+            .ok_or_else(|| Error::NotFound("Playlist not found".to_string()))?;
 
     let access = get_playlist_access(
         &state.database,
@@ -798,7 +733,7 @@ pub async fn match_missing_entry(
     }
 
     // Update the entry to link to the song using entry_id
-    let matched = crate::db::queries::match_missing_entry_by_id(
+    let matched = crate::db::repo::playlist_entries::match_missing_entry_by_id(
         &state.database,
         &playlist_id,
         &request.entry_id,
@@ -834,9 +769,10 @@ pub async fn unmatch_entry(
 ) -> FerrotuneApiResult<StatusCode> {
     use crate::api::common::playlist_access::get_playlist_access;
 
-    let playlist = crate::db::queries::get_playlist_by_id(&state.database, &playlist_id)
-        .await?
-        .ok_or_else(|| Error::NotFound("Playlist not found".to_string()))?;
+    let playlist =
+        crate::db::repo::playlist_entries::get_playlist_by_id(&state.database, &playlist_id)
+            .await?
+            .ok_or_else(|| Error::NotFound("Playlist not found".to_string()))?;
 
     let access = get_playlist_access(
         &state.database,
@@ -879,9 +815,12 @@ pub async fn unmatch_entry(
     }
 
     // Unmatch the entry using entry_id
-    let unmatched =
-        crate::db::queries::unmatch_entry_by_id(&state.database, &playlist_id, &request.entry_id)
-            .await?;
+    let unmatched = crate::db::repo::playlist_entries::unmatch_entry_by_id(
+        &state.database,
+        &playlist_id,
+        &request.entry_id,
+    )
+    .await?;
 
     if !unmatched {
         return Err(Error::NotFound("Entry not found".to_string()).into());
@@ -932,9 +871,10 @@ pub async fn batch_match_entries(
 ) -> FerrotuneApiResult<Json<BatchMatchEntriesResponse>> {
     use crate::api::common::playlist_access::get_playlist_access;
 
-    let playlist = crate::db::queries::get_playlist_by_id(&state.database, &playlist_id)
-        .await?
-        .ok_or_else(|| Error::NotFound("Playlist not found".to_string()))?;
+    let playlist =
+        crate::db::repo::playlist_entries::get_playlist_by_id(&state.database, &playlist_id)
+            .await?
+            .ok_or_else(|| Error::NotFound("Playlist not found".to_string()))?;
 
     let access = get_playlist_access(
         &state.database,
@@ -957,8 +897,12 @@ pub async fn batch_match_entries(
         .collect();
 
     // Update the entries
-    let success_count =
-        crate::db::queries::batch_match_entries(&state.database, &playlist_id, &matches).await?;
+    let success_count = crate::db::repo::playlist_entries::batch_match_entries(
+        &state.database,
+        &playlist_id,
+        &matches,
+    )
+    .await?;
 
     let total = matches.len() as i32;
     crate::api::queue::notify_live_playlist_queues(&state, &playlist_id).await;
@@ -991,9 +935,10 @@ pub async fn move_playlist_entry(
 
     let to_pos = request.to_position as i64;
 
-    let playlist = crate::db::queries::get_playlist_by_id(&state.database, &playlist_id)
-        .await?
-        .ok_or_else(|| Error::NotFound("Playlist not found".to_string()))?;
+    let playlist =
+        crate::db::repo::playlist_entries::get_playlist_by_id(&state.database, &playlist_id)
+            .await?
+            .ok_or_else(|| Error::NotFound("Playlist not found".to_string()))?;
 
     let access = get_playlist_access(
         &state.database,
@@ -1008,9 +953,10 @@ pub async fn move_playlist_entry(
         return Err(Error::NotFound("Playlist not found".to_string()).into());
     }
 
+    let tx = crate::db::repo::playlist_entries::begin_edit(&state.database, &playlist_id).await?;
     // Look up the current position of the entry by entry_id
     let from_pos_result = crate::db::repo::playlists::get_entry_position_by_entry_id(
-        &state.database,
+        &tx,
         &playlist_id,
         &request.entry_id,
     )
@@ -1025,16 +971,11 @@ pub async fn move_playlist_entry(
     }
 
     // Get count of entries to validate to_position
-    let count: i64 =
-        crate::db::repo::playlists::count_playlist_entries(&state.database, &playlist_id).await?;
+    let count: i64 = crate::db::repo::playlists::count_playlist_entries(&tx, &playlist_id).await?;
 
     if to_pos < 0 || to_pos >= count {
         return Err(Error::InvalidRequest("Invalid position".to_string()).into());
     }
-
-    // Move the entry in a transaction
-    use sea_orm::TransactionTrait;
-    let tx = state.database.conn().begin().await?;
 
     use sea_orm::sea_query::Expr;
     crate::db::repo::playlists::update_entry_position_at(
@@ -1150,7 +1091,9 @@ pub async fn import_playlist(
     Json(request): Json<ImportPlaylistRequest>,
 ) -> FerrotuneApiResult<Json<ImportPlaylistResponse>> {
     use crate::db::models::MissingEntryData;
-    use crate::db::queries::{add_entries_to_playlist, create_playlist, PlaylistEntry};
+    use crate::db::repo::playlist_entries::{
+        create_playlist_with_entries, playlist_model, PlaylistEntry,
+    };
 
     /// Build search text from missing entry fields in "artist - album - title" format
     fn build_missing_search_text(
@@ -1203,17 +1146,14 @@ pub async fn import_playlist(
     // Generate playlist ID
     let playlist_id = format!("pl-{}", Uuid::new_v4());
 
-    // Create the playlist
-    create_playlist(
-        &state.database,
+    let playlist = playlist_model(
         &playlist_id,
         &name,
         user.user_id,
         comment.as_deref(),
         false,
         folder_id.as_deref(),
-    )
-    .await?;
+    );
     let mut matched_count = 0i32;
     let mut missing_count = 0i32;
 
@@ -1264,7 +1204,7 @@ pub async fn import_playlist(
         .collect();
 
     // Add entries to the playlist
-    add_entries_to_playlist(&state.database, &playlist_id, &entries).await?;
+    create_playlist_with_entries(&state.database, playlist, &entries).await?;
 
     Ok(Json(ImportPlaylistResponse {
         playlist_id,
@@ -1407,9 +1347,10 @@ pub async fn get_playlist_songs(
     use crate::db::models::MissingEntryData;
 
     // Get playlist metadata
-    let playlist = crate::db::queries::get_playlist_by_id(&state.database, &playlist_id)
-        .await?
-        .ok_or_else(|| Error::NotFound("Playlist not found".to_string()))?;
+    let playlist =
+        crate::db::repo::playlist_entries::get_playlist_by_id(&state.database, &playlist_id)
+            .await?
+            .ok_or_else(|| Error::NotFound("Playlist not found".to_string()))?;
 
     // Check access using shared helper
     let access = get_playlist_access(
@@ -1933,7 +1874,13 @@ pub async fn set_playlist_shares(
         })
         .collect::<Vec<_>>();
 
-    playlists_repo::replace_playlist_shares(&state.database, &playlist_id, &share_inputs).await?;
+    playlists_repo::replace_playlist_shares(
+        &state.database,
+        &playlist_id,
+        user.user_id,
+        &share_inputs,
+    )
+    .await?;
 
     let shares = fetch_playlist_shares(&state.database, &playlist_id).await?;
 
@@ -1950,9 +1897,10 @@ pub async fn update_playlist(
     use crate::api::common::playlist_access::get_playlist_access;
 
     // Check playlist exists
-    let playlist = crate::db::queries::get_playlist_by_id(&state.database, &playlist_id)
-        .await?
-        .ok_or_else(|| Error::NotFound("Playlist not found".to_string()))?;
+    let playlist =
+        crate::db::repo::playlist_entries::get_playlist_by_id(&state.database, &playlist_id)
+            .await?
+            .ok_or_else(|| Error::NotFound("Playlist not found".to_string()))?;
 
     let access = get_playlist_access(
         &state.database,
@@ -1968,7 +1916,7 @@ pub async fn update_playlist(
     }
 
     if request.name.is_some() || request.comment.is_some() || request.public.is_some() {
-        crate::db::queries::update_playlist_metadata(
+        crate::db::repo::playlist_entries::update_playlist_metadata(
             &state.database,
             &playlist_id,
             request.name.as_deref(),
@@ -1979,9 +1927,10 @@ pub async fn update_playlist(
     }
 
     // Query the updated playlist and return it.
-    let updated_playlist = crate::db::queries::get_playlist_by_id(&state.database, &playlist_id)
-        .await?
-        .ok_or_else(|| Error::NotFound("Playlist not found".to_string()))?;
+    let updated_playlist =
+        crate::db::repo::playlist_entries::get_playlist_by_id(&state.database, &playlist_id)
+            .await?
+            .ok_or_else(|| Error::NotFound("Playlist not found".to_string()))?;
 
     // Get owner username for shared playlists
     let owner_name = if access.is_owner {
@@ -2037,9 +1986,10 @@ pub async fn transfer_playlist_ownership(
     Json(request): Json<TransferPlaylistOwnershipRequest>,
 ) -> FerrotuneApiResult<StatusCode> {
     // Get playlist and verify current user is the owner
-    let playlist = crate::db::queries::get_playlist_by_id(&state.database, &playlist_id)
-        .await?
-        .ok_or_else(|| Error::NotFound("Playlist not found".to_string()))?;
+    let playlist =
+        crate::db::repo::playlist_entries::get_playlist_by_id(&state.database, &playlist_id)
+            .await?
+            .ok_or_else(|| Error::NotFound("Playlist not found".to_string()))?;
 
     if playlist.owner_id != user.user_id {
         return Err(
@@ -2058,22 +2008,13 @@ pub async fn transfer_playlist_ownership(
         );
     }
 
-    // Transfer ownership
     crate::db::repo::playlists::transfer_playlist_ownership(
         &state.database,
         &playlist_id,
+        user.user_id,
         request.new_owner_id,
     )
     .await?;
-
-    // Remove any existing share entries for the new owner (since they're now the owner)
-    crate::db::repo::playlists::remove_playlist_share(
-        &state.database,
-        &playlist_id,
-        request.new_owner_id,
-    )
-    .await?;
-
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -2093,7 +2034,12 @@ pub async fn delete_playlist(
     }
 
     // Delete the playlist (cascade should handle entries)
-    crate::db::queries::delete_playlist(&state.database, &playlist_id).await?;
+    crate::db::repo::playlist_entries::delete_owned_playlist(
+        &state.database,
+        &playlist_id,
+        user.user_id,
+    )
+    .await?;
 
     crate::api::queue::notify_live_playlist_queues(&state, &playlist_id).await;
 
@@ -2116,11 +2062,12 @@ pub async fn add_playlist_songs(
     Json(request): Json<AddPlaylistSongsRequest>,
 ) -> FerrotuneApiResult<StatusCode> {
     use crate::api::common::playlist_access::get_playlist_access;
-    use crate::db::queries::{add_entries_to_playlist, PlaylistEntry};
+    use crate::db::repo::playlist_entries::{add_entries_to_playlist, PlaylistEntry};
 
-    let playlist = crate::db::queries::get_playlist_by_id(&state.database, &playlist_id)
-        .await?
-        .ok_or_else(|| Error::NotFound("Playlist not found".to_string()))?;
+    let playlist =
+        crate::db::repo::playlist_entries::get_playlist_by_id(&state.database, &playlist_id)
+            .await?
+            .ok_or_else(|| Error::NotFound("Playlist not found".to_string()))?;
 
     let access = get_playlist_access(
         &state.database,
@@ -2174,9 +2121,10 @@ pub async fn remove_playlist_songs(
 ) -> FerrotuneApiResult<StatusCode> {
     use crate::api::common::playlist_access::get_playlist_access;
 
-    let playlist = crate::db::queries::get_playlist_by_id(&state.database, &playlist_id)
-        .await?
-        .ok_or_else(|| Error::NotFound("Playlist not found".to_string()))?;
+    let playlist =
+        crate::db::repo::playlist_entries::get_playlist_by_id(&state.database, &playlist_id)
+            .await?
+            .ok_or_else(|| Error::NotFound("Playlist not found".to_string()))?;
 
     let access = get_playlist_access(
         &state.database,
@@ -2204,7 +2152,12 @@ pub async fn remove_playlist_songs(
         .into_iter()
         .map(|index| index as u32)
         .collect();
-    crate::db::queries::remove_songs_by_position(&state.database, &playlist_id, &indexes).await?;
+    crate::db::repo::playlist_entries::remove_songs_by_position(
+        &state.database,
+        &playlist_id,
+        &indexes,
+    )
+    .await?;
 
     crate::api::queue::notify_live_playlist_queues(&state, &playlist_id).await;
 

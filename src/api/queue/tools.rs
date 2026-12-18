@@ -23,7 +23,7 @@ async fn order(state: &AppState, user: i64, session: &str) -> FerrotuneApiResult
             .map(|e| e.song_id.clone())
             .collect()
     } else {
-        let ids = queries::get_queue_song_ids_by_session(db, session).await?;
+        let ids = repo::queue::get_queue_song_ids_by_session(db, session).await?;
         if queue.is_shuffled {
             queue_shuffle_indices(&queue, ids.len())
                 .into_iter()
@@ -34,7 +34,7 @@ async fn order(state: &AppState, user: i64, session: &str) -> FerrotuneApiResult
         }
     };
     let current = (queue.current_index.max(0) as usize).min(ids.len().saturating_sub(1));
-    let upcoming = queries::list_up_next_by_session(db, session).await?;
+    let upcoming = repo::queue::list_up_next_by_session(db, session).await?;
     let start = (current + 1).min(ids.len());
     let up_next = start..start + upcoming.len();
     ids.splice(start..start, upcoming.into_iter().map(|e| e.song_id));
@@ -170,8 +170,14 @@ pub async fn save(
             .ok_or_else(|| Error::InvalidRequest("A queued track is no longer available".into()))?
             .duration;
     }
-    let playlist_id =
-        queries::create_queue_playlist(&state.database, user.user_id, name, ids, duration).await?;
+    let playlist_id = repo::playlist_entries::create_queue_playlist(
+        &state.database,
+        user.user_id,
+        name,
+        ids,
+        duration,
+    )
+    .await?;
     Ok(Json(ImportPlaylistResponse {
         playlist_id,
         matched_count: ids.len() as i32,

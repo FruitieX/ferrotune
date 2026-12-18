@@ -636,7 +636,9 @@ pub async fn materialize_smart_playlist(
     Path(id): Path<String>,
     Json(request): Json<MaterializeSmartPlaylistRequest>,
 ) -> FerrotuneApiResult<impl IntoResponse> {
-    use crate::db::queries::{add_songs_to_playlist, create_playlist};
+    use crate::db::repo::playlist_entries::{
+        create_playlist_with_entries, playlist_model, PlaylistEntry,
+    };
 
     // Fetch the smart playlist
     let playlist = get_visible_smart_playlist_for_user(&state.database, &id, user.user_id)
@@ -668,27 +670,23 @@ pub async fn materialize_smart_playlist(
     // Use provided name or fall back to smart playlist name
     let new_name = request.name.unwrap_or_else(|| playlist.name.clone());
 
-    // Create the regular playlist
-    create_playlist(
-        &state.database,
+    let playlist = playlist_model(
         &new_playlist_id,
         &new_name,
         user.user_id,
         request.comment.as_deref(),
-        false, // Not public by default
-        None,  // Materialized playlists go to root for now
-    )
-    .await
-    .map_err(|e| Error::Internal(e.to_string()))?;
-
-    // Add all songs to the playlist
-    if !songs.is_empty() {
-        let song_ids: Vec<String> = songs.into_iter().map(|s| s.id).collect();
-        add_songs_to_playlist(&state.database, &new_playlist_id, &song_ids)
-            .await
-            .map_err(|e| Error::Internal(e.to_string()))?;
-    }
-
+        false,
+        None,
+    );
+    let entries = songs
+        .into_iter()
+        .map(|song| PlaylistEntry {
+            song_id: Some(song.id),
+            missing_entry_data: None,
+            missing_search_text: None,
+        })
+        .collect::<Vec<_>>();
+    create_playlist_with_entries(&state.database, playlist, &entries).await?;
     Ok((
         StatusCode::CREATED,
         Json(MaterializeSmartPlaylistResponse {

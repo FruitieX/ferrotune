@@ -24,19 +24,27 @@ pub mod matching;
 pub mod media;
 pub mod music_folders;
 pub mod oidc_identities;
+pub mod playlist_entries;
 pub mod playlists;
 pub mod push_devices;
+pub mod queue;
+pub mod queue_sources;
 pub(crate) mod queue_undo;
 pub(crate) mod radio;
 pub mod recycle_bin;
 pub(crate) mod rediscover;
 pub mod scanner;
 pub mod scrobbles;
+pub mod sessions;
 pub mod song_flags;
 pub mod song_likes;
+pub mod songs;
 pub mod starring;
 pub mod stats;
 pub mod tagger;
 pub mod tagger_session;
 pub mod users;
 pub mod waveform;
+
+#[cfg(test)]
+mod atomicity_tests;

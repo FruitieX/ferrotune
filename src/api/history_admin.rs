@@ -321,19 +321,13 @@ pub async fn delete_history_entries(
     State(state): State<Arc<AppState>>,
     Json(request): Json<DeleteManagedHistoryEntriesRequest>,
 ) -> FerrotuneApiResult<Json<DeleteManagedHistoryEntriesResponse>> {
-    let deleted_scrobbles = history_admin_repo::delete_scrobbles_by_ids(
+    let (deleted_scrobbles, deleted_sessions) = history_admin_repo::delete_ids(
         &state.database,
         user.user_id,
         &request.scrobble_ids,
-    )
-    .await? as i64;
-    let deleted_sessions = history_admin_repo::delete_listening_sessions_by_ids(
-        &state.database,
-        user.user_id,
         &request.session_ids,
     )
-    .await? as i64;
-
+    .await?;
     Ok(Json(DeleteManagedHistoryEntriesResponse {
         success: true,
         deleted_scrobbles,
@@ -351,23 +345,8 @@ pub async fn delete_matching_history_entries(
     let filter = parse_filter(&request.filter)?;
     let kinds = request_kinds(&request.kinds);
 
-    let deleted_scrobbles = if kinds.scrobbles {
-        history_admin_repo::delete_matching_scrobbles(&state.database, user.user_id, &filter)
-            .await? as i64
-    } else {
-        0
-    };
-    let deleted_sessions = if kinds.sessions {
-        history_admin_repo::delete_matching_listening_sessions(
-            &state.database,
-            user.user_id,
-            &filter,
-        )
-        .await? as i64
-    } else {
-        0
-    };
-
+    let (deleted_scrobbles, deleted_sessions) =
+        history_admin_repo::delete_matching(&state.database, user.user_id, &filter, kinds).await?;
     Ok(Json(DeleteManagedHistoryEntriesResponse {
         success: true,
         deleted_scrobbles,

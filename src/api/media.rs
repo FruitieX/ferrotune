@@ -6,7 +6,6 @@ use crate::api::cover_art::CoverArtParams;
 use crate::api::media_stream::{StreamParams, TranscodeCacheStatusResponse};
 use crate::api::users::require_admin;
 use crate::api::AppState;
-use crate::db::queries;
 use crate::db::repo;
 use crate::error::{Error, FerrotuneApiError, FerrotuneApiResult};
 use axum::{
@@ -53,7 +52,7 @@ pub async fn delete_song(
         .ok_or_else(|| Error::NotFound(format!("Song not found: {}", id)))?;
 
     // Delete the song
-    let deleted = queries::delete_song(&state.database, &id)
+    let deleted = crate::db::repo::songs::delete_song(&state.database, &id)
         .await
         .map_err(|e| Error::Internal(format!("Failed to delete song: {}", e)))?;
 
@@ -152,7 +151,7 @@ pub async fn delete_song_files(
         }
 
         // Delete from database
-        match queries::delete_song(&state.database, song_id).await {
+        match crate::db::repo::songs::delete_song(&state.database, song_id).await {
             Ok(true) => {
                 deleted_count += 1;
             }

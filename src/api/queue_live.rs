@@ -20,7 +20,6 @@
 
 use crate::api::common::search::{count_live_search_songs, live_search_song_ids, SearchParams};
 use crate::db::models::{PlayQueue, QueueSourceType};
-use crate::db::queries;
 use crate::db::repo::playlists::{
     count_playlist_queue_entries, playlist_queue_entries, PlaylistEntryPageOptions,
     PlaylistEntryTypeFilter,
@@ -135,7 +134,9 @@ impl LiveSource {
                 let Some(source_id) = source_id else {
                     return Ok(None);
                 };
-                if !queries::directory_queue_sort_supported(sort_field.as_deref()) {
+                if !crate::db::repo::queue_sources::directory_queue_sort_supported(
+                    sort_field.as_deref(),
+                ) {
                     return Ok(None);
                 }
                 Some(Self::Directory {
@@ -206,7 +207,7 @@ impl LiveSource {
                 filter,
                 ..
             } => {
-                queries::count_directory_queue_songs(
+                crate::db::repo::queue_sources::count_directory_queue_songs(
                     database,
                     source_id,
                     user_id,
@@ -271,7 +272,7 @@ impl LiveSource {
                 filter,
                 sort,
                 sort_dir,
-            } => queries::directory_queue_song_ids(
+            } => crate::db::repo::queue_sources::directory_queue_song_ids(
                 database,
                 source_id,
                 user_id,
