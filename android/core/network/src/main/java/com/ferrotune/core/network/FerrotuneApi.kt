@@ -71,6 +71,7 @@ import com.ferrotune.core.network.generated.MatchMissingEntryRequest
 import com.ferrotune.core.network.generated.MaterializeSmartPlaylistRequest
 import com.ferrotune.core.network.generated.MaterializeSmartPlaylistResponse
 import com.ferrotune.core.network.generated.RediscoverResponse
+import com.ferrotune.core.network.generated.LyricsResponse
 import com.ferrotune.core.network.generated.MostLikedResponse
 import com.ferrotune.core.network.generated.MostPlayedRecentlyResponse
 import com.ferrotune.core.network.generated.MovePlaylistEntryRequest
@@ -273,6 +274,9 @@ interface FerrotuneApi {
         @Path("id") id: String,
         @QueryMap params: Map<String, String>,
     ): CollectionSongsResponse
+
+    @GET("api/songs/{id}/lyrics")
+    suspend fun lyrics(@Path("id") id: String): LyricsResponse
 
     @GET("api/songs/{id}")
     suspend fun song(@Path("id") id: String): FerrotuneSongResponse

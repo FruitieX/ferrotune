@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Pause
@@ -39,6 +40,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -102,6 +104,7 @@ fun NowPlayingScreen(
     val songMenu = rememberSongMenuState()
     val haptics = LocalHapticFeedback.current
     val track = state.track
+    var showLyrics by remember { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
     if (showInfo) {
         PlaybackInfoDialog(viewModel, track?.id, state.remotePlayback || state.cast.isConnected) { showInfo = false }
@@ -132,17 +135,27 @@ fun NowPlayingScreen(
                         onInfo = { showInfo = true },
                         onMore = { track?.let { songMenu.open(it.toMenuTarget()) } },
                     )
-                    SwipeableArtwork(
-                        track = track,
-                        previousTrack = state.previousTrack,
-                        nextTrack = state.nextTrack,
-                        offsetX = sheetState.artOffsetX,
-                        onDistanceChanged = { sheetState.artDistancePx = it },
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .padding(vertical = 20.dp),
-                    )
+                    if (showLyrics && track != null) {
+                        LyricsPanel(
+                            songId = track.id,
+                            progress = progress,
+                            load = viewModel::lyrics,
+                            onSeek = viewModel::seekTo,
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                        )
+                    } else {
+                        SwipeableArtwork(
+                            track = track,
+                            previousTrack = state.previousTrack,
+                            nextTrack = state.nextTrack,
+                            offsetX = sheetState.artOffsetX,
+                            onDistanceChanged = { sheetState.artDistancePx = it },
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .padding(vertical = 20.dp),
+                        )
+                    }
                     TitleRow(track = track, onOpenArtist = { track?.artistId?.let(actions::openArtist) })
                     Spacer(Modifier.height(20.dp))
                     state.error?.let { message ->
@@ -191,6 +204,13 @@ fun NowPlayingScreen(
                             CastRouteButton()
                         }
                         Spacer(Modifier.weight(1f))
+                        IconToggleButton(
+                            checked = showLyrics,
+                            onCheckedChange = { showLyrics = it },
+                            enabled = track != null,
+                        ) {
+                            Icon(Icons.Filled.Lyrics, contentDescription = "Lyrics")
+                        }
                         SleepTimerButton(viewModel, state)
                         // Web shadcn `outline` button: foreground text on an `--input` border and fill.
                         val input = MaterialTheme.colorScheme.outlineVariant

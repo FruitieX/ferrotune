@@ -26,6 +26,7 @@ import com.ferrotune.core.media.cast.CastManager
 import com.ferrotune.core.media.cast.CastMediaStatus
 import com.ferrotune.core.media.cast.CastPlaybackHandoff
 import com.ferrotune.core.media.isFollowing
+import com.ferrotune.core.network.FerrotuneApiProvider
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -115,6 +116,7 @@ fun rememberPlaybackPosition(progress: PlaybackProgress): State<Long> {
 @HiltViewModel
 class PlayerViewModel @Inject constructor(
     private val repository: PlaybackRepository,
+    private val apiProvider: FerrotuneApiProvider,
     private val sessionStarter: PlaybackStarter,
     private val castManager: CastManager,
     private val playbackSettingsRepository: PlaybackSettingsRepository,
@@ -125,6 +127,8 @@ class PlayerViewModel @Inject constructor(
 ) : ViewModel() {
 
     val sleepTimer = repository.sleepTimer.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    suspend fun lyrics(songId: String) = apiProvider.requireApi().lyrics(songId).sources
 
     suspend fun playbackInfo() = repository.playbackInfo()
 
@@ -321,7 +325,12 @@ class PlayerViewModel @Inject constructor(
     fun seekToFraction(fraction: Float) {
         val durationMs = progress.value.durationMs
         if (durationMs <= 0) return
-        val positionMs = (fraction.coerceIn(0f, 1f) * durationMs).toLong()
+        seekTo((fraction.coerceIn(0f, 1f) * durationMs).toLong())
+    }
+
+    fun seekTo(timeMs: Long) {
+        val duration = progress.value.durationMs
+        val positionMs = timeMs.coerceIn(0L, duration.takeIf { it > 0 } ?: Long.MAX_VALUE)
         if (castManager.state.value.isConnected) {
             castManager.seek(positionMs)
             return

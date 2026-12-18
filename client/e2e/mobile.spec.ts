@@ -1439,3 +1439,48 @@ test.describe("Mobile Tests", () => {
     });
   });
 });
+
+test("scrolling fullscreen lyrics keeps the player open on touch screens", async ({
+  authenticatedPage: page,
+}) => {
+  await page.route("**/api/songs/*/lyrics", (route) =>
+    route.fulfill({
+      json: {
+        sources: [
+          {
+            source: "txt",
+            text: "Sample line\n".repeat(80),
+            lines: [],
+          },
+        ],
+        lookup: null,
+      },
+    }),
+  );
+  await playFirstSong(page);
+  await waitForPlayerReady(page);
+  const bar = page.getByTestId("player-bar");
+  await bar.getByRole("button", { name: /^Pause$/ }).tap();
+  await swipePlayerBarFullscreenOpen(page, bar);
+  const player = page.locator('[data-fullscreen-player="true"]');
+  await waitForFullscreenPlayerSettled(player);
+  await player.getByRole("button", { name: "Lyrics", exact: true }).tap();
+  const lyrics = player.getByLabel("Plain lyrics");
+  await expect(lyrics).toBeVisible();
+  const box = (await lyrics.boundingBox())!;
+  const session = await page.context().newCDPSession(page);
+  const x = box.x + box.width / 2;
+  for (let i = 0; i <= 8; i++) {
+    await session.send("Input.dispatchTouchEvent", {
+      type: i === 0 ? "touchStart" : "touchMove",
+      touchPoints: [{ x, y: box.y + box.height * (0.85 - i * 0.08) }],
+    });
+  }
+  await session.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  await session.detach();
+  await expect.poll(() => lyrics.evaluate((e) => e.scrollTop)).toBeGreaterThan(0);
+  await expect(player).toHaveAttribute("data-fullscreen-gesture-phase", "open");
+});

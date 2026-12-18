@@ -1,3 +1,4 @@
+import { FullscreenLyrics } from "./fullscreen-lyrics";
 import { PlaybackInfoButton } from "./playback-info";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
@@ -21,6 +22,7 @@ import {
   Volume2,
   VolumeX,
   ListMusic,
+  MicVocal,
   Heart,
   MoreHorizontal,
   Cast,
@@ -214,6 +216,7 @@ type AlbumArtPreviewDirection = "previous" | "next";
 export function FullscreenPlayer() {
   const [isOpen, setIsOpen] = useAtom(fullscreenPlayerOpenAtom);
   const currentTrack = useAtomValue(currentSongAtom);
+  const [showLyrics, setShowLyrics] = useState(false);
   const playbackState = useAtomValue(effectivePlaybackStateAtom);
   const currentTime = useAtomValue(currentTimeAtom);
   const [volume, setVolume] = useAtom(volumeAtom);
@@ -1386,6 +1389,21 @@ export function FullscreenPlayer() {
                     </>
                   )}
                 </div>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Lyrics"
+                  title="Lyrics"
+                  aria-pressed={showLyrics}
+                  className={cn(
+                    "rounded-full",
+                    showLyrics && "bg-foreground/15 text-primary",
+                  )}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={() => setShowLyrics(!showLyrics)}
+                >
+                  <MicVocal className="w-5 h-5" />
+                </Button>
                 <SongDropdownMenu
                   song={currentTrack}
                   onNavigate={handleMenuNavigate}
@@ -1408,10 +1426,20 @@ export function FullscreenPlayer() {
                 />
               </div>
 
+              {showLyrics && isOpen && (
+                <FullscreenLyrics
+                  key={currentTrack.id}
+                  songId={currentTrack.id}
+                />
+              )}
               {/* Album Art */}
               <div
                 ref={albumArtContainerRef}
-                className="flex-1 flex items-center justify-center py-6 xl:py-10 min-h-0 overflow-hidden relative"
+                className={
+                  showLyrics && isOpen
+                    ? "hidden"
+                    : "flex-1 flex items-center justify-center py-6 xl:py-10 min-h-0 overflow-hidden relative"
+                }
               >
                 {/* Previous track preview (swipe right) */}
                 {isSmallScreen &&

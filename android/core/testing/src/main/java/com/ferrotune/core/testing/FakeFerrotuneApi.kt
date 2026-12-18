@@ -29,6 +29,7 @@ import com.ferrotune.core.network.dto.UpdateQueuePositionRequest
 import com.ferrotune.core.network.generated.PlaylistBrowseResponse
 import com.ferrotune.core.network.generated.ManagedHistoryEntriesResponse
 import com.ferrotune.core.network.generated.RediscoverResponse
+import com.ferrotune.core.network.generated.LyricsResponse
 import com.ferrotune.core.network.generated.MostLikedResponse
 import com.ferrotune.core.network.generated.PingResponse
 import com.ferrotune.core.network.generated.AddPlaylistSongsRequest
@@ -269,6 +270,7 @@ open class FakeFerrotuneApi(
         params: Map<String, String>,
     ): CollectionSongsResponse = error("unused")
 
+    override suspend fun lyrics(id: String): LyricsResponse = error("unused")
     override suspend fun song(id: String): FerrotuneSongResponse = error("unused")
     override suspend fun waveform(id: String): WaveformResponse = error("unused")
     override suspend fun radio(request: QueueSourceRequest): RadioResponse = error("unused")
