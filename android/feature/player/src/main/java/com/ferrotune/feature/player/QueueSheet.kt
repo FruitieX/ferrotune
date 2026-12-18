@@ -433,6 +433,8 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
                                 listState.animateScrollToItem(target)
                             }
                         },
+                        endlessAutoplay = player.endlessAutoplay,
+                        onAutoplayChange = playerViewModel::setEndlessAutoplay,
                         onClearUpNext = viewModel::clearUpNext,
                         onClearAll = { confirmClear = true },
                         onClose = ::close,
@@ -746,6 +748,8 @@ private fun QueueHeader(
     hasEntries: Boolean,
     upNextCount: Int,
     onJumpToCurrent: () -> Unit,
+    endlessAutoplay: Boolean,
+    onAutoplayChange: (Boolean) -> Unit,
     onClearUpNext: () -> Unit,
     onClearAll: () -> Unit,
     onClose: () -> Unit,
@@ -764,12 +768,22 @@ private fun QueueHeader(
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f),
         )
-        if (hasEntries) {
-            Box {
-                IconButton(onClick = { menuOpen = true }) {
-                    Icon(Icons.Filled.MoreVert, contentDescription = "Queue options")
-                }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+        Box {
+            IconButton(onClick = { menuOpen = true }) {
+                Icon(Icons.Filled.MoreVert, contentDescription = "Queue options")
+            }
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenuItem(
+                    text = { Text("Endless autoplay") },
+                    trailingIcon = {
+                        androidx.compose.material3.Switch(checked = endlessAutoplay, onCheckedChange = null)
+                    },
+                    onClick = {
+                        menuOpen = false
+                        onAutoplayChange(!endlessAutoplay)
+                    },
+                )
+                if (hasEntries) {
                     DropdownMenuItem(
                         text = { Text("Jump to now playing") },
                         leadingIcon = { Icon(Icons.Filled.VerticalAlignCenter, contentDescription = null) },

@@ -110,6 +110,10 @@ class SettingsViewModel @Inject constructor(
         save(PLAYBACK_FAILURE) { playbackSettingsRepository.setApplySearchTermsToQueue(apply) }
     }
 
+    fun setEndlessAutoplay(enabled: Boolean) {
+        save(PLAYBACK_FAILURE) { playbackSettingsRepository.setEndlessAutoplay(enabled) }
+    }
+
     fun setTranscodingEnabled(enabled: Boolean) {
         save(PLAYBACK_FAILURE) { playbackSettingsRepository.setTranscodingEnabled(enabled) }
     }

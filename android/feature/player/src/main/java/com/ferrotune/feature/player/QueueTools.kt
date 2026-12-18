@@ -69,7 +69,8 @@ private fun QueueTime(totals: QueueToolsResponse, player: PlayerViewModel, showF
     val progress by player.progress.collectAsStateWithLifecycle()
     val remaining = (totals.remainingSeconds * 1000 - progress.positionMs).coerceAtLeast(0L)
     val context = LocalContext.current
-    val finish = if (progress.playing && showFinish) {
+    val playback by player.uiState.collectAsStateWithLifecycle()
+    val finish = if (progress.playing && showFinish && !playback.endlessAutoplay) {
         val end = System.currentTimeMillis() + remaining
         val flags = DateUtils.FORMAT_SHOW_TIME or (if (DateUtils.isToday(end)) 0 else DateUtils.FORMAT_SHOW_DATE)
         " · Ends " + DateUtils.formatDateTime(context, end, flags)

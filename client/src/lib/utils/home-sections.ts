@@ -85,6 +85,7 @@ export function isRediscoverKind(kind: string): kind is RediscoverKind {
 
 export type HomeSectionKind =
   | RediscoverKind
+  | "dailyMixes"
   | "continueListening"
   | "mostPlayedRecently"
   | "mostLiked"
@@ -137,6 +138,12 @@ export const HOME_SECTION_OPTIONS: HomeSectionOption[] = [
     description: "Recent albums, playlists, and generated sources",
     icon: Play,
     href: homeSectionHrefs.continueListening,
+  },
+  {
+    kind: "dailyMixes",
+    label: "Daily mixes",
+    description: "Fresh finds, Daily blend and In rotation",
+    icon: AudioLines,
   },
   {
     kind: "mostPlayedRecently",
@@ -209,6 +216,7 @@ export const HOME_SECTION_OPTIONS: HomeSectionOption[] = [
 
 export const DEFAULT_HOME_SECTIONS: HomeSectionConfig[] = [
   { id: "continue-listening", kind: "continueListening", enabled: true },
+  { id: "daily-mixes", kind: "dailyMixes", enabled: true },
   {
     id: "most-played-recently",
     kind: "mostPlayedRecently",

@@ -26,6 +26,7 @@ fun homeSectionSort(section: HomeSectionConfig): HomeSectionSort? = when (sectio
 
     HomeSectionKind.MOST_PLAYED_RECENTLY -> HomeSectionSort(SortOptions.songs, ViewSortConfig("playCount", SORT_DESC))
 
+    HomeSectionKind.DAILY_MIXES,
     HomeSectionKind.ON_THIS_DAY,
     HomeSectionKind.FORGOTTEN_ALBUMS,
     HomeSectionKind.HIDDEN_GEMS,

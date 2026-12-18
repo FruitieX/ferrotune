@@ -75,6 +75,7 @@ private fun sectionStyle(kind: HomeSectionKind): SectionStyle = when (kind) {
     HomeSectionKind.RECENTLY_ADDED, HomeSectionKind.RECENT_ALBUMS ->
         SectionStyle(listOf(Color(0xFF0EA5E9), Color(0xFF1D4ED8)), Color(0x330EA5E9))
 
+    HomeSectionKind.DAILY_MIXES,
     HomeSectionKind.ON_THIS_DAY,
     HomeSectionKind.FORGOTTEN_ALBUMS,
     HomeSectionKind.HIDDEN_GEMS,

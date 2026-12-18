@@ -51,6 +51,7 @@ class HomeSectionLoader @Inject constructor(
         offset: Long = 0,
         first: HomeSectionData? = null,
     ): HomeSectionData = when (section.kind) {
+        HomeSectionKind.DAILY_MIXES -> HomeSectionData()
         HomeSectionKind.CONTINUE_LISTENING -> repository.continueListening(size, sort, offset).let {
             HomeSectionData(entries = it.entries, total = it.total)
         }

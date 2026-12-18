@@ -1,4 +1,5 @@
-import { Link } from "react-router-dom";
+import { MediaCard } from "./media-card";
+import { VirtualizedHorizontalScroll } from "./virtualized-horizontal-scroll";
 import { Compass, Heart, AudioLines } from "lucide-react";
 
 export const mixes = [
@@ -25,28 +26,31 @@ export const mixes = [
   },
 ];
 
-export function DailyMixes() {
+export function DailyMixes(props: {
+  itemWidth: number;
+  gap: number;
+  paddingX: number;
+}) {
   return (
-    <section
-      aria-label="Daily mixes"
-      className="px-3 sm:px-4 lg:px-6 space-y-2"
-    >
-      <h2 className="text-xl font-semibold">Daily mixes</h2>
-      <div className="grid gap-2 sm:grid-cols-3">
-        {mixes.map(({ id, title, icon: Icon, description }) => (
-          <Link
-            key={id}
-            to={"/radio/daily?id=" + id}
-            className="flex items-center gap-3 rounded-xl bg-primary/10 hover:bg-primary/20 p-3"
-          >
-            <Icon className="size-6 text-primary" />
-            <div>
-              <div className="font-semibold">{title}</div>
-              <div className="text-xs text-muted-foreground">{description}</div>
-            </div>
-          </Link>
-        ))}
-      </div>
-    </section>
+    <VirtualizedHorizontalScroll
+      {...props}
+      items={mixes}
+      getItemKey={(mix) => mix.id}
+      renderItem={({ id, title, icon: Icon, description }) => (
+        <MediaCard
+          title={title}
+          subtitle={description}
+          titleIcon={<Icon className="size-4" />}
+          coverType={
+            id === "familiar"
+              ? "favorites"
+              : id === "blend"
+                ? "playlist"
+                : "discover"
+          }
+          href={"/radio/daily?id=" + id}
+        />
+      )}
+    />
   );
 }

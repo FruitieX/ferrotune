@@ -7,13 +7,12 @@ import org.junit.Test
 
 class PlaybackResumeLogicTest {
     @Test
-    fun onlyOnlineOwnerAtTheActualEndCanExtend() {
-        assertTrue(PlaybackResumeLogic.canExtend(3, 4, "off", true, false))
-        assertFalse(PlaybackResumeLogic.canExtend(2, 4, "off", true, false))
-        assertFalse(PlaybackResumeLogic.canExtend(3, 4, "one", true, false))
-        assertFalse(PlaybackResumeLogic.canExtend(3, 4, "all", true, false))
-        assertFalse(PlaybackResumeLogic.canExtend(3, 4, "off", false, false))
-        assertFalse(PlaybackResumeLogic.canExtend(3, 4, "off", true, true))
+    fun onlyOwnerAtTheActualEndCanExtend() {
+        assertTrue(PlaybackResumeLogic.canExtend(3, 4, "off", true))
+        assertFalse(PlaybackResumeLogic.canExtend(2, 4, "off", true))
+        assertFalse(PlaybackResumeLogic.canExtend(3, 4, "one", true))
+        assertFalse(PlaybackResumeLogic.canExtend(3, 4, "all", true))
+        assertFalse(PlaybackResumeLogic.canExtend(3, 4, "off", false))
     }
 
     @Test

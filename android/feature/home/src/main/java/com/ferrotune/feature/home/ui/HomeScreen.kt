@@ -92,7 +92,11 @@ import com.ferrotune.core.model.Account
 import com.ferrotune.core.network.generated.AlbumResponse
 import com.ferrotune.core.network.generated.ContinueListeningEntry
 import com.ferrotune.core.network.generated.SongResponse
+import com.ferrotune.feature.home.data.HomeSectionKind
 import com.ferrotune.feature.home.data.HomeSectionConfig
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.GraphicEq
 
 /** Web home shelves: 8dp gaps with 12dp side padding on phones. */
 private val ShelfGap = 8.dp
@@ -193,21 +197,8 @@ fun HomeScreen(
                         )
                     }
                 }
-                if (!state.offline) {
-                    item(key = "daily-mixes") {
-                        Text("Daily mixes", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp))
-                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(listOf("discover" to "Fresh finds", "blend" to "Daily blend", "familiar" to "In rotation")) { (id, name) ->
-                                androidx.compose.material3.AssistChip(
-                                    onClick = { actions.openRadio("daily", id, name) },
-                                    label = { Text(name) },
-                                )
-                            }
-                        }
-                    }
-                }
                 state.sections.forEach { section ->
-                    if (section.isEmpty) return@forEach
+                    if (section.isEmpty || state.offline && section.config.kind == HomeSectionKind.DAILY_MIXES) return@forEach
                     item(key = "header-${section.config.id}") {
                         HomeSectionHeader(
                             section = section,
@@ -218,6 +209,7 @@ fun HomeScreen(
                     }
                     item(key = "row-${section.config.id}") {
                         when {
+                            section.config.kind == HomeSectionKind.DAILY_MIXES -> DailyMixShelf()
                             section.entries.isNotEmpty() -> ContinueListeningShelf(
                                 entries = section.entries,
                                 sections = state.sections,
@@ -526,8 +518,9 @@ private fun HomeSectionHeader(
             modifier = Modifier
                 .weight(1f)
                 .padding(start = 8.dp)
-                .clickable(onClick = onViewAll),
+                .then(if (section.config.kind == HomeSectionKind.DAILY_MIXES) Modifier else Modifier.clickable(onClick = onViewAll)),
         )
+        if (section.config.kind == HomeSectionKind.DAILY_MIXES) return@Row
         IconButton(onClick = onPlay, modifier = Modifier.size(40.dp)) {
             Icon(Icons.Filled.PlayArrow, contentDescription = "Play all", modifier = Modifier.size(22.dp))
         }
@@ -643,6 +636,39 @@ internal fun ContinueListeningCard(
         onLongClick = collectionTarget?.let { { collectionMenu.open(it) } },
         modifier = modifier,
     )
+}
+
+private data class DailyMix(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+)
+
+private val dailyMixes = listOf(
+    DailyMix("discover", "Fresh finds", "Mostly new to you", Icons.Filled.Explore),
+    DailyMix("blend", "Daily blend", "A little of both", Icons.Filled.GraphicEq),
+    DailyMix("familiar", "In rotation", "More familiar songs", Icons.Filled.Favorite),
+)
+
+@Composable
+private fun DailyMixShelf() {
+    val actions = LocalMediaActions.current
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = ShelfPadding),
+        horizontalArrangement = Arrangement.spacedBy(ShelfGap),
+    ) {
+        items(dailyMixes, key = { it.id }) { mix ->
+            ShelfCard(
+                title = mix.title,
+                subtitle = mix.subtitle,
+                seed = mix.title,
+                coverModel = null,
+                titleIcon = mix.icon,
+                onClick = { actions.openRadio("daily", mix.id, mix.title) },
+            )
+        }
+    }
 }
 
 @Composable

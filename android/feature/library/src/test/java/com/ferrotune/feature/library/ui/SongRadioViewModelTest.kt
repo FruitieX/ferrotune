@@ -2,13 +2,9 @@ package com.ferrotune.feature.library.ui
 
 import androidx.lifecycle.SavedStateHandle
 import com.ferrotune.core.actions.UserMessages
-import com.ferrotune.core.media.PlaybackSettings
-import com.ferrotune.core.media.PlaybackSettingsApplier
-import com.ferrotune.core.media.PlaybackSettingsRepository
 import com.ferrotune.core.network.generated.QueueSourceRequest
 import com.ferrotune.core.network.generated.RadioResponse
 import com.ferrotune.core.network.generated.RadioMatch
-import com.ferrotune.core.testing.testServerPreferences
 import kotlinx.serialization.json.JsonPrimitive
 import com.ferrotune.core.testing.FakeApiProvider
 import com.ferrotune.core.testing.FakePreferencesApi
@@ -50,9 +46,6 @@ class SongRadioViewModelTest {
         repository = LibraryRepository(FakeApiProvider(api)),
         sessionStarter = starter,
         messages = UserMessages(),
-        preferences = PlaybackSettingsRepository(testServerPreferences(api), object : PlaybackSettingsApplier {
-            override suspend fun applySettings(settings: PlaybackSettings) = Unit
-        }),
         savedStateHandle = SavedStateHandle(mapOf("songId" to id, "kind" to kind)),
     )
 
@@ -79,10 +72,6 @@ class SongRadioViewModelTest {
             val starter = FakePlaybackStarter()
             val model = viewModel(api, starter, kind, "discover")
             assertEquals(if (kind == "daily") 10 else 50, model.uiState.value.familiarity)
-            assertEquals(false, model.autoplay.value)
-            model.setAutoplay(true)
-            assertEquals(true, model.autoplay.value)
-            assertEquals(JsonPrimitive(true), api.preferenceValues["endless-autoplay"])
             model.load(85)
             assertEquals(listOf("Similar sound"), model.uiState.value.matches.first().reasons)
             model.play()

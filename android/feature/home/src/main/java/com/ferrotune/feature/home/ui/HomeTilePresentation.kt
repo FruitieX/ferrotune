@@ -316,6 +316,11 @@ fun homeSectionQueueSpec(
     val sourceId: String?
     val sourceName: String
     when (section.kind) {
+        HomeSectionKind.DAILY_MIXES -> {
+            sourceType = "dailyRadio"
+            sourceId = "blend"
+            sourceName = "Daily blend"
+        }
         HomeSectionKind.CONTINUE_LISTENING -> {
             sourceType = "continueListening"
             sourceId = null
@@ -414,6 +419,7 @@ fun homeSectionSongQueueSpec(
 fun homeSectionLabel(section: HomeSectionConfig): String = when (section.kind) {
     HomeSectionKind.CONTINUE_LISTENING -> "Continue Listening"
     HomeSectionKind.MOST_PLAYED_RECENTLY -> "Most Played Recently"
+    HomeSectionKind.DAILY_MIXES -> "Daily mixes"
     HomeSectionKind.ON_THIS_DAY -> "On this day"
     HomeSectionKind.FORGOTTEN_ALBUMS -> "Forgotten albums"
     HomeSectionKind.HIDDEN_GEMS -> "Hidden gems"
@@ -435,6 +441,7 @@ fun homeSectionLabel(section: HomeSectionConfig): String = when (section.kind) {
 fun homeSectionIcon(section: HomeSectionConfig): ImageVector = when (section.kind) {
     HomeSectionKind.CONTINUE_LISTENING -> Icons.Filled.PlayArrow
     HomeSectionKind.MOST_PLAYED_RECENTLY -> Icons.AutoMirrored.Filled.TrendingUp
+    HomeSectionKind.DAILY_MIXES -> Icons.Filled.GraphicEq
     HomeSectionKind.ON_THIS_DAY -> Icons.Filled.History
     HomeSectionKind.FORGOTTEN_ALBUMS -> Icons.Filled.Schedule
     HomeSectionKind.HIDDEN_GEMS -> HeartPlusIcon

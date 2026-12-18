@@ -343,6 +343,10 @@ class HomeViewModelTest {
         assertEquals(1, api.continueListeningCalls)
         assertEquals("15", api.mostPlayedParams?.get("size"))
         assertEquals("medium", api.mostPlayedParams?.get("inlineImages"))
+        val mixes = state.sections.single { it.config.kind == HomeSectionKind.DAILY_MIXES }
+        assertFalse(mixes.isEmpty)
+        assertEquals("daily-mixes", mixes.config.id)
+        assertEquals("Daily mixes", homeSectionLabel(mixes.config))
         val continueListening = state.sections
             .first { it.config.kind == HomeSectionKind.CONTINUE_LISTENING }
         assertEquals(2, continueListening.entries.size)
@@ -478,6 +482,7 @@ class HomeViewModelTest {
     fun `disabled sections are skipped`() {
         val api = FakeHomeApi(
             sections = listOf(
+                HomeSectionConfig("daily-mixes", HomeSectionKind.DAILY_MIXES, enabled = false),
                 HomeSectionConfig(
                     id = "continue-listening",
                     kind = HomeSectionKind.CONTINUE_LISTENING,
@@ -489,6 +494,7 @@ class HomeViewModelTest {
         val viewModel = viewModel(api)
         val state = viewModel.uiState.value
 
+        assertFalse(state.sections.any { it.config.kind == HomeSectionKind.DAILY_MIXES })
         assertEquals(0, api.continueListeningCalls)
         assertNull(
             state.sections

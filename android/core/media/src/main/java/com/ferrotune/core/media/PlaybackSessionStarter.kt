@@ -210,7 +210,7 @@ class PlaybackSessionStarter @Inject constructor(
         ) ?: return false
         if (response.totalCount == 0) return false
         if (!ensureOfflineSession()) return false
-        repository.startOfflinePlayback(response, playWhenReady = true)
+        repository.startOfflinePlayback(response, offlineQueueSource, playWhenReady = true)
         return true
     }
 
@@ -315,7 +315,7 @@ class PlaybackSessionStarter @Inject constructor(
         explicitStarts++
         sessionMutex.withLock {
             check(ensureOfflineSession()) { "Not signed in" }
-            repository.startOfflinePlayback(response, playWhenReady)
+            repository.startOfflinePlayback(response, offlineQueueSource, playWhenReady)
         }
     }
 

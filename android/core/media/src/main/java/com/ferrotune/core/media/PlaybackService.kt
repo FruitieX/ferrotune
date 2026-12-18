@@ -69,6 +69,10 @@ import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -193,6 +197,7 @@ class PlaybackService : MediaSessionService() {
     private val playbackIntentGeneration get() = coordinator.intent
     // Offset of the first item in ExoPlayer's queue relative to the server queue
     private var queueOffset: Int = 0
+    private val autoplayScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     @Volatile private var offlineOrder: OfflineOrder? = null
     private val isOfflinePlaybackQueue get() = offlineOrder != null
 
@@ -685,6 +690,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        autoplayScope.cancel()
         setSleepTimer(null)
         val finalSessionConfig = apiClient.getSessionConfigSnapshot()
         Log.d(TAG, "PlaybackService destroyed")
@@ -1914,6 +1920,7 @@ class PlaybackService : MediaSessionService() {
      */
     fun startOfflinePlayback(
         response: GetQueueResponse,
+        downloads: OfflineQueueSource,
         playWhenReady: Boolean,
         startPositionMs: Long = 0,
         sessionId: String? = null,
@@ -1949,7 +1956,7 @@ class PlaybackService : MediaSessionService() {
             ownership.claim(apiClient.getClientId(), SystemClock.elapsedRealtime())
             handler.removeCallbacks(inactivityTimeoutRunnable)
         }
-        offlineOrder = OfflineOrder(response)
+        offlineOrder = OfflineOrder(response, downloads)
         clearPendingNetworkRetry("startOfflinePlayback")
 
         if (playWhenReady) {
@@ -2214,21 +2221,44 @@ class PlaybackService : MediaSessionService() {
     // playback keep their normal semantics. A pause or handoff wins in flight.
     private fun tryEndlessAutoplay(): Boolean {
         if (!playbackSettings.endlessAutoplay) return false
-        val instance = queueInstanceId ?: return false
         val song = currentTrack?.id ?: return false
         val index = serverQueueIndex
-        if (!PlaybackResumeLogic.canExtend(index, serverTotalCount, repeatMode, nativeOwnsSession, isOfflinePlaybackQueue) ||
+        if (!PlaybackResumeLogic.canExtend(index, serverTotalCount, repeatMode, nativeOwnsSession) ||
             !player.playWhenReady || pausedForAudioOutputLoss) return false
         val generation = queueLoadGeneration
         val intent = playbackIntentGeneration
+        fun stillEnded() = generation == queueLoadGeneration && intent == playbackIntentGeneration &&
+            nativeOwnsSession && player.playWhenReady && !pausedForAudioOutputLoss &&
+            serverQueueIndex == index && currentTrack?.id == song && player.playbackState == Player.STATE_ENDED
+
+        offlineOrder?.let { local ->
+            val downloads = local.downloads ?: return false
+            val exclude = local.songIds()
+            autoplayScope.launch {
+                val available = withContext(Dispatchers.IO) {
+                    runCatching { downloads.autoplayCandidates(exclude) }
+                        .onFailure { Log.w(TAG, "Offline autoplay unavailable", it) }.getOrNull()
+                }
+                if (!stillEnded() || offlineOrder !== local) return@launch
+                val extended = if (playbackSettings.endlessAutoplay && repeatMode == "off")
+                    available?.let { local.extend(it, isShuffled) } else null
+                if (extended == null) {
+                    autonomousSkipNext()
+                    return@launch
+                }
+                nextQueueLoadGeneration("offline autoplay")
+                prefetch.reset()
+                resetScrobbleState()
+                handleQueueWindowResponse(extended, extended.currentIndex, 0L, true, intent)
+            }
+            return true
+        }
+        val instance = queueInstanceId ?: return false
         apiExecutor.execute {
             val added = runCatching { apiClient.extendEndedQueue(instance, index, song) }
                 .onFailure { Log.w(TAG, "Autoplay unavailable", it) }.getOrDefault(0)
             handler.post {
-                if (!playbackSettings.endlessAutoplay || generation != queueLoadGeneration || intent != playbackIntentGeneration ||
-                    !nativeOwnsSession || !player.playWhenReady || queueInstanceId != instance ||
-                    serverQueueIndex != index || currentTrack?.id != song || player.playbackState != Player.STATE_ENDED
-                ) return@post
+                if (!stillEnded() || queueInstanceId != instance || !playbackSettings.endlessAutoplay) return@post
                 if (added > 0) serverTotalCount = index + 1 + added
                 autonomousSkipNext()
             }

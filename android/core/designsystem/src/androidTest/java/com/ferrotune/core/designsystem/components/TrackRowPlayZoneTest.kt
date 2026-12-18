@@ -1,6 +1,9 @@
 package com.ferrotune.core.designsystem.components
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -15,6 +18,35 @@ import org.junit.Test
 
 class TrackRowPlayZoneTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun radioTimeHeaderAlignsWithDurationBeforeAction() {
+        var opened = false
+        compose.setContent {
+            MaterialTheme {
+                Column {
+                    TrackWithAction { TrackListHeader() }
+                    TrackWithAction(action = {
+                        IconButton(onClick = { opened = true }) { Text("?") }
+                    }) {
+                        TrackRow(
+                            title = "Long song title ".repeat(10),
+                            subtitle = "Artist",
+                            coverModel = null,
+                            coverSeed = "seed",
+                            index = 1,
+                            duration = "1:14",
+                        )
+                    }
+                }
+            }
+        }
+        fun right(text: String) = compose.onNodeWithText(text, useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot.right
+        assertEquals(right("Time"), right("1:14"), 1f)
+        compose.onNodeWithText("?").performClick()
+        compose.runOnIdle { assertEquals(true, opened) }
+    }
 
     private var plays = 0
     private var clicks = 0

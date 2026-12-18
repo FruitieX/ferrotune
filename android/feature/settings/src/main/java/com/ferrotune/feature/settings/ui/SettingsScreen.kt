@@ -300,6 +300,12 @@ fun SettingsScreen(
                     description = "Volume normalization, streaming quality, and the seek bar",
                 ) {
                     SwitchRow(
+                        title = "Endless autoplay",
+                        subtitle = "Keep playing suggested songs after any queue ends. Repeat and sleep timers take priority.",
+                        checked = playback.endlessAutoplay,
+                        onCheckedChange = viewModel::setEndlessAutoplay,
+                    )
+                    SwitchRow(
                         title = "Apply search terms to queues",
                         subtitle = "Queue only matching songs from filtered views. Turn off to search for a starting track while queueing the full view.",
                         checked = applySearchTerms,

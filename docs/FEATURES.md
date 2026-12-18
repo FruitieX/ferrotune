@@ -81,8 +81,8 @@
 - **Playlist organizer** with folders, custom folder covers, create/edit/delete/move actions, ordering, and shared playlist indicators
 - **Playlist detail tools** for virtualized songs, filtering, sorting, custom order, missing entries, mass resolve, refined matching, sharing, and ownership transfer
 - **Smart playlist builder** with presets, AND/OR rules, dynamic fields, sort settings, max-song limits, folders, preview, editing, and materialization
-- **Daily mixes on web and Android** include Fresh finds, Daily blend and In rotation. Open a mix on Home or choose radio from a song, artist or album menu. Adjust Familiarity, select “Why this song?” for the matching signals and play the preview in order.
-- **Endless autoplay** is off by default. Turn it on in a radio preview to continue after any online queue ends naturally, while eligible suggestions remain. Repeat and sleep timers take precedence.
+- **Daily mixes on web and Android** appear in a Home carousel with Fresh finds, Daily blend and In rotation. Reorder or hide the carousel in Home Sections. Open a mix or choose radio from a song, artist or album menu. Adjust Familiarity, select “Why this song?” for the matching signals and play the preview in order.
+- **Endless autoplay** is off by default. Enable it in Queue → ⋯ → Endless autoplay or Settings → Playback. Any queue can continue when it ends naturally, while eligible suggestions remain. On Android, enable it before going offline to continue downloaded queues with other playable downloads. Repeat and sleep timers take precedence.
 - **Context menus and drawers** for songs, albums, artists, genres, playlists, smart playlists, folders, and queue entries
 - **Bulk actions** for playing, queueing, starring, unstarring, adding to playlists, merging playlists, disabling songs, and shuffle-excluding songs
 - **Details and artwork dialogs** for inspecting media and opening larger cover art

@@ -5,11 +5,39 @@ import {
   playFirstSong,
   waitForPlayerReady,
 } from "./fixtures";
-import { setServerPreference } from "./app-helpers";
+import { openQueuePanel } from "./queue-helpers";
+import { pausePlayback, setServerPreference } from "./app-helpers";
 
 test.beforeEach(async ({ authenticatedPage: page, server }) => {
   await resetState(page, server);
   await setServerPreference(page, "endless-autoplay", false);
+});
+
+test("daily mixes respect Home section visibility", async ({
+  authenticatedPage: page,
+}) => {
+  for (const enabled of [false, true]) {
+    await setServerPreference(page, "home-sections-v1", [
+      { id: "most-played-recently", kind: "mostPlayedRecently", enabled: true },
+      { id: "daily-mixes", kind: "dailyMixes", enabled },
+    ]);
+    await page.goto("/");
+    await expect(
+      page.getByRole("heading", { name: "Most Played Recently", exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole("region", { name: "Daily mixes" })).toHaveCount(
+      enabled ? 1 : 0,
+    );
+    if (enabled) {
+      await expect(
+        page
+          .getByRole("heading", {
+            name: /^(Most Played Recently|Daily mixes)$/,
+          })
+          .first(),
+      ).toHaveText("Most Played Recently");
+    }
+  }
 });
 
 test("daily mixes explain picks and tune the preview before queuing it", async ({
@@ -17,8 +45,8 @@ test("daily mixes explain picks and tune the preview before queuing it", async (
 }) => {
   await page.goto("/");
   const mixes = page.getByRole("region", { name: "Daily mixes" });
-  await expect(mixes.getByRole("link")).toHaveCount(3);
-  await mixes.getByRole("link", { name: /Fresh finds/ }).click();
+  await expect(mixes.getByTestId("media-card")).toHaveCount(3);
+  await mixes.getByRole("heading", { name: /Fresh finds/ }).click();
   const level = page.getByRole("slider", { name: "Familiarity" });
   await expect(level).toHaveValue("10");
   const why = page.getByRole("button", { name: /Why this song/ }).first();
@@ -34,24 +62,23 @@ test("daily mixes explain picks and tune the preview before queuing it", async (
   );
   await level.press("End");
   const { matches } = await (await refresh).json();
-  const toggle = page.getByRole("switch", { name: "Endless autoplay" });
-  await expect(toggle).not.toBeChecked();
-  const writing = page.waitForResponse(
-    (r) =>
-      r.url().endsWith("/api/preferences/endless-autoplay") &&
-      r.request().method() === "PUT",
-  );
-  await toggle.click();
-  await writing;
-  await page.reload();
-  await expect(toggle).toBeChecked();
-  const reloaded = page.waitForResponse(
-    (r) =>
-      r.url().endsWith("/api/radio") &&
-      r.request().postDataJSON().filters.familiarity === 100,
-  );
-  await level.press("End");
-  await reloaded;
+  await expect(
+    page.getByRole("switch", { name: "Endless autoplay" }),
+  ).toHaveCount(0);
+  const header = page.getByRole("columnheader", { name: "Time" });
+  const duration = page
+    .getByTestId("song-row")
+    .first()
+    .getByText(/^\d+:\d{2}$/);
+  await expect(duration).toBeVisible();
+  await expect
+    .poll(async () =>
+      Math.abs(
+        (await header.evaluate((el) => el.getBoundingClientRect().right)) -
+          (await duration.evaluate((el) => el.getBoundingClientRect().right)),
+      ),
+    )
+    .toBeLessThan(2);
   await expect(page.getByTestId("song-row").first()).toContainText(
     matches[0].song.title,
   );
@@ -96,6 +123,35 @@ for (const kind of ["artist", "album"]) {
     },
   );
 }
+
+test("queue options and playback settings share endless autoplay", async ({
+  authenticatedPage: page,
+}) => {
+  await playFirstSong(page);
+  await waitForPlayerReady(page);
+  await pausePlayback(page);
+  const panel = await openQueuePanel(page);
+  await panel.getByRole("button", { name: "Queue options" }).click();
+  const option = page.getByRole("menuitemcheckbox", {
+    name: "Endless autoplay",
+  });
+  await expect(option).not.toBeChecked();
+  const saved = (value: boolean) =>
+    page.waitForResponse(
+      (r) =>
+        r.url().endsWith("/api/preferences/endless-autoplay") &&
+        r.request().method() === "PUT" &&
+        r.request().postDataJSON().value === value &&
+        r.ok(),
+    );
+  await Promise.all([saved(true), option.click()]);
+
+  await page.goto("/settings");
+  const toggle = page.getByRole("switch", { name: "Endless autoplay" });
+  await expect(toggle).toBeChecked();
+  await Promise.all([saved(false), toggle.click()]);
+  await expect(toggle).not.toBeChecked();
+});
 
 test("natural queue end continues with suggested songs when opted in", async ({
   authenticatedPage: page,

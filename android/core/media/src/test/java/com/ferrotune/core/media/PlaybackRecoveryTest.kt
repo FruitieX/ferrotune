@@ -63,6 +63,27 @@ class PlaybackRecoveryTest {
     }
 
     @Test
+    fun offlineAutoplayPreservesHistoryAndStopsWhenDownloadsAreExhausted() {
+        fun queue(vararg ids: String) = GetQueueResponse(
+            totalCount = ids.size, currentIndex = 0, positionMs = 0, isShuffled = false, repeatMode = "off",
+            window = QueueWindow(0, ids.mapIndexed { index, id ->
+                QueueWindowEntry(id, index, QueueSong(id, id, "", "", null, null, 10, null, null))
+            }),
+        )
+        val local = OfflineOrder(queue("a", "b"))
+        local.reorder(true, 1, "off")
+        val downloads = queue("a", "c", "c", "b", "d")
+        val extended = requireNotNull(local.extend(downloads, shuffled = true))
+        assertEquals(2, extended.currentIndex)
+        assertEquals(4, extended.totalCount)
+        assertEquals(listOf("b", "a", "c", "d"), extended.window.songs.map { it.song.id })
+        assertEquals(listOf(0, 1, 2, 3), extended.window.songs.map { it.position })
+        assertNull(local.extend(downloads, shuffled = true))
+        val restored = local.reorder(false, 2, "off")
+        assertEquals(listOf("a", "b", "c", "d"), restored.window.songs.map { it.song.id })
+    }
+
+    @Test
     fun offlineShuffleRestoresTheSameOccurrenceWithoutServerAccess() {
         val entries = listOf("a", "b", "a").mapIndexed { index, id ->
             QueueWindowEntry("entry-$index", index, QueueSong(id, id, "", "", null, null, 10, null, null))

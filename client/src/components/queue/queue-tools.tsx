@@ -20,6 +20,7 @@ import {
 } from "@/lib/store/player";
 import { effectiveSessionIdAtom } from "@/lib/store/session";
 import {
+  endlessAutoplayAtom,
   playAtIndexAtom,
   serverQueueStateAtom,
   type ServerQueueState,
@@ -55,6 +56,7 @@ function useQueueTools(
 
 function QueueTime(props: Props) {
   const { data } = useQueueTools(props);
+  const autoplay = useAtomValue(endlessAutoplayAtom);
   const elapsed = useAtomValue(currentTimeAtom);
   const playing = useAtomValue(effectivePlaybackStateAtom) === "playing";
   if (!data) return <span className="flex-1" />;
@@ -72,7 +74,9 @@ function QueueTime(props: Props) {
     <div className="flex-1 text-xs tabular-nums text-muted-foreground">
       <div>
         {formatDuration(remaining)} left
-        {playing && props.queue.repeatMode === "off" && <> · Ends {ends}</>}
+        {playing && !autoplay && props.queue.repeatMode === "off" && (
+          <> · Ends {ends}</>
+        )}
       </div>
       {props.queue.upNextCount > 0 && (
         <div>Up next · {formatDuration(data.upNextSeconds)}</div>

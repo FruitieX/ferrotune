@@ -146,6 +146,7 @@ fun encodeHomeTiles(tiles: List<HomeTileConfig>): JsonArray = JsonArray(
 
 enum class HomeSectionKind(val apiValue: String, val rediscoverId: String? = null) {
     CONTINUE_LISTENING("continueListening"),
+    DAILY_MIXES("dailyMixes"),
     MOST_PLAYED_RECENTLY("mostPlayedRecently"),
     ON_THIS_DAY("onThisDay", "on-this-day"),
     FORGOTTEN_ALBUMS("forgottenAlbums", "forgotten-albums"),
@@ -196,6 +197,7 @@ data class HomeSectionConfig(
 
 val DEFAULT_HOME_SECTIONS: List<HomeSectionConfig> = listOf(
     HomeSectionConfig(id = "continue-listening", kind = HomeSectionKind.CONTINUE_LISTENING),
+    HomeSectionConfig(id = "daily-mixes", kind = HomeSectionKind.DAILY_MIXES),
     HomeSectionConfig(
         id = "most-played-recently",
         kind = HomeSectionKind.MOST_PLAYED_RECENTLY,

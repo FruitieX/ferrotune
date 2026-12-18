@@ -182,8 +182,9 @@ class PlaybackRepository @Inject constructor(
 
     suspend fun startOfflinePlayback(
         response: GetQueueResponse,
+        downloads: OfflineQueueSource,
         playWhenReady: Boolean = true,
-    ) = awaitService().startOfflinePlayback(response, playWhenReady)
+    ) = awaitService().startOfflinePlayback(response, downloads, playWhenReady)
 
     suspend fun setRepeatMode(mode: String) = awaitService().setRepeatMode(mode)
 

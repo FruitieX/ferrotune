@@ -1,5 +1,6 @@
 package com.ferrotune.feature.downloads.data
 
+import com.ferrotune.core.actions.DisabledSongsStore
 import com.ferrotune.core.database.DownloadContainerType
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -66,9 +67,22 @@ fun materializeOfflineQueue(
 }
 
 @Singleton
-class RoomOfflineQueueSource @Inject constructor(
+class RoomOfflineQueueSource internal constructor(
     private val repository: DownloadRepository,
+    private val disabledIds: () -> Set<String> = { emptySet() },
 ) : OfflineQueueSource {
+    @Inject constructor(repository: DownloadRepository, disabled: DisabledSongsStore) :
+        this(repository, { disabled.disabled.value })
+
+    override suspend fun autoplayCandidates(exclude: Set<String>): GetQueueResponse? {
+        val disabled = disabledIds()
+        val picks = repository.playable(repository.downloadedSongs.first())
+            .filterNot { it.songId in exclude || it.songId in disabled }
+            .shuffled().take(10)
+        if (picks.isEmpty()) return null
+        return materializeOfflineQueue(picks, "downloads", null, null)
+    }
+
     override val available = repository.states.map { states ->
         states.filterValues { it.isDownloaded }.keys
     }.distinctUntilChanged()

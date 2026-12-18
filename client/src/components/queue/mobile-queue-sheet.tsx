@@ -50,7 +50,7 @@ import {
   type VirtualizedQueueDisplayHandle,
 } from "@/components/queue/virtualized-queue-display";
 import { QueueTools } from "./queue-tools";
-import { QueueClearMenu } from "@/components/queue/queue-clear-menu";
+import { QueueOptionsMenu } from "@/components/queue/queue-options-menu";
 
 const SHEET_WIDTH = 400; // px
 
@@ -509,19 +509,17 @@ export function MobileQueueSheet() {
               </h2>
               <div className="flex items-center gap-1">
                 {queueState && queueState.totalCount > 0 && !isQueueLoading && (
-                  <>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={handleJumpToNowPlaying}
-                      className="text-muted-foreground hover:text-foreground h-8 w-8"
-                      aria-label="Jump to now playing"
-                    >
-                      <ListStart className="w-4 h-4" />
-                    </Button>
-                    <QueueClearMenu />
-                  </>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={handleJumpToNowPlaying}
+                    className="text-muted-foreground hover:text-foreground h-8 w-8"
+                    aria-label="Jump to now playing"
+                  >
+                    <ListStart className="w-4 h-4" />
+                  </Button>
                 )}
+                <QueueOptionsMenu />
                 <Button
                   variant="ghost"
                   size="icon"

@@ -1,11 +1,11 @@
 import { useParams, useSearchParams } from "react-router-dom";
 import { Suspense, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useSetAtom, useAtom } from "jotai";
+import { useSetAtom } from "jotai";
 import { Radio, CircleHelp } from "lucide-react";
 import { useAuth } from "@/lib/hooks/use-auth";
 import { getClient } from "@/lib/api/client";
-import { startQueueAtom, endlessAutoplayAtom } from "@/lib/store/server-queue";
+import { startQueueAtom } from "@/lib/store/server-queue";
 import { DetailHeader } from "@/components/shared/detail-header";
 import { ActionBar } from "@/components/shared/action-bar";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -26,7 +26,6 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
 const RADIO_COLUMN_VISIBILITY: ColumnVisibility = {
   trackNumber: true,
   artist: true,
@@ -65,7 +64,6 @@ function SongRadioPageContent() {
           : "songRadio";
   const mix =
     kind === "daily" ? mixes.find((m) => m.id === seedSongId) : undefined;
-  const [auto, setAuto] = useAtom(endlessAutoplayAtom);
   const [level, setLevel] = useState(mix?.familiarity ?? 50);
   const familiarity = useDebounce(level, 250);
   const preview = useQuery({
@@ -170,19 +168,6 @@ function SongRadioPageContent() {
             <span>Familiar</span>
           </span>
         </label>
-        <label className="flex items-center gap-3 text-sm">
-          <Switch
-            checked={auto}
-            onCheckedChange={setAuto}
-            aria-label="Endless autoplay"
-          />
-          <span>
-            Endless autoplay
-            <span className="block text-xs text-muted-foreground">
-              Keep playing after any queue ends
-            </span>
-          </span>
-        </label>
       </div>
       <ActionBar
         onPlayAll={() => playRadio(0, false, seedSong?.id)}
@@ -194,6 +179,7 @@ function SongRadioPageContent() {
         {radioSongs.length > 0 ? (
           <>
             <SongListHeader
+              className="me-9"
               columnVisibility={RADIO_COLUMN_VISIBILITY}
               showIndex
               showCover
@@ -222,6 +208,7 @@ function SongRadioPageContent() {
                   <Dialog>
                     <DialogTrigger asChild>
                       <Button
+                        className="shrink-0"
                         size="icon"
                         variant="ghost"
                         title="Why this song?"
@@ -244,7 +231,11 @@ function SongRadioPageContent() {
                   </Dialog>
                 </div>
               )}
-              renderSkeleton={() => <SongRowSkeleton showCover showIndex />}
+              renderSkeleton={() => (
+                <div className="me-9">
+                  <SongRowSkeleton showCover showIndex />
+                </div>
+              )}
               getItemKey={(song) => song.id}
               estimateItemHeight={56}
             />

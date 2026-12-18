@@ -155,7 +155,7 @@ test.describe.serial("Queue Management", () => {
         ? route.fulfill({ status: 500, json: { error: "offline" } })
         : route.continue(),
     );
-    await panel.getByRole("button", { name: /^Clear/ }).click();
+    await panel.getByRole("button", { name: "Queue options" }).click();
     await page.getByRole("menuitem", { name: /clear all/i }).click();
     await expect(
       page.getByText("Failed to clear queue", { exact: true }),
@@ -262,7 +262,7 @@ test.describe.serial("Queue Management", () => {
     await playFilteredFlacTrack(page, "FLAC Track Two");
     await pausePlayback(page);
     const panel = await openQueuePanel(page);
-    await panel.getByRole("button", { name: /^Clear/ }).click();
+    await panel.getByRole("button", { name: "Queue options" }).click();
     await page.getByRole("menuitem", { name: /clear all/i }).click();
     await expect(panel.getByText("Your queue is empty")).toBeVisible();
     const restored = page.waitForResponse((r) =>
@@ -285,21 +285,14 @@ test.describe.serial("Queue Management", () => {
 
     const queuePanel = await openQueuePanel(page);
 
-    // Clear queue if needed
-    const clearButton = queuePanel.getByRole("button", { name: /^Clear/ });
-    if (await clearButton.isVisible({ timeout: 2000 }).catch(() => false)) {
-      await clearButton.click({ force: true });
-      const clearResponse = page.waitForResponse(
-        (response) =>
-          new URL(response.url()).pathname === "/api/queue" &&
-          response.request().method() === "DELETE",
-      );
-      await page
-        .getByRole("menuitem", { name: /clear all/i })
-        .click({ force: true });
-      expect((await clearResponse).ok()).toBe(true);
-    }
-
+    await queuePanel.getByRole("button", { name: "Queue options" }).click();
+    await expect(
+      page.getByRole("menuitemcheckbox", { name: "Endless autoplay" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("menuitem", { name: /clear all/i }),
+    ).toHaveCount(0);
+    await page.keyboard.press("Escape");
     await expect(
       queuePanel.getByRole("heading", { name: "Your queue is empty" }),
     ).toBeVisible({ timeout: 15000 });
@@ -346,7 +339,7 @@ test.describe.serial("Queue Management", () => {
     await expect(rows.nth(3)).toHaveAttribute("data-origin", "source");
     await expect(queuePanel.getByText("2 up next")).toHaveCount(0);
 
-    await queuePanel.getByRole("button", { name: /^Clear/ }).click();
+    await queuePanel.getByRole("button", { name: "Queue options" }).click();
     const clearUpNextResponse = page.waitForResponse(
       (response) =>
         new URL(response.url()).pathname === "/api/queue/up-next" &&

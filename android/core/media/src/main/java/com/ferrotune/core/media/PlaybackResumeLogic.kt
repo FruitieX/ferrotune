@@ -17,8 +17,8 @@ import androidx.media3.common.Player
  * Kept as a dependency-free object so the decision can be unit tested.
  */
 internal object PlaybackResumeLogic {
-    fun canExtend(index: Int, count: Int, repeat: String, owner: Boolean, offline: Boolean): Boolean =
-        count > 0 && index == count - 1 && repeat == "off" && owner && !offline
+    fun canExtend(index: Int, count: Int, repeat: String, owner: Boolean): Boolean =
+        count > 0 && index == count - 1 && repeat == "off" && owner
 
     /**
      * Whether an explicit play request needs to re-prepare the player rather

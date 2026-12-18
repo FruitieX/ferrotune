@@ -185,6 +185,17 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun endlessAutoplayIsOptInAndAppliesToTheRunningPlayer() = runTest {
+        val harness = Harness()
+        assertEquals(false, harness.viewModel.playbackSettings.value.endlessAutoplay)
+        for (enabled in listOf(true, false)) {
+            harness.viewModel.setEndlessAutoplay(enabled)
+            assertEquals(JsonPrimitive(enabled), harness.api.preferenceValues["endless-autoplay"])
+            assertEquals(enabled, harness.applier.applied.last().endlessAutoplay)
+        }
+    }
+
+    @Test
     fun `download setters persist preferences`() = runTest {
         val harness = Harness()
 

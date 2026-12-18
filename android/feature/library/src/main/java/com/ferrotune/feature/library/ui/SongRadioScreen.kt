@@ -1,18 +1,15 @@
 package com.ferrotune.feature.library.ui
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -52,6 +49,7 @@ import com.ferrotune.core.actions.SongSelectionTopBar
 import com.ferrotune.core.actions.rememberNowPlaying
 import com.ferrotune.core.actions.rememberSongMenuState
 import com.ferrotune.core.actions.rememberSongSelectionState
+import com.ferrotune.core.designsystem.components.TrackWithAction
 import com.ferrotune.core.designsystem.components.DetailActionBar
 import com.ferrotune.core.designsystem.components.DetailHeader
 import com.ferrotune.core.designsystem.components.DetailHero
@@ -77,7 +75,6 @@ fun SongRadioScreen(
     val songColumns = rememberSongColumnsState(SongListView.SONG_RADIO)
     val nowPlaying = rememberNowPlaying()
     val seed = state.matches.firstOrNull()?.song
-    val autoplay by viewModel.autoplay.collectAsStateWithLifecycle()
     var explanation by remember { mutableStateOf<RadioMatch?>(null) }
     var level by remember(state.familiarity) { mutableStateOf(state.familiarity.toFloat()) }
 
@@ -155,13 +152,6 @@ fun SongRadioScreen(
                             valueRange = 0f..100f,
                             modifier = Modifier.semantics { contentDescription = "Familiarity" },
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Endless autoplay after any queue", Modifier.weight(1f))
-                            Switch(
-                                checked = autoplay,
-                                onCheckedChange = viewModel::setAutoplay,
-                                modifier = Modifier.semantics { contentDescription = "Endless autoplay" })
-                        }
                     }
                 }
                 item(key = ACTION_BAR_ITEM_KEY) { actionBar() }
@@ -175,24 +165,25 @@ fun SongRadioScreen(
                     }
 
                     else -> {
-                        item(key = "columns") { SongColumnsHeader(songColumns) }
+                        item(key = "columns") {
+                            TrackWithAction { SongColumnsHeader(songColumns) }
+                        }
                         itemsIndexed(state.matches, key = { _, match -> match.song.id }) { index, match ->
                             val song = match.song
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.weight(1f)) {
-                                    SongListRow(
-                                        song = song,
-                                        nowPlaying = nowPlaying,
-                                        menu = songMenu,
-                                        selection = selection,
-                                        index = index + 1,
-                                        onPlay = { viewModel.play(song.id) },
-                                        columns = songColumns.visible,
-                                    )
-                                }
+                            TrackWithAction(action = {
                                 IconButton(onClick = { explanation = match }) {
                                     Icon(Icons.Filled.HelpOutline, contentDescription = "Why this song? ${song.title}")
                                 }
+                            }) {
+                                SongListRow(
+                                    song = song,
+                                    nowPlaying = nowPlaying,
+                                    menu = songMenu,
+                                    selection = selection,
+                                    index = index + 1,
+                                    onPlay = { viewModel.play(song.id) },
+                                    columns = songColumns.visible,
+                                )
                             }
                         }
                     }

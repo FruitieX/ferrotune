@@ -6,10 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.ferrotune.core.actions.UserMessages
 import com.ferrotune.core.media.PlaybackStarter
 import com.ferrotune.core.media.QueueStartSpec
-import com.ferrotune.core.media.PlaybackSettingsRepository
 import com.ferrotune.core.network.generated.QueueSourceRequest
 import com.ferrotune.core.network.generated.RadioMatch
-import com.ferrotune.core.network.mapState
 import com.ferrotune.feature.library.data.LibraryRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -34,7 +32,6 @@ class SongRadioViewModel @Inject constructor(
     private val repository: LibraryRepository,
     private val sessionStarter: PlaybackStarter,
     private val messages: UserMessages,
-    private val preferences: PlaybackSettingsRepository,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
     private val id: String = checkNotNull(savedStateHandle["songId"])
@@ -46,19 +43,10 @@ class SongRadioViewModel @Inject constructor(
     }
     private val state = MutableStateFlow(SongRadioUiState(initial, savedStateHandle["name"] ?: ""))
     val uiState = state.asStateFlow()
-    val autoplay = preferences.settings.mapState { it.endlessAutoplay }
     private var request: Job? = null
 
     init {
-        viewModelScope.launch { preferences.ensureLoaded() }
         load(initial)
-    }
-
-    fun setAutoplay(enabled: Boolean) {
-        viewModelScope.launch {
-            runCatching { preferences.setEndlessAutoplay(enabled) }
-                .onFailure { messages.failure("Could not update autoplay", it) }
-        }
     }
 
     private fun filters(level: Int) = mapOf("familiarity" to JsonPrimitive(level))

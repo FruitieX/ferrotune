@@ -37,7 +37,7 @@ import {
   type VirtualizedQueueDisplayHandle,
 } from "@/components/queue/virtualized-queue-display";
 import { QueueTools } from "./queue-tools";
-import { QueueClearMenu } from "@/components/queue/queue-clear-menu";
+import { QueueOptionsMenu } from "@/components/queue/queue-options-menu";
 
 const QUEUE_SIDEBAR_WIDTH = 360;
 
@@ -198,24 +198,22 @@ function QueuePanelBody({
         </h2>
         <div className="flex items-center gap-1">
           {queueState && queueState.totalCount > 0 && !isQueueLoading && (
-            <>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={handleJumpToNowPlaying}
-                    className="text-muted-foreground hover:text-foreground h-8 w-8"
-                    aria-label="Jump to now playing"
-                  >
-                    <ListStart className="w-4 h-4" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>Jump to now playing</TooltipContent>
-              </Tooltip>
-              <QueueClearMenu />
-            </>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={handleJumpToNowPlaying}
+                  className="text-muted-foreground hover:text-foreground h-8 w-8"
+                  aria-label="Jump to now playing"
+                >
+                  <ListStart className="w-4 h-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Jump to now playing</TooltipContent>
+            </Tooltip>
           )}
+          <QueueOptionsMenu />
           <Button
             variant="ghost"
             size="icon"

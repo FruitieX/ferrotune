@@ -51,6 +51,7 @@ fun homePlaylistChoiceLabel(choice: HomePlaylistChoice): String =
 fun homeSectionDescription(section: HomeSectionConfig): String = when (section.kind) {
     HomeSectionKind.CONTINUE_LISTENING -> "Recent albums, playlists, and generated sources"
     HomeSectionKind.MOST_PLAYED_RECENTLY -> "Tracks played most in a chosen recent period"
+    HomeSectionKind.DAILY_MIXES -> "Fresh finds, Daily blend and In rotation"
     HomeSectionKind.ON_THIS_DAY -> "Songs heard on this date in earlier years"
     HomeSectionKind.FORGOTTEN_ALBUMS -> "Albums last heard over 90 days ago"
     HomeSectionKind.HIDDEN_GEMS -> "Favorites and highly rated tracks with at most two plays"

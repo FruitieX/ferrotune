@@ -131,6 +131,37 @@ HTTP 200
 [Asserts]
 jsonpath "$.addedCount" == 0
 
+# Continuing a live queue must leave its source playlist intact.
+POST {{base_url}}/api/playlists
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{"name":"Autoplay source","entries":[{"songId":"{{song}}"}]}
+HTTP 200
+[Captures]
+playlist: jsonpath "$.playlistId"
+
+POST {{base_url}}/api/queue/start
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{"sessionId":"{{session}}","clientId":"radio","sourceType":"playlist","sourceId":"{{playlist}}"}
+HTTP 200
+[Captures]
+live: jsonpath "$.source.instanceId"
+
+POST {{base_url}}/api/queue/autoplay
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{"sessionId":"{{session}}","clientId":"radio","instanceId":"{{live}}","currentIndex":0,"songId":"{{song}}"}
+HTTP 200
+[Asserts]
+jsonpath "$.addedCount" > 0
+
+GET {{base_url}}/api/playlists/{{playlist}}/songs
+Authorization: Basic {{auth_basic}}
+HTTP 200
+[Asserts]
+jsonpath "$.totalEntries" == 1
+
 POST {{base_url}}/api/songs/{{song}}/like
 Authorization: Basic {{auth_basic}}
 HTTP 200

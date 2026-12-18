@@ -44,7 +44,7 @@ data class HomeSectionUi(
     val queueFilters: Map<String, JsonElement> = emptyMap(),
 ) {
     val isEmpty: Boolean
-        get() = songs.isEmpty() && albums.isEmpty() && entries.isEmpty()
+        get() = config.kind != HomeSectionKind.DAILY_MIXES && songs.isEmpty() && albums.isEmpty() && entries.isEmpty()
 }
 
 data class HomeUiState(
@@ -151,10 +151,12 @@ class HomeViewModel @Inject constructor(
         }
         val failure = results.firstNotNullOfOrNull { (_, result) -> result.exceptionOrNull() }
 
+        // The local mix shortcuts must not mask a failed library fetch.
+        val failed = failure != null && loaded.none { it.first.kind != HomeSectionKind.DAILY_MIXES }
         state.update {
             it.copy(
                 loading = false,
-                error = if (loaded.isEmpty() && sections.isNotEmpty()) {
+                error = if (failed) {
                     failure?.message ?: "Failed to load home"
                 } else {
                     null
@@ -163,7 +165,7 @@ class HomeViewModel @Inject constructor(
                 tiles = layoutRepository.tiles.value.map { tile ->
                     homeTilePresentation(tile, layoutRepository.sections.value)
                 },
-                sections = loaded.map { (section, data) ->
+                sections = if (failed) emptyList() else loaded.map { (section, data) ->
                     HomeSectionUi(
                         config = section,
                         songs = data.songs,

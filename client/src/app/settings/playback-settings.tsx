@@ -1,3 +1,4 @@
+import { endlessAutoplayAtom } from "@/lib/store/server-queue";
 import { useAtom } from "jotai";
 import { motion } from "motion/react";
 import { Volume2, Music2, ListMusic, Clock, Activity } from "lucide-react";
@@ -31,6 +32,7 @@ import {
 } from "@/components/ui/card";
 
 export function PlaybackSettings() {
+  const [auto, setAuto] = useAtom(endlessAutoplayAtom);
   const [applySearchTermsToQueue, setApplySearchTermsToQueue] = useAtom(
     applySearchTermsToQueueAtom,
   );
@@ -65,6 +67,23 @@ export function PlaybackSettings() {
           <CardDescription>Audio playback preferences</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
+          <div className="flex items-center justify-between gap-4">
+            <div className="space-y-1">
+              <label htmlFor="endless-autoplay" className="font-medium">
+                Endless autoplay
+              </label>
+              <p className="text-xs text-muted-foreground">
+                Keep playing suggested songs after any queue ends. Repeat and
+                sleep timers take priority.
+              </p>
+            </div>
+            <Switch
+              id="endless-autoplay"
+              checked={auto}
+              onCheckedChange={setAuto}
+            />
+          </div>
+          <Separator />
           {/* Queue search behavior */}
           <div className="flex items-center justify-between">
             <div className="space-y-1">

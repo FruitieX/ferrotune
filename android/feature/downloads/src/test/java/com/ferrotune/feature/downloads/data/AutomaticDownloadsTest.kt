@@ -61,7 +61,10 @@ class AutomaticDownloadsTest {
             DownloadSettingsRepository(testServerPreferences(api), engine),
         )
         local.syncAutomatic("test", policy)
-        val source = RoomOfflineQueueSource(local)
+        val source = RoomOfflineQueueSource(local) { setOf("recent") }
+        val candidates = source.autoplayCandidates(setOf("p-1"))
+        assertEquals("today", candidates?.window?.songs?.single()?.song?.id)
+        assertEquals(null, source.autoplayCandidates(setOf("p-1", "today")))
         assertEquals("p-1", source.offlineQueue("playlist", "p", null)!!.window.songs.single().song.id)
         assertEquals("recent", source.offlineQueue("history", null, null)!!.window.songs.single().song.id)
         assertEquals("today", source.offlineQueue("dailyRadio", "discover", null)!!.window.songs.single().song.id)

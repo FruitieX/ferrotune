@@ -1816,6 +1816,26 @@ export default function HomePage() {
     }
 
     switch (section.kind) {
+      case "dailyMixes":
+        return (
+          <section
+            key={section.id}
+            aria-label={sectionOption.label}
+            className="space-y-2 sm:space-y-4"
+          >
+            <SectionHeader
+              title={sectionOption.label}
+              icon={sectionOption.icon}
+              hasItems
+              isLoading={false}
+            />
+            <DailyMixes
+              itemWidth={itemWidth}
+              gap={itemGap}
+              paddingX={paddingX}
+            />
+          </section>
+        );
       case "continueListening":
         return (
           <section key={section.id} className="space-y-2 sm:space-y-4">
@@ -2293,7 +2313,6 @@ export default function HomePage() {
               onQueueAction={handleHomeTileQueueAction}
               onAccountAction={handleHomeTileAccountAction}
             />
-            <DailyMixes />
             {enabledHomeSections.map(renderHomeSection)}
             {shouldFetchOnlineHome &&
               rediscoverKinds.length > 0 &&

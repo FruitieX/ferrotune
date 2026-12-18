@@ -62,6 +62,7 @@ data class PlayerUiState(
     val cast: CastConnectionState = CastConnectionState(),
     val castStatus: CastMediaStatus? = null,
     val progressBarStyle: String = "waveform",
+    val endlessAutoplay: Boolean = false,
     val waveform: WaveformData = WaveformData(),
 )
 
@@ -178,7 +179,7 @@ class PlayerViewModel @Inject constructor(
         playbackSettingsRepository.settings,
         waveform,
     ) { state, settings, waveform ->
-        state.copy(progressBarStyle = settings.progressBarStyle, waveform = waveform)
+        state.copy(progressBarStyle = settings.progressBarStyle, endlessAutoplay = settings.endlessAutoplay, waveform = waveform)
     }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PlayerUiState())
@@ -282,6 +283,13 @@ class PlayerViewModel @Inject constructor(
     }
 
     private fun followedSessionId(): String? = repository.state.value.takeIf { it.isFollowing }?.sessionId
+
+    fun setEndlessAutoplay(enabled: Boolean) {
+        viewModelScope.launch {
+            runCatching { playbackSettingsRepository.setEndlessAutoplay(enabled) }
+                .onFailure { messages.failure("Could not update autoplay", it) }
+        }
+    }
 
     fun next() {
         if (castManager.state.value.isConnected) {
