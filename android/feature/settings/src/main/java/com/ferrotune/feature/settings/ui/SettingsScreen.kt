@@ -1,5 +1,6 @@
 package com.ferrotune.feature.settings.ui
 
+import com.ferrotune.core.designsystem.components.FerrotuneSwitch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -47,7 +48,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -488,7 +488,7 @@ private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onCheck
             Text(title, style = MaterialTheme.typography.bodyLarge)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        FerrotuneSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 

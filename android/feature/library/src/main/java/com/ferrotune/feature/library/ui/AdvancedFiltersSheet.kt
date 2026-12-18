@@ -1,5 +1,6 @@
 package com.ferrotune.feature.library.ui
 
+import com.ferrotune.core.designsystem.components.FerrotuneSwitch
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -37,7 +38,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
@@ -512,6 +512,6 @@ private fun SwitchField(label: String, checked: Boolean, onChange: (Boolean) -> 
     ) {
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(12.dp))
-        Switch(checked = checked, onCheckedChange = onChange)
+        FerrotuneSwitch(checked = checked, onCheckedChange = onChange)
     }
 }

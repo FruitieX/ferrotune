@@ -9,6 +9,12 @@ import com.ferrotune.core.network.generated.QueueSuccessResponse
 import com.ferrotune.core.testing.FakeFerrotuneApi
 
 internal class FakeQueueApi : FakeFerrotuneApi() {
+    var previewSession: String? = null
+    override suspend fun autoplayPreview(params: Map<String, String>): List<com.ferrotune.core.network.generated.SongResponse> {
+        previewSession = params["sessionId"]
+        return listOf(testSong("next"))
+    }
+
     var saved: Map<String, String>? = null
     var searched: Map<String, String>? = null
 

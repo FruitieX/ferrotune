@@ -1,3 +1,6 @@
+import { useQuery } from "@tanstack/react-query";
+import { getClient } from "@/lib/api/client";
+import { effectiveSessionIdAtom } from "@/lib/store/session";
 import { Link } from "react-router-dom";
 import {
   useState,
@@ -23,6 +26,7 @@ import { queueHistory, queuePosition } from "@/lib/queue/queue-history";
 import { queueDropLabel } from "@/lib/queue/queue-move";
 import { hapticTap } from "@/lib/utils/haptic";
 import {
+  endlessAutoplayAtom,
   serverQueueStateAtom,
   queueWindowAtom,
   isQueueLoadingAtom,
@@ -89,7 +93,73 @@ function QueueItemPlaceholder() {
   );
 }
 
-/** Section heading above the first row of the up-next or playlist block. */
+/** Only mounted as the end of the virtual list comes into range. */
+function AutoplayPreview({ tail }: { tail: string[] }) {
+  const session = useAtomValue(effectiveSessionIdAtom);
+  const state = useAtomValue(serverQueueStateAtom);
+  const enabled = useAtomValue(endlessAutoplayAtom);
+  const active = enabled && !!session && state?.repeatMode === "off";
+  const { data, isError, isPending, refetch } = useQuery({
+    queryKey: [
+      "autoplay-preview",
+      session,
+      state?.source.instanceId,
+      state?.totalCount,
+      state?.isShuffled,
+      tail,
+    ],
+    queryFn: () => getClient()!.autoplayPreview(session!),
+    enabled: active,
+    retry: false,
+    staleTime: 30000,
+    gcTime: 60000,
+  });
+  if (!active) return null;
+  return (
+    <section aria-label="Endless autoplay" className="px-2 pb-3">
+      <QueueSectionHeader label="Endless autoplay" />
+      {isError ? (
+        <button className="px-3 py-2 text-sm" onClick={() => void refetch()}>
+          Suggestions unavailable · Retry
+        </button>
+      ) : !data?.length ? (
+        <p className="px-3 py-2 text-xs text-muted-foreground">
+          {isPending ? "Finding suggestions…" : "No more suggestions"}
+        </p>
+      ) : (
+        <ol
+          className={
+            data.length > 4
+              ? "[mask-image:linear-gradient(to_bottom,black_55%,transparent)]"
+              : undefined
+          }
+        >
+          {data.slice(0, 4).map((song) => (
+            <li key={song.id} className="flex items-center gap-3 px-3 py-2">
+              <CoverImage
+                inlineData={song.coverArtData}
+                alt=""
+                colorSeed={song.album ?? undefined}
+                type="song"
+                size="sm"
+              />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium">{song.title}</p>
+                <p className="truncate text-xs text-muted-foreground">
+                  {song.artist}
+                </p>
+              </div>
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {formatDuration(song.duration)}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
 function QueueSectionHeader({ label }: { label: string }) {
   return (
     <div
@@ -1051,6 +1121,14 @@ export const VirtualizedQueueDisplay = forwardRef<
             );
           })}
         </div>
+        {virtualItems.at(-1)?.index === visibleCount - 1 && (
+          <AutoplayPreview
+            tail={Array.from(
+              { length: Math.min(20, totalCount) },
+              (_, i) => songsByPosition.get(totalCount - 1 - i)?.song.id ?? "",
+            )}
+          />
+        )}
       </div>
 
       {reorder.overlay}

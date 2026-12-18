@@ -1,5 +1,7 @@
 package com.ferrotune.feature.playlists.ui
 
+import androidx.compose.foundation.layout.imePadding
+import com.ferrotune.core.designsystem.components.FerrotuneSwitch
 import com.ferrotune.core.actions.SortOptions
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
@@ -74,7 +76,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -356,6 +357,7 @@ fun PlaylistDetailScreen(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
+                    .imePadding()
                     .padding(padding)
                     .onGloballyPositioned { coordinates ->
                         val bounds = coordinates.boundsInRoot()
@@ -827,7 +829,7 @@ private fun PlaylistEditDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Switch(checked = isPublic, onCheckedChange = { isPublic = it })
+                    FerrotuneSwitch(checked = isPublic, onCheckedChange = { isPublic = it })
                     Text("Public")
                 }
             }
@@ -885,7 +887,7 @@ private fun PlaylistSharesDialog(
                             )
                             if (shared) {
                                 Text("Edit", style = MaterialTheme.typography.bodySmall)
-                                Switch(
+                                FerrotuneSwitch(
                                     checked = state.shares[user.id] == true,
                                     onCheckedChange = {
                                         viewModel.setShareCanEdit(user.id, it)

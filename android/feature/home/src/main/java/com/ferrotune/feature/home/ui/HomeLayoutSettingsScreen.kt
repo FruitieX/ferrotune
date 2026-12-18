@@ -1,5 +1,6 @@
 package com.ferrotune.feature.home.ui
 
+import com.ferrotune.core.designsystem.components.FerrotuneSwitch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,7 +40,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -203,7 +203,7 @@ fun HomeLayoutSettingsScreen(
                                     label = label,
                                     description = homeSectionDescription(section),
                                 ) {
-                                    Switch(
+                                    FerrotuneSwitch(
                                         checked = section.enabled,
                                         onCheckedChange = { viewModel.setSectionEnabled(section.id, it) },
                                     )

@@ -1,5 +1,6 @@
 package com.ferrotune.feature.library.ui
 
+import androidx.compose.foundation.layout.imePadding
 import com.ferrotune.core.actions.SortOptions
 import com.ferrotune.core.network.sortFieldOf
 import com.ferrotune.core.network.apiValue
@@ -271,6 +272,7 @@ fun HistoryScreen(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
+                    .imePadding()
                     .padding(padding),
             ) {
                 item(key = "hero") {

@@ -148,6 +148,21 @@ HTTP 200
 [Captures]
 live: jsonpath "$.source.instanceId"
 
+GET {{base_url}}/api/queue/autoplay?sessionId={{session}}
+Authorization: Basic {{auth_basic}}
+HTTP 200
+[Captures]
+suggestion: jsonpath "$[0].id"
+[Asserts]
+jsonpath "$[0].id" != "{{song}}"
+
+GET {{base_url}}/api/queue?sessionId={{session}}
+Authorization: Basic {{auth_basic}}
+HTTP 200
+[Asserts]
+jsonpath "$.totalCount" == 1
+jsonpath "$.upNextCount" == 0
+
 POST {{base_url}}/api/queue/autoplay
 Authorization: Basic {{auth_basic}}
 Content-Type: application/json
@@ -155,6 +170,12 @@ Content-Type: application/json
 HTTP 200
 [Asserts]
 jsonpath "$.addedCount" > 0
+
+GET {{base_url}}/api/queue?sessionId={{session}}
+Authorization: Basic {{auth_basic}}
+HTTP 200
+[Asserts]
+jsonpath "$.window.songs[1].song.id" == "{{suggestion}}"
 
 GET {{base_url}}/api/playlists/{{playlist}}/songs
 Authorization: Basic {{auth_basic}}

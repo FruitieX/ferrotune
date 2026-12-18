@@ -64,6 +64,7 @@ import com.ferrotune.core.network.generated.FerrotuneStarredResponse
 import com.ferrotune.core.network.generated.GetPreferenceResponse
 import com.ferrotune.core.network.generated.GetQueueResponse
 import com.ferrotune.core.network.generated.QueueToolsResponse
+import com.ferrotune.core.network.generated.SongResponse
 import com.ferrotune.core.network.generated.HomeContinueListeningSection
 import com.ferrotune.core.network.generated.HomeForgottenFavoritesSection
 import com.ferrotune.core.network.generated.HomePageResponse
@@ -215,6 +216,7 @@ open class FakeFerrotuneApi(
         uploadedDiagnostics += sessionId to requestId
     }
 
+    override suspend fun autoplayPreview(params: Map<String, String>): List<SongResponse> = error("unused")
     override suspend fun queueTools(params: Map<String, String>): QueueToolsResponse = error("unused")
 
     override suspend fun saveQueuePlaylist(request: Map<String, String>): ImportPlaylistResponse = error("unused")

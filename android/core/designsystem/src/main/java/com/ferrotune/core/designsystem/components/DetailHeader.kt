@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -44,7 +43,7 @@ import androidx.compose.ui.unit.sp
 
 /**
  * Shared detail-screen header matching the web client's `DetailHeader`: an
- * optional floating back button (safe-area padded), a large artwork tile (or a
+ * optional floating back button (safe-area padded), an artwork tile (or a
  * gradient icon tile when [icon] is set and there is no cover), an uppercase
  * label, a bold title, and muted subtitle/metadata lines. Screens draw
  * [DetailBackdrop] behind it so the gradient reaches the status bar.
@@ -64,9 +63,9 @@ fun DetailHeader(
     seed: String? = null,
     icon: ImageVector? = null,
     iconGradient: List<Color>? = null,
-    iconSize: Dp = 80.dp,
+    iconSize: Dp = 48.dp,
     circularCover: Boolean = false,
-    coverSize: Dp = 192.dp,
+    coverSize: Dp = 112.dp,
     showBackButton: Boolean = false,
     onBack: (() -> Unit)? = null,
     onSubtitleClick: (() -> Unit)? = null,
@@ -115,115 +114,120 @@ fun DetailHeader(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 20.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (coverModel == null && icon != null) {
-                val tileShape = RoundedCornerShape(8.dp)
-                Box(
-                    modifier = Modifier
-                        .size(coverSize)
-                        .shadow(elevation = 24.dp, shape = tileShape)
-                        .clip(tileShape)
-                        .background(
-                            Brush.linearGradient(
-                                iconGradient ?: listOf(
-                                    MaterialTheme.colorScheme.primary,
-                                    MaterialTheme.colorScheme.primary,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                if (coverModel == null && icon != null) {
+                    val tileShape = RoundedCornerShape(8.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(coverSize)
+                            .shadow(elevation = 24.dp, shape = tileShape)
+                            .clip(tileShape)
+                            .background(
+                                Brush.linearGradient(
+                                    iconGradient ?: listOf(
+                                        MaterialTheme.colorScheme.primary,
+                                        MaterialTheme.colorScheme.primary,
+                                    ),
                                 ),
                             ),
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = title,
-                        tint = Color.White,
-                        modifier = Modifier.size(iconSize),
-                    )
-                }
-            } else {
-                var viewerOpen by remember { mutableStateOf(false) }
-                if (viewerOpen) {
-                    CoverViewer(
-                        model = fullCoverModel,
-                        fallbackModel = coverModel,
-                        contentDescription = title,
-                        onDismiss = { viewerOpen = false },
-                    )
-                }
-                CoverArt(
-                    model = coverModel,
-                    fallbackModel = coverFallbackModel,
-                    placeholder = coverPlaceholder,
-                    iconFraction = 0.33f,
-                    contentDescription = title,
-                    seed = seed ?: title,
-                    shape = if (circularCover) CircleShape else RoundedCornerShape(8.dp),
-                    modifier = Modifier
-                        .size(coverSize)
-                        .shadow(
-                            elevation = 24.dp,
-                            shape = if (circularCover) CircleShape else RoundedCornerShape(8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = title,
+                            tint = Color.White,
+                            modifier = Modifier.size(iconSize),
                         )
-                        .clip(if (circularCover) CircleShape else RoundedCornerShape(8.dp))
-                        .then(
-                            if (fullCoverModel != null) Modifier.clickable { viewerOpen = true } else Modifier,
-                        ),
-                )
-            }
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                if (!label.isNullOrBlank()) {
-                    Text(
-                        text = label.uppercase(),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
-                        letterSpacing = 0.7.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
+                    }
+                } else {
+                    var viewerOpen by remember { mutableStateOf(false) }
+                    if (viewerOpen) {
+                        CoverViewer(
+                            model = fullCoverModel,
+                            fallbackModel = coverModel,
+                            contentDescription = title,
+                            onDismiss = { viewerOpen = false },
+                        )
+                    }
+                    CoverArt(
+                        model = coverModel,
+                        fallbackModel = coverFallbackModel,
+                        placeholder = coverPlaceholder,
+                        iconFraction = 0.33f,
+                        contentDescription = title,
+                        seed = seed ?: title,
+                        shape = if (circularCover) CircleShape else RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .size(coverSize)
+                            .shadow(
+                                elevation = 24.dp,
+                                shape = if (circularCover) CircleShape else RoundedCornerShape(8.dp),
+                            )
+                            .clip(if (circularCover) CircleShape else RoundedCornerShape(8.dp))
+                            .then(
+                                if (fullCoverModel != null) Modifier.clickable { viewerOpen = true } else Modifier,
+                            ),
                     )
                 }
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.headlineLarge,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (!subtitle.isNullOrBlank()) {
-                    Spacer(Modifier.width(4.dp))
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (!label.isNullOrBlank()) {
+                        Text(
+                            text = label.uppercase(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 0.7.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Start,
+                        )
+                    }
                     Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = if (onSubtitleClick != null) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (onSubtitleClick != null) {
-                            MaterialTheme.colorScheme.onSurface
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = if (onSubtitleClick != null) {
-                            Modifier.clickable(onClick = onSubtitleClick)
-                        } else {
-                            Modifier
-                        },
-                    )
-                }
-                if (!meta.isNullOrBlank()) {
-                    Text(
-                        text = meta,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
+                        text = title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        textAlign = TextAlign.Start,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (onSubtitleClick != null) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (onSubtitleClick != null) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            textAlign = TextAlign.Start,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = if (onSubtitleClick != null) {
+                                Modifier.clickable(onClick = onSubtitleClick)
+                            } else {
+                                Modifier
+                            },
+                        )
+                    }
+                    if (!meta.isNullOrBlank()) {
+                        Text(
+                            text = meta,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Start,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
             if (badges != null) {

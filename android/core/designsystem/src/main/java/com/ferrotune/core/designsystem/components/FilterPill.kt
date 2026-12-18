@@ -1,5 +1,17 @@
 package com.ferrotune.core.designsystem.components
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -41,6 +53,16 @@ fun FilterPill(
     placeholder: String = "Filter...",
 ) {
     val focusManager = LocalFocusManager.current
+    val requester = remember { BringIntoViewRequester() }
+    var focused by remember { mutableStateOf(false) }
+    val density = LocalDensity.current
+    val keyboardHeight = WindowInsets.ime.getBottom(density)
+    // Keep room for results beneath the field as the keyboard opens.
+    LaunchedEffect(focused, keyboardHeight) {
+        if (focused && keyboardHeight > 0) {
+            requester.bringIntoView(Rect(0f, 0f, 1f, with(density) { 196.dp.toPx() }))
+        }
+    }
     Row(
         modifier = modifier
             .height(36.dp)
@@ -79,7 +101,10 @@ fun FilterPill(
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 onKeyboardAction = { focusManager.clearFocus() },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .bringIntoViewRequester(requester)
+                    .onFocusChanged { focused = it.isFocused },
             )
         }
         if (value.isNotEmpty()) {

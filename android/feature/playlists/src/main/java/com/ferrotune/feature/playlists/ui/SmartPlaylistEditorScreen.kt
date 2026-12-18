@@ -1,5 +1,6 @@
 package com.ferrotune.feature.playlists.ui
 
+import com.ferrotune.core.designsystem.components.FerrotuneSwitch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,7 +26,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -146,7 +146,7 @@ fun SmartPlaylistEditorScreen(
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Public")
-                    Switch(
+                    FerrotuneSwitch(
                         checked = state.isPublic,
                         onCheckedChange = viewModel::setPublic,
                         modifier = Modifier.padding(start = 8.dp),
@@ -320,7 +320,7 @@ private fun ConditionValueEditor(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Value")
-            Switch(
+            FerrotuneSwitch(
                 checked = draft.boolean,
                 onCheckedChange = { onDraftChange(draft.copy(boolean = it)) },
                 modifier = Modifier.padding(start = 8.dp),

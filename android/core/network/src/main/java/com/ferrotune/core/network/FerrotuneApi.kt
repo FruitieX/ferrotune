@@ -60,6 +60,7 @@ import com.ferrotune.core.network.generated.FerrotuneStarredResponse
 import com.ferrotune.core.network.generated.GetPreferenceResponse
 import com.ferrotune.core.network.generated.GetQueueResponse
 import com.ferrotune.core.network.generated.QueueToolsResponse
+import com.ferrotune.core.network.generated.SongResponse
 import com.ferrotune.core.network.generated.HomeContinueListeningSection
 import com.ferrotune.core.network.generated.HomeForgottenFavoritesSection
 import com.ferrotune.core.network.generated.HomePageResponse
@@ -187,6 +188,9 @@ interface FerrotuneApi {
         @Path("requestId") requestId: String,
         @Body gzippedBundle: RequestBody,
     )
+
+    @GET("api/queue/autoplay")
+    suspend fun autoplayPreview(@QueryMap params: Map<String, String>): List<SongResponse>
 
     @GET("api/queue/tools")
     suspend fun queueTools(@QueryMap params: Map<String, String>): QueueToolsResponse

@@ -655,6 +655,99 @@ async fn autoplay_allowed(
     )
 }
 
+#[derive(PartialEq)]
+struct AutoplayContext {
+    instance: Option<String>,
+    total: usize,
+    current: i64,
+    tail: Vec<String>,
+}
+
+async fn autoplay_context(
+    state: &AppState,
+    user: i64,
+    session: &str,
+) -> FerrotuneApiResult<Option<AutoplayContext>> {
+    let db = &state.database;
+    let ResolvedQueue {
+        queue,
+        source_total,
+        mut live,
+    } = require_queue(db, user, session).await?;
+    let layout = UpNextLayout::new(repo::queue::list_up_next_by_session(db, session).await?);
+    let total = layout.total(source_total);
+    if queue.repeat_mode != "off" || total == 0 || total >= MAX_QUEUE_SIZE {
+        return Ok(None);
+    }
+    let window = build_queue_window(
+        db,
+        state,
+        user,
+        session,
+        &queue,
+        live.as_mut(),
+        &layout,
+        source_total,
+        total.saturating_sub(20),
+        20,
+        None,
+    )
+    .await?;
+    let tail = window
+        .songs
+        .into_iter()
+        .map(|entry| entry.song.id)
+        .collect();
+    Ok(Some(AutoplayContext {
+        instance: queue.instance_id,
+        total,
+        current: queue.current_index,
+        tail,
+    }))
+}
+
+impl AutoplayContext {
+    async fn picks(&self, state: &AppState, user: i64) -> FerrotuneApiResult<Vec<Song>> {
+        let mut picks =
+            crate::api::radio::autoplay_songs(&state.database, user, &self.tail, self.total)
+                .await?;
+        picks.truncate(MAX_QUEUE_SIZE - self.total);
+        Ok(picks)
+    }
+}
+
+/// Read-only suggestions. They have no queue positions or editable entry IDs.
+pub async fn autoplay_preview(
+    user: FerrotuneAuthenticatedUser,
+    State(state): State<Arc<AppState>>,
+    Query(params): Query<SessionParams>,
+) -> FerrotuneApiResult<impl axum::response::IntoResponse> {
+    let session = require_session_id(params.session_id.as_deref())?;
+    let mut songs = vec![];
+    if let Some(context) = autoplay_context(&state, user.user_id, session).await? {
+        let picks = context.picks(&state, user.user_id).await?;
+        let items: Vec<_> = picks
+            .into_iter()
+            .take(5)
+            .enumerate()
+            .map(|(i, song)| (i, song.id.clone(), None, "source", song))
+            .collect();
+        let window = build_window_from_items(
+            &state.database,
+            user.user_id,
+            &items,
+            0,
+            Some(crate::thumbnails::ThumbnailSize::Small),
+        )
+        .await?;
+        songs = window.songs.into_iter().map(|entry| entry.song).collect();
+    }
+    Ok((
+        [(axum::http::header::CACHE_CONTROL, "private, no-store")],
+        Json(songs),
+    ))
+}
+
 /// Only an owner finishing the last track can extend a queue. Rank outside
 /// the edit lock, then verify the queue and ownership again before appending.
 pub async fn autoplay(
@@ -675,57 +768,34 @@ pub async fn autoplay(
     if !autoplay_allowed(&state, user.user_id, &request).await? {
         return Ok(unchanged());
     }
-    let filters = serde_json::json!({"count":25,"excludeSongIds":[request.song_id],"seed":request.current_index});
     let db = &state.database;
-    let picks = crate::api::radio::songs(
-        db,
-        user.user_id,
-        QueueSourceType::SongRadio,
-        Some(&request.song_id),
-        Some(&filters),
-    )
-    .await?;
     let session_id = &request.session_id;
+    let Some(context) = autoplay_context(&state, user.user_id, session_id).await? else {
+        return Ok(unchanged());
+    };
+    if context.instance.as_deref() != Some(&request.instance_id)
+        || context.current != request.current_index as i64
+        || request.current_index.checked_add(1) != Some(context.total)
+        || context.tail.last() != Some(&request.song_id)
+    {
+        return Ok(unchanged());
+    }
+    let picks = context.picks(&state, user.user_id).await?;
     let mut edit = state
         .session_manager
         .queue_history
         .lock(user.user_id, session_id)
         .await;
-    let ResolvedQueue {
-        queue,
-        source_total,
-        mut live,
-    } = require_queue(db, user.user_id, session_id).await?;
-    if queue.instance_id.as_deref() != Some(&request.instance_id)
-        || queue.repeat_mode != "off"
-        || queue.current_index != request.current_index as i64
-        || request.current_index.checked_add(1) != Some(source_total)
-        || repo::queue::count_up_next_by_session(db, session_id).await? != 0
+    if autoplay_context(&state, user.user_id, session_id)
+        .await?
+        .as_ref()
+        != Some(&context)
         || !autoplay_allowed(&state, user.user_id, &request).await?
     {
         return Ok(unchanged());
     }
-    let tail = build_queue_window(
-        db,
-        &state,
-        user.user_id,
-        session_id,
-        &queue,
-        live.as_mut(),
-        &UpNextLayout::default(),
-        source_total,
-        source_total.saturating_sub(20),
-        20,
-        None,
-    )
-    .await?;
-    if tail.songs.last().map(|e| &e.song.id) != Some(&request.song_id) {
-        return Ok(unchanged());
-    }
     let rows: Vec<_> = picks
         .into_iter()
-        .filter(|song| !tail.songs.iter().any(|e| e.song.id == song.id))
-        .take(10.min(MAX_QUEUE_SIZE.saturating_sub(source_total)))
         .enumerate()
         .map(|(i, song)| (uuid::Uuid::new_v4().to_string(), song.id, i as i64))
         .collect();
@@ -740,7 +810,7 @@ pub async fn autoplay(
         added_count: Some(rows.len()),
         undo_token: None,
         new_index: Some(request.current_index),
-        total_count: Some(source_total + rows.len()),
+        total_count: Some(context.total + rows.len()),
         up_next_count: Some(rows.len()),
     }))
 }

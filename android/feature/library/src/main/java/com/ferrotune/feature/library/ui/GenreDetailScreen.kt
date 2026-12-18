@@ -1,5 +1,6 @@
 package com.ferrotune.feature.library.ui
 
+import androidx.compose.foundation.layout.imePadding
 import com.ferrotune.core.actions.SortOptions
 import com.ferrotune.core.actions.SongColumnsSheet
 import com.ferrotune.core.actions.SongColumnsMenuRow
@@ -135,6 +136,7 @@ fun GenreDetailScreen(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
+                    .imePadding()
                     .padding(padding),
             ) {
                 item(key = "hero") {

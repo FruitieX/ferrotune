@@ -18,6 +18,8 @@ use ts_rs::TS;
 #[derive(Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 struct Options {
+    #[serde(skip)]
+    queue_seeds: HashSet<String>,
     count: usize,
     familiarity: u8,
     artist_spacing: usize,
@@ -31,6 +33,7 @@ struct Options {
 impl Default for Options {
     fn default() -> Self {
         Self {
+            queue_seeds: HashSet::new(),
             count: 100,
             familiarity: 50,
             artist_spacing: 2,
@@ -123,6 +126,36 @@ pub(super) async fn preview(
         [(header::CACHE_CONTROL, "private, no-store")],
         Json(RadioResponse { matches }),
     ))
+}
+
+/// Use the same queue context for suggestions and the eventual append.
+pub(super) async fn autoplay_songs(
+    db: &Database,
+    user: i64,
+    tail: &[String],
+    total: usize,
+) -> FerrotuneApiResult<Vec<Song>> {
+    let tracks = repo::radio::tracks(db, user).await?;
+    let options = Options {
+        queue_seeds: tail.iter().rev().take(5).cloned().collect(),
+        exclude_song_ids: tail.iter().cloned().collect(),
+        count: 10,
+        seed: total as i64,
+        ..Default::default()
+    };
+    let picks = tokio::task::spawn_blocking(move || {
+        rank(
+            tracks,
+            QueueSourceType::SongRadio,
+            "",
+            &options,
+            chrono::Utc::now().timestamp(),
+        )
+    })
+    .await
+    .map_err(|e| Error::Internal(e.to_string()))??;
+    let ids = picks.into_iter().map(|p| p.id).collect::<Vec<_>>();
+    Ok(repo::browse::get_songs_by_ids_for_user(db, &ids, user).await?)
 }
 
 pub(super) async fn songs(
@@ -235,6 +268,9 @@ fn rank(
     now: i64,
 ) -> Result<Vec<Pick>> {
     let is_seed = |t: &Track| match kind {
+        QueueSourceType::SongRadio if !options.queue_seeds.is_empty() => {
+            options.queue_seeds.contains(&t.id)
+        }
         QueueSourceType::SongRadio | QueueSourceType::DailyRadio => t.id == id,
         QueueSourceType::ArtistRadio => {
             t.artist_id == id || t.album_artist_id.as_deref() == Some(id)
@@ -277,8 +313,9 @@ fn rank(
         }
         if kind == QueueSourceType::SongRadio
             && !seed
-            && t.artist_id == seeds[0].artist_id
-            && t.title == seeds[0].title
+            && seeds
+                .iter()
+                .any(|seed| t.artist_id == seed.artist_id && t.title == seed.title)
         {
             continue;
         }
@@ -414,6 +451,32 @@ mod tests {
 
     fn ids(picks: &[Pick]) -> Vec<&str> {
         picks.iter().map(|p| p.id.as_str()).collect()
+    }
+
+    #[test]
+    fn autoplay_uses_multiple_queue_artists_without_replaying_the_tail() {
+        let options = Options {
+            queue_seeds: HashSet::from(["a".into(), "b".into()]),
+            exclude_song_ids: HashSet::from(["a".into(), "b".into(), "old".into()]),
+            ..Default::default()
+        };
+        let picks = rank(
+            vec![
+                track("old", "A"),
+                track("a", "A"),
+                track("b", "B"),
+                track("more-a", "A"),
+                track("more-b", "B"),
+                track("other", "C"),
+            ],
+            SongRadio,
+            "",
+            &options,
+            0,
+        )
+        .unwrap();
+        assert_eq!(ids(&picks).last(), Some(&"other"));
+        assert_eq!(picks.len(), 3);
     }
 
     #[test]

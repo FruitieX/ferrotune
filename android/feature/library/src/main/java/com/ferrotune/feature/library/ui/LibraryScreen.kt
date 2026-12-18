@@ -1,5 +1,6 @@
 package com.ferrotune.feature.library.ui
 
+import androidx.compose.foundation.layout.imePadding
 import com.ferrotune.core.actions.SortOptions
 import com.ferrotune.core.network.apiValue
 import com.ferrotune.core.actions.SongColumnsSheet
@@ -245,6 +246,7 @@ fun LibraryScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .imePadding()
                 .padding(padding),
         ) {
             when (state.tab) {

@@ -78,6 +78,16 @@ class QueueSheetViewModelTest {
     }
 
     @Test
+    fun autoplayPreviewUsesOnlyTheActiveQueueSource() = runBlocking {
+        val api = FakeQueueApi()
+        val model = viewModel(api)
+        assertTrue(model.autoplayPreview("stale", emptyList()).isEmpty())
+        assertNull(api.previewSession)
+        assertEquals("Song next", model.autoplayPreview("session", null).single().title)
+        assertEquals("session", api.previewSession)
+    }
+
+    @Test
     fun localQueueTakesPrecedenceOverAnOldSessionAndSupportsWindowFallback() {
         val tracks = listOf(TrackInfo("saved", "", "Track", "Sam", "Album", null, durationMs = 5000))
         val starter = starter()

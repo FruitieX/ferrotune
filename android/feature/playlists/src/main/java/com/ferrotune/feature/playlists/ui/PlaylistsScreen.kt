@@ -1,5 +1,6 @@
 package com.ferrotune.feature.playlists.ui
 
+import androidx.compose.foundation.layout.imePadding
 import com.ferrotune.core.actions.SortOptions
 import com.ferrotune.core.network.apiValue
 import com.ferrotune.core.network.generated.PlaylistsSortField
@@ -159,7 +160,7 @@ fun PlaylistsScreen(
     val gridState = rememberLazyGridState()
     val actionBarPinned by rememberActionBarPinned(gridState)
 
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(modifier = modifier.fillMaxSize().imePadding()) {
         // List mode is a one-column grid of rows (web grid/list toggle).
         val gutter = if (asList) 0.dp else 12.dp
         LazyVerticalGrid(

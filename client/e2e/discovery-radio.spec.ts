@@ -139,6 +139,8 @@ test("queue options and playback settings share endless autoplay", async ({
   await waitForPlayerReady(page);
   await pausePlayback(page);
   const panel = await openQueuePanel(page);
+  const preview = panel.getByRole("region", { name: "Endless autoplay" });
+  await expect(preview).toHaveCount(0);
   await panel.getByRole("button", { name: "Queue options" }).click();
   const option = page.getByRole("menuitemcheckbox", {
     name: "Endless autoplay",
@@ -154,11 +156,45 @@ test("queue options and playback settings share endless autoplay", async ({
     );
   await Promise.all([saved(true), option.click()]);
 
+  await expect(preview.getByRole("listitem").first()).toBeVisible();
+  await expect(panel.getByText("3 tracks", { exact: true })).toBeVisible();
   await page.goto("/settings");
   const toggle = page.getByRole("switch", { name: "Endless autoplay" });
   await expect(toggle).toBeChecked();
   await Promise.all([saved(false), toggle.click()]);
   await expect(toggle).not.toBeChecked();
+});
+
+test("autoplay fades the last preview rows when more songs are available", async ({
+  authenticatedPage: page,
+}) => {
+  await setServerPreference(page, "endless-autoplay", true);
+  await page.route("**/api/queue/autoplay?*", (route) =>
+    route.fulfill({
+      json: Array.from({ length: 5 }, (_, i) => ({
+        id: "pick-" + i,
+        title: "Suggestion " + i,
+        artist: "Sam",
+        duration: 120,
+      })),
+    }),
+  );
+  await page.reload();
+  await playFirstSong(page);
+  await waitForPlayerReady(page);
+  await pausePlayback(page);
+  const panel = await openQueuePanel(page);
+  const preview = panel.getByRole("region", { name: "Endless autoplay" });
+  await expect(preview.getByRole("listitem")).toHaveCount(4);
+  await expect(preview.getByRole("list")).toHaveCSS(
+    "mask-image",
+    /linear-gradient/,
+  );
+  await panel.getByRole("button", { name: "Queue options" }).click();
+  await page
+    .getByRole("menuitemcheckbox", { name: "Endless autoplay" })
+    .click();
+  await expect(preview).toHaveCount(0);
 });
 
 test("natural queue end continues with suggested songs when opted in", async ({

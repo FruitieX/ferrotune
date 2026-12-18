@@ -1,4 +1,5 @@
 import type {
+  Song,
   StartQueueResponse,
   GetQueueResponse,
   QueueSuccessResponse,
@@ -224,6 +225,12 @@ export const queue = defineDomain({
       method: "POST",
       body: JSON.stringify({ mode, sessionId }),
     });
+  },
+
+  async autoplayPreview(sessionId: string) {
+    return this.request<Song[]>(
+      buildEndpoint("/api/queue/autoplay", { sessionId }),
+    );
   },
 
   async queueTools(

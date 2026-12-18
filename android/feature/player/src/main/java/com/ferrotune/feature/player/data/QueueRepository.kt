@@ -64,6 +64,9 @@ class QueueRepository @Inject constructor(
             _historyStart.value = snapshot.historyStart
         }
 
+    suspend fun autoplayPreview(sessionId: String): List<SongResponse> =
+        apiProvider.requireApi().autoplayPreview(mapOf("sessionId" to sessionId))
+
     suspend fun tools(sessionId: String, query: String, offset: Int): QueueToolsResponse =
         apiProvider.requireApi().queueTools(
             mapOf("sessionId" to sessionId, "query" to query, "offset" to offset.toString()),

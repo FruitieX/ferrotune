@@ -1,5 +1,6 @@
 package com.ferrotune.feature.player
 
+import com.ferrotune.core.designsystem.components.FerrotuneSwitch
 import com.ferrotune.core.designsystem.components.TrackRow
 import com.ferrotune.core.designsystem.components.ListReorderState
 import com.ferrotune.core.designsystem.components.ReorderPreview
@@ -473,6 +474,11 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
                                     },
                                 )
                             }
+                            if (!unavailable && player.endlessAutoplay && state.repeatMode == "off") {
+                                item(key = "offline-autoplay") {
+                                    AutoplayPreview(viewModel, null, local)
+                                }
+                            }
                         }
                     } else if (entries.itemCount == 0) {
                         EmptyState(
@@ -643,7 +649,15 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
                                     }
                                 }
                                 entryRange(segmentStart, entries.itemCount)
-                                if (layout.entryRows == 0 || layout.firstShown + layout.entryRows <= state.currentIndex + 1) {
+                                if (player.endlessAutoplay && state.repeatMode == "off") {
+                                    item(key = "autoplay", contentType = "autoplay") {
+                                        val tail = (maxOf(0, entries.itemCount - 20) until entries.itemCount)
+                                            .map { entries.peek(it)?.entryId }
+                                        androidx.compose.runtime.key(state.sessionId, entries.itemCount, state.isShuffled, tail) {
+                                            AutoplayPreview(viewModel, state.sessionId, null)
+                                        }
+                                    }
+                                } else if (layout.entryRows == 0 || layout.firstShown + layout.entryRows <= state.currentIndex + 1) {
                                     item(key = "nothing-next", contentType = "nothing-next") {
                                         Text(
                                             text = "Nothing else in the queue",
@@ -776,7 +790,7 @@ private fun QueueHeader(
                 DropdownMenuItem(
                     text = { Text("Endless autoplay") },
                     trailingIcon = {
-                        androidx.compose.material3.Switch(checked = endlessAutoplay, onCheckedChange = null)
+                        FerrotuneSwitch(checked = endlessAutoplay, onCheckedChange = null)
                     },
                     onClick = {
                         menuOpen = false
