@@ -2,10 +2,16 @@ package com.ferrotune.feature.library.ui
 
 import androidx.lifecycle.SavedStateHandle
 import com.ferrotune.core.actions.UserMessages
-import com.ferrotune.core.network.generated.FerrotuneSimilarSongsResponse
-import com.ferrotune.core.network.generated.FerrotuneSongResponse
+import com.ferrotune.core.media.PlaybackSettings
+import com.ferrotune.core.media.PlaybackSettingsApplier
+import com.ferrotune.core.media.PlaybackSettingsRepository
+import com.ferrotune.core.network.generated.QueueSourceRequest
+import com.ferrotune.core.network.generated.RadioResponse
+import com.ferrotune.core.network.generated.RadioMatch
+import com.ferrotune.core.testing.testServerPreferences
+import kotlinx.serialization.json.JsonPrimitive
 import com.ferrotune.core.testing.FakeApiProvider
-import com.ferrotune.core.testing.FakeFerrotuneApi
+import com.ferrotune.core.testing.FakePreferencesApi
 import com.ferrotune.core.testing.FakePlaybackStarter
 import com.ferrotune.feature.library.data.LibraryRepository
 import com.ferrotune.feature.library.testSong
@@ -22,17 +28,11 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class SongRadioViewModelTest {
 
-    private class RadioApi : FakeFerrotuneApi() {
-        var requestedCount: Int? = null
-
-        override suspend fun song(id: String) = FerrotuneSongResponse(song = testSong(id))
-
-        // The server returns the seed among its picks now and then.
-        override suspend fun similarSongs(id: String, count: Int): FerrotuneSimilarSongsResponse {
-            requestedCount = count
-            return FerrotuneSimilarSongsResponse(
-                songs = listOf(testSong("a"), testSong(id), testSong("b"), testSong("c")),
-            )
+    private class RadioApi : FakePreferencesApi() {
+        lateinit var requested: QueueSourceRequest
+        override suspend fun radio(request: QueueSourceRequest): RadioResponse {
+            requested = request
+            return RadioResponse(listOf("seed", "a", "b", "c").map { RadioMatch(testSong(it), listOf("Similar sound")) })
         }
     }
 
@@ -46,11 +46,14 @@ class SongRadioViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun viewModel(api: RadioApi, starter: FakePlaybackStarter) = SongRadioViewModel(
+    private fun viewModel(api: RadioApi, starter: FakePlaybackStarter, kind: String = "song", id: String = "seed") = SongRadioViewModel(
         repository = LibraryRepository(FakeApiProvider(api)),
         sessionStarter = starter,
         messages = UserMessages(),
-        savedStateHandle = SavedStateHandle(mapOf("songId" to "seed")),
+        preferences = PlaybackSettingsRepository(testServerPreferences(api), object : PlaybackSettingsApplier {
+            override suspend fun applySettings(settings: PlaybackSettings) = Unit
+        }),
+        savedStateHandle = SavedStateHandle(mapOf("songId" to id, "kind" to kind)),
     )
 
     @Test
@@ -62,11 +65,33 @@ class SongRadioViewModelTest {
         viewModel.play(startSongId = "b")
 
         val spec = starter.specs.single()
-        assertEquals(99, api.requestedCount)
+        assertEquals(JsonPrimitive(50), api.requested.filters?.get("familiarity"))
         assertEquals("songRadio", spec.sourceType)
         assertEquals(listOf("seed", "a", "b", "c"), spec.songIds)
         assertEquals("b", spec.startSongId)
         assertEquals(2, spec.startIndex)
+    }
+
+    @Test
+    fun dailyMixAndCollectionSeedsPreserveControlsAndExplanations() {
+        for (kind in listOf("daily", "album", "artist")) {
+            val api = RadioApi()
+            val starter = FakePlaybackStarter()
+            val model = viewModel(api, starter, kind, "discover")
+            assertEquals(if (kind == "daily") 10 else 50, model.uiState.value.familiarity)
+            assertEquals(false, model.autoplay.value)
+            model.setAutoplay(true)
+            assertEquals(true, model.autoplay.value)
+            assertEquals(JsonPrimitive(true), api.preferenceValues["endless-autoplay"])
+            model.load(85)
+            assertEquals(listOf("Similar sound"), model.uiState.value.matches.first().reasons)
+            model.play()
+            val spec = starter.specs.single()
+            assertEquals("${kind}Radio", spec.sourceType)
+            assertEquals("discover", spec.sourceId)
+            assertEquals(JsonPrimitive(85), spec.filters["familiarity"])
+            assertEquals(api.requested.filters, spec.filters)
+        }
     }
 
     @Test

@@ -30,6 +30,16 @@ export function getQueueSourceHref(source: {
     case "playlist":
     case "smartPlaylist":
       return source.id ? getPlaylistDetailsHref(source.type, source.id) : null;
+    case "artistRadio":
+    case "albumRadio":
+    case "dailyRadio":
+      return source.id
+        ? "/radio/" +
+            source.type.slice(0, -5) +
+            "?id=" +
+            encodeURIComponent(source.id) +
+            (source.name ? "&name=" + encodeURIComponent(source.name) : "")
+        : null;
     case "songRadio":
       return source.id ? getSongRadioHref(source.id) : null;
     case "favorites":

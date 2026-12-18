@@ -35,6 +35,7 @@ class PlaybackSettingsRepository @Inject constructor(
                 ?: DEFAULT_TRANSCODING_ENABLED,
             transcodingBitrate = prefs.primitive("transcodingBitrate")?.intOrNull
                 ?: DEFAULT_TRANSCODING_BITRATE,
+            endlessAutoplay = prefs.primitive(KEY_AUTOPLAY)?.booleanOrNull ?: false,
             progressBarStyle = prefs.primitive("progress-bar-style")?.contentOrNull
                 ?: DEFAULT_PROGRESS_BAR_STYLE,
         )
@@ -80,6 +81,10 @@ class PlaybackSettingsRepository @Inject constructor(
         persist("transcodingBitrate", JsonPrimitive(bitRateKbps))
     }
 
+    suspend fun setEndlessAutoplay(enabled: Boolean) {
+        persist(KEY_AUTOPLAY, JsonPrimitive(enabled))
+    }
+
     suspend fun setProgressBarStyle(style: String) {
         persist("progress-bar-style", JsonPrimitive(style))
     }
@@ -99,6 +104,7 @@ class PlaybackSettingsRepository @Inject constructor(
         this[key] as? JsonPrimitive
 
     companion object {
+        private const val KEY_AUTOPLAY = "endless-autoplay"
         const val KEY_APPLY_SEARCH_TERMS = "apply-search-terms-to-queue"
         const val DEFAULT_REPLAY_GAIN_MODE = "computed"
         const val DEFAULT_REPLAY_GAIN_OFFSET = 0f

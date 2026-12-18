@@ -278,6 +278,7 @@ class PlaybackService : MediaSessionService() {
     private var isShuffled: Boolean = false
     private var repeatMode: String = "off"
     // Queue source info for scrobbling (so "Continue Listening" can show playlists)
+    private var queueInstanceId: String? = null
     private var queueSourceType: String? = null
     private var queueSourceId: String? = null
     private var queueSourceName: String? = null
@@ -1361,6 +1362,7 @@ class PlaybackService : MediaSessionService() {
         lastKnownGoodPositionMs = 0
         queue = emptyList()
         queueIndex = -1
+        queueInstanceId = null
         queueSourceType = null
         queueSourceName = null
         queueSourceId = null
@@ -1429,6 +1431,7 @@ class PlaybackService : MediaSessionService() {
         serverQueueIndex = 0
         queue = emptyList()
         queueIndex = -1
+        queueInstanceId = null
         queueSourceType = null
         queueSourceName = null
         queueSourceId = null
@@ -2302,6 +2305,7 @@ class PlaybackService : MediaSessionService() {
         queueSourceType = sourceType ?: response.sourceType
         queueSourceName = response.sourceName
         queueSourceId = sourceId ?: response.sourceId
+        queueInstanceId = response.instanceId
         serverTotalCount = response.totalCount
         serverQueueIndex = response.currentIndex
         this.isShuffled = response.isShuffled
@@ -2363,6 +2367,7 @@ class PlaybackService : MediaSessionService() {
             "queue window load target=$targetIndex",
             playbackIntentGenerationAtRequest,
         )
+        queueInstanceId = response.instanceId
         serverTotalCount = response.totalCount
         this.isShuffled = response.isShuffled
         this.repeatMode = response.repeatMode
@@ -2518,6 +2523,7 @@ class PlaybackService : MediaSessionService() {
      */
     private fun handlePrefetchResponse(response: GetQueueResponse) {
         isFetching = false
+        queueInstanceId = response.instanceId
         serverTotalCount = response.totalCount
 
         val sortedEntries = response.window.songs.sortedBy { it.position }
@@ -2562,6 +2568,32 @@ class PlaybackService : MediaSessionService() {
         if (newAheadEntries.isNotEmpty() || newBehindEntries.isNotEmpty()) {
             invalidateSessionExport()
         }
+    }
+
+    // Only natural ends reach here. Explicit skips, repeat, sleep and remote
+    // playback keep their normal semantics. A pause or handoff wins in flight.
+    private fun tryEndlessAutoplay(): Boolean {
+        if (!playbackSettings.endlessAutoplay) return false
+        val instance = queueInstanceId ?: return false
+        val song = currentTrack?.id ?: return false
+        val index = serverQueueIndex
+        if (!PlaybackResumeLogic.canExtend(index, serverTotalCount, repeatMode, nativeOwnsSession, isOfflinePlaybackQueue) ||
+            !player.playWhenReady || pausedForAudioOutputLoss) return false
+        val generation = queueLoadGeneration
+        val intent = playbackIntentGeneration
+        apiExecutor.execute {
+            val added = runCatching { apiClient.extendEndedQueue(instance, index, song) }
+                .onFailure { Log.w(TAG, "Autoplay unavailable", it) }.getOrDefault(0)
+            handler.post {
+                if (!playbackSettings.endlessAutoplay || generation != queueLoadGeneration || intent != playbackIntentGeneration ||
+                    !nativeOwnsSession || !player.playWhenReady || queueInstanceId != instance ||
+                    serverQueueIndex != index || currentTrack?.id != song || player.playbackState != Player.STATE_ENDED
+                ) return@post
+                if (added > 0) serverTotalCount = index + 1 + added
+                autonomousSkipNext()
+            }
+        }
+        return true
     }
 
     /**
@@ -2823,6 +2855,7 @@ class PlaybackService : MediaSessionService() {
         response: GetQueueResponse,
         targetIndex: Int,
     ) {
+        queueInstanceId = response.instanceId
         serverTotalCount = response.totalCount
         this.isShuffled = response.isShuffled
         this.repeatMode = response.repeatMode
@@ -5404,8 +5437,8 @@ class PlaybackService : MediaSessionService() {
                     Log.d(TAG, "STATE_ENDED: syncing serverQueueIndex from $serverQueueIndex to $lastServerPos")
                     serverQueueIndex = lastServerPos
                 }
-                // ExoPlayer ran out of loaded items, try to advance
-                autonomousSkipNext()
+                // A loaded window may end before the server queue does.
+                if (!tryEndlessAutoplay()) autonomousSkipNext()
                 handler.postDelayed(inactivityTimeoutRunnable, INACTIVITY_TIMEOUT_MS)
             }
         }

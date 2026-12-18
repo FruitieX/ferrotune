@@ -298,6 +298,7 @@ pub fn create_router(state: Arc<AppState>) -> Router {
         .route("/queue/start", post(queue::start_queue))
         .route("/queue", get(queue::get_queue).delete(queue::clear_queue))
         .route("/queue/current-window", get(queue::get_current_window))
+        .route("/queue/autoplay", post(queue::autoplay))
         .route("/queue/add", post(queue::add_to_queue))
         .route("/queue/up-next", delete(queue::clear_up_next))
         .route("/queue/{position}", delete(queue::remove_from_queue))

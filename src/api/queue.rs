@@ -2027,6 +2027,123 @@ pub async fn get_current_window(
     }))
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoplayRequest {
+    session_id: String,
+    client_id: String,
+    instance_id: String,
+    current_index: usize,
+    song_id: String,
+}
+
+async fn autoplay_allowed(
+    state: &AppState,
+    user: i64,
+    request: &AutoplayRequest,
+) -> FerrotuneApiResult<bool> {
+    Ok(
+        queries::get_session(&state.database, &request.session_id, user)
+            .await?
+            .and_then(|s| s.owner_client_id)
+            .as_deref()
+            == Some(request.client_id.as_str())
+            && repo::users::get_user_preference_value(&state.database, user, "endless-autoplay")
+                .await?
+                == Some(serde_json::Value::Bool(true)),
+    )
+}
+
+/// Only an owner finishing the last track can extend a queue. Rank outside
+/// the edit lock, then verify the queue and ownership again before appending.
+pub async fn autoplay(
+    user: FerrotuneAuthenticatedUser,
+    State(state): State<Arc<AppState>>,
+    Json(request): Json<AutoplayRequest>,
+) -> FerrotuneApiResult<Json<QueueSuccessResponse>> {
+    let unchanged = || {
+        Json(QueueSuccessResponse {
+            success: true,
+            added_count: Some(0),
+            undo_token: None,
+            new_index: None,
+            total_count: None,
+            up_next_count: None,
+        })
+    };
+    if !autoplay_allowed(&state, user.user_id, &request).await? {
+        return Ok(unchanged());
+    }
+    let filters = serde_json::json!({"count":25,"excludeSongIds":[request.song_id],"seed":request.current_index});
+    let db = &state.database;
+    let picks = super::radio::songs(
+        db,
+        user.user_id,
+        QueueSourceType::SongRadio,
+        Some(&request.song_id),
+        Some(&filters),
+    )
+    .await?;
+    let session_id = &request.session_id;
+    let mut edit = state
+        .session_manager
+        .queue_history
+        .lock(user.user_id, session_id)
+        .await;
+    let ResolvedQueue {
+        queue,
+        source_total,
+        mut live,
+    } = require_queue(db, user.user_id, session_id).await?;
+    if queue.instance_id.as_deref() != Some(&request.instance_id)
+        || queue.repeat_mode != "off"
+        || queue.current_index != request.current_index as i64
+        || request.current_index.checked_add(1) != Some(source_total)
+        || queries::count_up_next_by_session(db, session_id).await? != 0
+        || !autoplay_allowed(&state, user.user_id, &request).await?
+    {
+        return Ok(unchanged());
+    }
+    let tail = build_queue_window(
+        db,
+        &state,
+        user.user_id,
+        session_id,
+        &queue,
+        live.as_mut(),
+        &UpNextLayout::default(),
+        source_total,
+        source_total.saturating_sub(20),
+        20,
+        None,
+    )
+    .await?;
+    if tail.songs.last().map(|e| &e.song.id) != Some(&request.song_id) {
+        return Ok(unchanged());
+    }
+    let rows: Vec<_> = picks
+        .into_iter()
+        .filter(|song| !tail.songs.iter().any(|e| e.song.id == song.id))
+        .take(10.min(MAX_QUEUE_SIZE.saturating_sub(source_total)))
+        .enumerate()
+        .map(|(i, song)| (uuid::Uuid::new_v4().to_string(), song.id, i as i64))
+        .collect();
+    if rows.is_empty() {
+        return Ok(unchanged());
+    }
+    queries::insert_up_next_entries(db, user.user_id, session_id, &rows).await?;
+    edit.invalidate();
+    broadcast_position_updated(&state, session_id, &request.client_id).await;
+    Ok(Json(QueueSuccessResponse {
+        success: true,
+        added_count: Some(rows.len()),
+        undo_token: None,
+        new_index: Some(request.current_index),
+        total_count: Some(source_total + rows.len()),
+        up_next_count: Some(rows.len()),
+    }))
+}
+
 /// POST /api/queue/add - Add songs to the up-next queue
 ///
 /// `next` prepends the batch to the up-next list, `end` appends it. The
@@ -3551,7 +3668,10 @@ pub(crate) async fn materialize_queue_songs(
             )
             .await
         }
-        QueueSourceType::SongRadio | QueueSourceType::ArtistRadio | QueueSourceType::AlbumRadio => {
+        QueueSourceType::SongRadio
+        | QueueSourceType::ArtistRadio
+        | QueueSourceType::AlbumRadio
+        | QueueSourceType::DailyRadio => {
             super::radio::songs(database, user_id, source_type, source_id, filters).await
         }
         QueueSourceType::AlbumList => {

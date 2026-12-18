@@ -69,6 +69,9 @@ function QueueSourceIcon({
       return <User className={className} />;
     case "playlist":
       return <PlaylistIcon className={className} />;
+    case "artistRadio":
+    case "albumRadio":
+    case "dailyRadio":
     case "songRadio":
       return <Radio className={className} />;
     case "genre":

@@ -54,6 +54,8 @@ import com.ferrotune.core.network.generated.FerrotunePlayHistoryResponse
 import com.ferrotune.core.network.generated.FerrotuneRandomSongsResponse
 import com.ferrotune.core.network.generated.FerrotuneSearchResponse
 import com.ferrotune.core.network.generated.FerrotuneSimilarSongsResponse
+import com.ferrotune.core.network.generated.RadioResponse
+import com.ferrotune.core.network.generated.QueueSourceRequest
 import com.ferrotune.core.network.generated.FerrotuneSongResponse
 import com.ferrotune.core.network.generated.FerrotuneStarredResponse
 import com.ferrotune.core.network.generated.GetPreferenceResponse
@@ -268,6 +270,7 @@ open class FakeFerrotuneApi(
 
     override suspend fun song(id: String): FerrotuneSongResponse = error("unused")
     override suspend fun waveform(id: String): WaveformResponse = error("unused")
+    override suspend fun radio(request: QueueSourceRequest): RadioResponse = error("unused")
     override suspend fun similarSongs(id: String, count: Int): FerrotuneSimilarSongsResponse =
         error("unused")
 

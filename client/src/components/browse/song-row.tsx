@@ -319,7 +319,7 @@ export function SongRow({
         filters: queueSource.filters,
         sort: queueSource.sort,
         songIds:
-          queueSource.type === "songRadio" && queueSongs
+          queueSource.type.endsWith("Radio") && queueSongs
             ? queueSongs.map((queueSong) => queueSong.id)
             : undefined,
       });

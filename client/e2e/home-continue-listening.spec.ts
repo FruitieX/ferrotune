@@ -314,7 +314,9 @@ test.describe("Home continue listening", () => {
 
     await page.goto("/");
 
-    const headings = page.locator("section h2");
+    const headings = page
+      .locator("section h2")
+      .filter({ hasText: /Home (Smart|Playlist) Section/ });
     await expect(headings.nth(0)).toContainText(playlistName);
     await expect(headings.nth(1)).toContainText(smartPlaylistName);
 
@@ -764,24 +766,17 @@ test.describe("Home continue listening", () => {
     const seedSongTitle = `Radio Seed ${Date.now()}`;
     const radioName = `${seedSongTitle} Radio`;
 
-    await page.route(`**/api/songs/${seedSongId}/similar*`, async (route) => {
-      await route.fulfill({
+    await page.route("**/api/radio", (route) =>
+      route.fulfill({
         json: {
-          songs: [
+          matches: [
+            makeSong(seedSongId, seedSongTitle),
             makeSong("radio-similar-1", "Similar Song One"),
             makeSong("radio-similar-2", "Similar Song Two"),
-          ],
+          ].map((song) => ({ song, reasons: ["Similar sound"] })),
         },
-      });
-    });
-
-    await page.route(`**/api/songs/${seedSongId}`, async (route) => {
-      await route.fulfill({
-        json: {
-          song: makeSong(seedSongId, seedSongTitle),
-        },
-      });
-    });
+      }),
+    );
 
     await page.route("**/api/home*", async (route) => {
       const response = await route.fetch();

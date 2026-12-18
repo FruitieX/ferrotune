@@ -161,6 +161,19 @@ export function AlbumMenuItems({
         },
       )}
       <Separator />
+      {renderMenuItem(
+        { Item },
+        {
+          icon: Radio,
+          label: "Album Radio",
+          href:
+            "/radio/album?id=" +
+            encodeURIComponent(album.id) +
+            "&name=" +
+            encodeURIComponent(album.name + " Radio"),
+          onClick: handlers.onNavigate,
+        },
+      )}
       <PinMenuItem
         Item={Item}
         pin={{ type: "album", id: album.id, name: album.name }}
@@ -262,6 +275,18 @@ export function ArtistMenuItems({
         },
       )}
       <Separator />
+      {renderMenuItem(
+        { Item },
+        {
+          icon: Radio,
+          label: "Artist Radio",
+          href:
+            "/radio/artist?id=" +
+            encodeURIComponent(artist.id) +
+            "&name=" +
+            encodeURIComponent(artist.name + " Radio"),
+        },
+      )}
       <PinMenuItem
         Item={Item}
         pin={{ type: "artist", id: artist.id, name: artist.name }}
@@ -294,6 +319,8 @@ export interface SongMenuItemsCoreProps {
   handlers: {
     handlePlay?: () => void;
     handleStartRadio?: () => void;
+    radioHref?: string;
+    onNavigate?: () => void;
     handlePlayNext?: () => void;
     handleAddToQueue?: () => void;
     setAddToPlaylistOpen: (open: boolean) => void;
@@ -345,6 +372,16 @@ export function SongMenuItemsQueue({
               onClick: handlers.handleAddToQueue,
             },
           )}
+          {handlers.radioHref &&
+            renderMenuItem(
+              { Item },
+              {
+                icon: Radio,
+                label: "Open Song Radio",
+                href: handlers.radioHref,
+                onClick: handlers.onNavigate,
+              },
+            )}
           {handlers.handleStartRadio &&
             renderMenuItem(
               { Item },

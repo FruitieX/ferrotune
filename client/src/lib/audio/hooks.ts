@@ -39,6 +39,7 @@ import {
   nextSongAtom,
   isRestoringQueueAtom,
   goToNextAtom,
+  extendEndedQueueAtom,
   goToPreviousAtom,
   queueWindowAtom,
   playAtIndexAtom,
@@ -129,6 +130,7 @@ export function useAudioEngineInit() {
   const nextSong = useAtomValue(nextSongAtom);
   const isRestoringQueue = useAtomValue(isRestoringQueueAtom);
   const goToNext = useSetAtom(goToNextAtom);
+  const extendEndedQueue = useSetAtom(extendEndedQueueAtom);
   const goToPrevious = useSetAtom(goToPreviousAtom);
 
   const serverConnection = useAtomValue(serverConnectionAtom);
@@ -157,6 +159,7 @@ export function useAudioEngineInit() {
     setClippingState,
     invalidatePlayCountQueries,
     goToNext,
+    extendEndedQueue,
     goToPrevious,
     setServerQueueState,
     setQueueWindow,
@@ -176,6 +179,7 @@ export function useAudioEngineInit() {
       setClippingState,
       invalidatePlayCountQueries,
       goToNext,
+      extendEndedQueue,
       goToPrevious,
       setServerQueueState,
       setQueueWindow,

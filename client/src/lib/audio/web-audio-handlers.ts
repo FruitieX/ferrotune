@@ -189,6 +189,7 @@ export function createWebAudioHandlers({
         settersRef.current.setCurrentTime(0);
         settersRef.current.setPlaybackState("ended");
         invalidatePreBuffer();
+        void settersRef.current.extendEndedQueue();
         return;
       }
     }

@@ -1,3 +1,4 @@
+import { DailyMixes } from "@/components/shared/daily-mixes";
 import { LibraryPins } from "@/components/shared/library-pins";
 import { Link, useNavigate } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
@@ -2209,6 +2210,7 @@ export default function HomePage() {
               onQueueAction={handleHomeTileQueueAction}
               onAccountAction={handleHomeTileAccountAction}
             />
+            <DailyMixes />
             {enabledHomeSections.map(renderHomeSection)}
           </>
         )}

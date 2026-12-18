@@ -52,6 +52,8 @@ import com.ferrotune.core.network.generated.FerrotunePlayHistoryResponse
 import com.ferrotune.core.network.generated.FerrotuneRandomSongsResponse
 import com.ferrotune.core.network.generated.FerrotuneSearchResponse
 import com.ferrotune.core.network.generated.FerrotuneSimilarSongsResponse
+import com.ferrotune.core.network.generated.RadioResponse
+import com.ferrotune.core.network.generated.QueueSourceRequest
 import com.ferrotune.core.network.generated.FerrotuneSongResponse
 import com.ferrotune.core.network.generated.FerrotuneStarredResponse
 import com.ferrotune.core.network.generated.GetPreferenceResponse
@@ -194,6 +196,9 @@ interface FerrotuneApi {
 
     @POST("api/queue/start")
     suspend fun startQueue(@Body request: StartQueueRequest): StartQueueResponse
+
+    @POST("api/radio")
+    suspend fun radio(@Body request: QueueSourceRequest): RadioResponse
 
     @POST("api/queue/add")
     suspend fun addToQueue(@Body request: AddToQueueRequest): QueueSuccessResponse

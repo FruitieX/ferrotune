@@ -45,6 +45,7 @@ data class PlaybackSettings(
     val transcodingEnabled: Boolean = false,
     val transcodingBitrate: Int = 128,
     val progressBarStyle: String = "waveform",
+    val endlessAutoplay: Boolean = false,
 )
 
 /**
@@ -101,6 +102,7 @@ data class GetQueueResponse(
     val window: QueueWindow,
     /** Optimistic concurrency version — incremented on each queue mutation. */
     val version: Long = 0,
+    val instanceId: String? = null,
 )
 
 /**
@@ -417,6 +419,24 @@ class FerrotuneApiClient {
         return executeRequest(request) { body -> parseGetQueueResponse(JSONObject(body)) }
     }
 
+    /** The server checks the account opt-in, owner, queue instance and cursor. */
+    fun extendEndedQueue(instance: String, index: Int, song: String): Int {
+        val config = getConfig()
+        val json = JSONObject().apply {
+            put("sessionId", config.sessionId ?: return 0)
+            put("clientId", config.clientId ?: return 0)
+            put("instanceId", instance)
+            put("currentIndex", index)
+            put("songId", song)
+        }
+        val request = Request.Builder()
+            .url(buildApiUrl("/api/queue/autoplay"))
+            .post(json.toString().toRequestBody(JSON_MEDIA_TYPE))
+            .also { addAuthHeaders(it) }
+            .build()
+        return executeRequest(request) { JSONObject(it).optInt("addedCount", 0) }
+    }
+
     /**
      * POST /api/queue/position
      */
@@ -723,6 +743,7 @@ class FerrotuneApiClient {
         }
         val sourceJson = json.optJSONObject("source")
         return GetQueueResponse(
+            instanceId = sourceJson?.optNullableString("instanceId"),
             sourceType = sourceJson?.optNullableString("type")?.ifEmpty { null },
             sourceId = sourceJson?.optNullableString("id")?.ifEmpty { null },
             sourceName = sourceJson?.optNullableString("name")?.ifEmpty { null },

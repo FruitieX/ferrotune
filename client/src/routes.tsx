@@ -92,7 +92,7 @@ export function AppRouter() {
           <Route path="playlists/details" element={<PlaylistDetailsPage />} />
           <Route path="playlists/smart" element={<SmartPlaylistPage />} />
           <Route path="profile" element={<ProfilePage />} />
-          <Route path="radio/song" element={<SongRadioPage />} />
+          <Route path="radio/:kind" element={<SongRadioPage />} />
           <Route path="review" element={<ReviewPage />} />
           <Route path="search" element={<SearchPage />} />
           <Route path="settings" element={<SettingsPage />} />

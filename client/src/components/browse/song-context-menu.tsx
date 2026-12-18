@@ -1,3 +1,4 @@
+import { getSongRadioHref } from "@/lib/utils/source-links";
 import { useNavigate } from "react-router-dom";
 import { useState } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
@@ -803,6 +804,8 @@ export function SongContextMenu({
           handlers={{
             handlePlay,
             handleStartRadio,
+            radioHref: getSongRadioHref(song.id),
+            onNavigate,
             handlePlayNext,
             handleAddToQueue,
             setAddToPlaylistOpen: setSingleAddToPlaylistOpen,
@@ -1053,6 +1056,8 @@ export function SongDropdownMenu({
         handlers={{
           handlePlay,
           handleStartRadio,
+          radioHref: getSongRadioHref(song.id),
+          onNavigate,
           handlePlayNext,
           handleAddToQueue,
           setAddToPlaylistOpen,

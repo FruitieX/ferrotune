@@ -445,6 +445,7 @@ pub enum QueueSourceType {
     /// Personalized radio seeded by a track, artist or album.
     SongRadio,
     ArtistRadio,
+    DailyRadio,
     AlbumRadio,
     /// Album list - songs from albums matching a list type (newest, frequent, recent, random, etc.)
     AlbumList,
@@ -478,6 +479,7 @@ impl QueueSourceType {
             QueueSourceType::SmartPlaylist => "smartPlaylist",
             QueueSourceType::SongRadio => "songRadio",
             QueueSourceType::AlbumRadio => "albumRadio",
+            QueueSourceType::DailyRadio => "dailyRadio",
             QueueSourceType::ArtistRadio => "artistRadio",
             QueueSourceType::AlbumList => "albumList",
             QueueSourceType::ContinueListening => "continueListening",
@@ -508,6 +510,7 @@ impl std::str::FromStr for QueueSourceType {
             "directoryFlat" => Ok(QueueSourceType::DirectoryFlat),
             "songRadio" => Ok(QueueSourceType::SongRadio),
             "albumRadio" => Ok(QueueSourceType::AlbumRadio),
+            "dailyRadio" => Ok(QueueSourceType::DailyRadio),
             "artistRadio" => Ok(QueueSourceType::ArtistRadio),
             "albumList" => Ok(QueueSourceType::AlbumList),
             "continueListening" => Ok(QueueSourceType::ContinueListening),

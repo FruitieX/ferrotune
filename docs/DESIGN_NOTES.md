@@ -24,7 +24,7 @@ Non-obvious behaviour that has caused bugs before. Read the relevant section bef
 
 ## Personalized radio
 
-`POST /api/radio` previews a queue source. Send the same `sourceType`, `sourceId` and `filters` to `POST /api/queue/start` with the playback session ID. Valid types are `songRadio`, `artistRadio` and `albumRadio`. The preview returns `matches` in playback order, each with a `song` and a list of human-readable `reasons`. The existing song similarity endpoint remains acoustic-only.
+`POST /api/radio` previews a queue source. Send the same `sourceType`, `sourceId` and `filters` to `POST /api/queue/start` with the playback session ID. Valid types are `songRadio`, `artistRadio`, `albumRadio` and `dailyRadio`. The preview returns `matches` in playback order, each with a `song` and a list of human-readable `reasons`. The existing song similarity endpoint remains acoustic-only.
 
 ```json
 {
@@ -46,6 +46,10 @@ Non-obvious behaviour that has caused bugs before. Read the relevant section bef
 All filters are optional. The example shows the defaults. Request 1–200 songs. Familiarity runs from 0 (discovery) to 100 (familiar tracks). Scrobbles and non-skipped listens can represent the same play, so the larger count drives the play bonus. Likes and favorites add weight and skips reduce it. Acoustic ranking compares each candidate with up to eight analyzed seed tracks. Genre, artist and listening signals work without analysis. Changing the integer seed varies close matches. The same seed reproduces the order while the inputs are unchanged. Clients needing an exact snapshot can start with the preview's explicit song IDs.
 
 Artist spacing requests 0–10 intervening songs. When no eligible artist remains, the oldest spacing constraint relaxes first. Recent exclusion covers 0–3650 days of submitted scrobbles and listening sessions, including skips. Zero disables it. An explicit seed song opens its radio even if recently played. Album and artist radio open with an eligible seed track when possible. Folder access, disabled songs, shuffle exclusions and the three explicit exclusion lists always apply to recommendations. A radio can return fewer than the requested number of tracks.
+
+Daily mixes use `dailyRadio` with `sourceId` set to `discover`, `blend` or `familiar`. Familiarity defaults to 10, 50 and 90 respectively. The server picks an anchor using the account, mix and UTC day, preferring favorites, likes and tracks with more plays than skips. The anchor can be recent without appearing in the result. A new preview reflects changes to the library or listening history.
+
+With the account preference `endless-autoplay` enabled, the playback owner can call `POST /api/queue/autoplay` at natural queue end. It sends `sessionId`, `clientId`, `instanceId`, `currentIndex` and `songId`. The server checks ownership, preference, repeat mode, queue identity, cursor and pending Up Next entries before inserting up to ten recommendations. It excludes the last twenty queue entries. A zero `addedCount` ends playback. Clients skip the request for explicit Next presses and when a sleep timer stops playback.
 
 ## Library scanning and tagging
 

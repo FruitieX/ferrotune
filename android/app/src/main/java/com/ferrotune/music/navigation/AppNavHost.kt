@@ -102,7 +102,7 @@ object Routes {
     const val ALBUM = "album/{albumId}"
     const val ARTIST = "artist/{artistId}"
     const val GENRE = "genre/{genre}"
-    const val SONG_RADIO = "song_radio/{songId}"
+    const val SONG_RADIO = "song_radio/{kind}/{songId}?name={name}"
     const val PLAYLIST = "playlist/{playlistId}"
     const val SMART_PLAYLIST = "smart_playlist/{smartPlaylistId}"
     const val SMART_PLAYLIST_EDITOR = "smart_playlist_editor?smartPlaylistId={smartPlaylistId}"
@@ -121,7 +121,10 @@ object Routes {
 
     fun genre(genre: String) = "genre/${java.net.URLEncoder.encode(genre, "UTF-8")}"
 
-    fun songRadio(songId: String) = "song_radio/$songId"
+    fun radio(kind: String, id: String, name: String) =
+        "song_radio/$kind/${android.net.Uri.encode(id)}?name=${android.net.Uri.encode(name)}"
+
+    fun songRadio(songId: String) = radio("song", songId, "")
 
     fun playlist(playlistId: String) = "playlist/$playlistId"
 
@@ -398,7 +401,11 @@ private fun FerrotuneAppContent(
                 }
                 screen(
                     route = Routes.SONG_RADIO,
-                    arguments = listOf(navArgument("songId") { type = NavType.StringType }),
+                    arguments = listOf(
+                        navArgument("kind") { type = NavType.StringType },
+                        navArgument("songId") { type = NavType.StringType },
+                        navArgument("name") { type = NavType.StringType; defaultValue = "" },
+                    ),
                 ) {
                     SongRadioScreen(onBack = { navController.popBackStack() })
                 }

@@ -1,5 +1,22 @@
 package com.ferrotune.feature.library.ui
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.ferrotune.core.network.generated.RadioMatch
 import androidx.compose.material.icons.filled.ViewColumn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -46,7 +63,7 @@ import com.ferrotune.core.designsystem.components.formatTotalDuration
 import com.ferrotune.core.designsystem.components.inlineCoverModel
 import com.ferrotune.core.designsystem.theme.seedBackdropColor
 
-/** Web Song Radio page: the seed song header and the similar-songs queue. */
+/** Preview the exact list that will be queued. */
 @Composable
 fun SongRadioScreen(
     onBack: () -> Unit,
@@ -59,7 +76,10 @@ fun SongRadioScreen(
     val songMenu = rememberSongMenuState()
     val songColumns = rememberSongColumnsState(SongListView.SONG_RADIO)
     val nowPlaying = rememberNowPlaying()
-    val seed = state.seed
+    val seed = state.matches.firstOrNull()?.song
+    val autoplay by viewModel.autoplay.collectAsStateWithLifecycle()
+    var explanation by remember { mutableStateOf<RadioMatch?>(null) }
+    var level by remember(state.familiarity) { mutableStateOf(state.familiarity.toFloat()) }
 
     Scaffold(
         modifier = modifier,
@@ -69,7 +89,7 @@ fun SongRadioScreen(
                 SongSelectionTopBar(
                     selectedCount = selection.count,
                     onClose = selection::clear,
-                    onSelectAll = { selection.replace(state.similar.map { it.id }) },
+                    onSelectAll = { selection.replace(state.matches.map { it.song.id }) },
                 )
             }
         },
@@ -87,7 +107,7 @@ fun SongRadioScreen(
             DetailActionBar(
                 onPlayAll = { viewModel.play() },
                 onShuffle = { viewModel.play(shuffle = true) },
-                playEnabled = state.similar.isNotEmpty(),
+                playEnabled = state.matches.isNotEmpty(),
                 actions = {
                     Spacer(Modifier.weight(1f))
                     IconButton(onClick = songColumns::openPicker) {
@@ -108,11 +128,11 @@ fun SongRadioScreen(
                 item(key = "hero") {
                     DetailHero(backdropColor = seedBackdropColor(seed?.title.orEmpty())) {
                         DetailHeader(
-                            title = seed?.let { "${it.title} Radio" }.orEmpty(),
+                            title = state.title,
                             label = "Radio",
-                            subtitle = seed?.let { "Based on ${it.title} by ${it.artist}" },
-                            meta = state.similar.takeIf { it.isNotEmpty() }?.let { similar ->
-                                "${formatCount(similar.size, "song")} • ${formatTotalDuration(similar.sumOf { it.duration })}"
+                            subtitle = seed?.let { "Starts with ${it.title} by ${it.artist}" },
+                            meta = state.matches.takeIf { it.isNotEmpty() }?.let { similar ->
+                                "${formatCount(similar.size, "song")} • ${formatTotalDuration(similar.sumOf { it.song.duration })}"
                             },
                             seed = seed?.album ?: seed?.title,
                             coverModel = inlineCoverModel(seed?.coverArtData),
@@ -122,26 +142,58 @@ fun SongRadioScreen(
                         )
                     }
                 }
+                item(key = "radio-controls") {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                        Text("Familiarity · ${level.toInt()}%")
+                        Slider(
+                            value = level,
+                            onValueChange = { level = it },
+                            onValueChangeFinished = {
+                                selection.clear()
+                                viewModel.load(level.toInt())
+                            },
+                            valueRange = 0f..100f,
+                            modifier = Modifier.semantics { contentDescription = "Familiarity" },
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Endless autoplay after any queue", Modifier.weight(1f))
+                            Switch(
+                                checked = autoplay,
+                                onCheckedChange = viewModel::setAutoplay,
+                                modifier = Modifier.semantics { contentDescription = "Endless autoplay" })
+                        }
+                    }
+                }
                 item(key = ACTION_BAR_ITEM_KEY) { actionBar() }
                 when {
                     state.loading -> item(key = "loading") { MediaRowSkeletonList(count = 8) }
-                    state.error != null -> item(key = "error") { ErrorState(message = state.error!!) }
-                    state.similar.isEmpty() -> item(key = "empty") {
+                    state.error != null -> item(key = "error") {
+                        ErrorState(message = state.error!!, onRetry = { viewModel.load(state.familiarity) })
+                    }
+                    state.matches.isEmpty() -> item(key = "empty") {
                         EmptyState("No similar songs available", icon = Icons.Filled.Radio)
                     }
 
                     else -> {
                         item(key = "columns") { SongColumnsHeader(songColumns) }
-                        itemsIndexed(state.similar, key = { _, song -> song.id }) { index, song ->
-                            SongListRow(
-                                song = song,
-                                nowPlaying = nowPlaying,
-                                menu = songMenu,
-                                selection = selection,
-                                index = index + 1,
-                                onPlay = { viewModel.play(song.id) },
-                                columns = songColumns.visible,
-                            )
+                        itemsIndexed(state.matches, key = { _, match -> match.song.id }) { index, match ->
+                            val song = match.song
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.weight(1f)) {
+                                    SongListRow(
+                                        song = song,
+                                        nowPlaying = nowPlaying,
+                                        menu = songMenu,
+                                        selection = selection,
+                                        index = index + 1,
+                                        onPlay = { viewModel.play(song.id) },
+                                        columns = songColumns.visible,
+                                    )
+                                }
+                                IconButton(onClick = { explanation = match }) {
+                                    Icon(Icons.Filled.HelpOutline, contentDescription = "Why this song? ${song.title}")
+                                }
+                            }
                         }
                     }
                 }
@@ -150,6 +202,14 @@ fun SongRadioScreen(
         }
     }
 
+    explanation?.let { match ->
+        AlertDialog(
+            onDismissRequest = { explanation = null },
+            title = { Text("Why this song?") },
+            text = { Text(match.song.title + "\n\n" + match.reasons.joinToString("\n")) },
+            confirmButton = { TextButton(onClick = { explanation = null }) { Text("Close") } },
+        )
+    }
     SongColumnsSheet(songColumns)
     SongMenuSheet(
         state = songMenu,

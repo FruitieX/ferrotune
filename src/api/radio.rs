@@ -149,20 +149,55 @@ async fn generate(
 ) -> Result<Vec<Pick>> {
     if !matches!(
         kind,
-        QueueSourceType::SongRadio | QueueSourceType::ArtistRadio | QueueSourceType::AlbumRadio
+        QueueSourceType::SongRadio
+            | QueueSourceType::ArtistRadio
+            | QueueSourceType::AlbumRadio
+            | QueueSourceType::DailyRadio
     ) {
         return Err(Error::InvalidRequest(
-            "Expected songRadio, artistRadio or albumRadio".into(),
+            "Expected songRadio, artistRadio, albumRadio or dailyRadio".into(),
         ));
     }
     let id = id
         .filter(|s| !s.trim().is_empty())
         .ok_or_else(|| Error::InvalidRequest("Radio sourceId required".into()))?
         .to_owned();
-    let options = Options::parse(filters)?;
+    let mut options = Options::parse(filters)?;
+    if kind == QueueSourceType::DailyRadio {
+        let default = match id.as_str() {
+            "discover" => 10,
+            "blend" => 50,
+            "familiar" => 90,
+            _ => return Err(Error::InvalidRequest("Unknown daily mix".into())),
+        };
+        if filters.and_then(|f| f.get("familiarity")).is_none() {
+            options.familiarity = default;
+        }
+    }
     let tracks = repo::radio::tracks(db, user).await?;
     tokio::task::spawn_blocking(move || {
-        rank(tracks, kind, &id, &options, chrono::Utc::now().timestamp())
+        let now = chrono::Utc::now().timestamp();
+        if kind == QueueSourceType::DailyRadio {
+            // Rotate the anchor at midnight UTC for all devices. Prefer a liked
+            // or often-played reference, even if it is too recent to recommend.
+            options.seed = now.div_euclid(86400) * 100 + i64::from(id.as_bytes()[0]);
+            let Some(anchor) = tracks
+                .iter()
+                .filter(|t| !options.excludes(t))
+                .max_by_key(|t| {
+                    let key = format!("{user}:{}:{}", options.seed, t.id);
+                    (
+                        t.likes > 0 || t.favorite || t.plays.max(t.listens) > t.skips,
+                        *blake3::hash(key.as_bytes()).as_bytes(),
+                    )
+                })
+            else {
+                return Ok(Vec::new());
+            };
+            let anchor = anchor.id.clone();
+            return rank(tracks, kind, &anchor, &options, now);
+        }
+        rank(tracks, kind, &id, &options, now)
     })
     .await
     .map_err(|e| Error::Internal(e.to_string()))?
@@ -200,7 +235,7 @@ fn rank(
     now: i64,
 ) -> Result<Vec<Pick>> {
     let is_seed = |t: &Track| match kind {
-        QueueSourceType::SongRadio => t.id == id,
+        QueueSourceType::SongRadio | QueueSourceType::DailyRadio => t.id == id,
         QueueSourceType::ArtistRadio => {
             t.artist_id == id || t.album_artist_id.as_deref() == Some(id)
         }
@@ -252,6 +287,7 @@ fn rank(
         if seed {
             reasons.push(match kind {
                 QueueSourceType::SongRadio => "Seed song",
+                QueueSourceType::DailyRadio => "Today’s mix inspiration",
                 QueueSourceType::AlbumRadio => "From the seed album",
                 _ => "By the seed artist",
             });
@@ -329,7 +365,10 @@ fn rank(
     });
     // Keep the best version of each recording. Prioritize a seed track even
     // when an alternate release of that recording scored higher.
-    if let Some(first) = candidates.iter().position(|c| c.seed) {
+    if let Some(first) = candidates
+        .iter()
+        .position(|c| c.seed && kind != QueueSourceType::DailyRadio)
+    {
         candidates[..=first].rotate_right(1);
     }
     let mut seen = HashSet::new();

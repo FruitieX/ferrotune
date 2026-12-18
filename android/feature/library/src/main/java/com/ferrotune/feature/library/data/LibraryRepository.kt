@@ -20,6 +20,8 @@ import com.ferrotune.core.network.generated.FerrotuneArtistResponse
 import com.ferrotune.core.network.generated.FerrotunePlayHistoryEntry
 import com.ferrotune.core.network.generated.FerrotuneSearchContent
 import com.ferrotune.core.network.generated.FerrotuneSimilarSongsResponse
+import com.ferrotune.core.network.generated.RadioResponse
+import com.ferrotune.core.network.generated.QueueSourceRequest
 import com.ferrotune.core.network.generated.FerrotuneSongResponse
 import com.ferrotune.core.network.generated.GenreResponse
 import com.ferrotune.core.network.generated.GetDirectoryPagedParams
@@ -224,6 +226,8 @@ class LibraryRepository @Inject constructor(
         sortDir: SortDir? = null,
     ): List<GenreResponse> =
         apiProvider.requireApi().genres(filter, sort?.apiValue, sortDir?.apiValue).genres.genre
+
+    suspend fun radio(request: QueueSourceRequest): RadioResponse = apiProvider.requireApi().radio(request)
 
     suspend fun similarSongs(songId: String, count: Int = 99): FerrotuneSimilarSongsResponse =
         apiProvider.requireApi().similarSongs(songId, count)

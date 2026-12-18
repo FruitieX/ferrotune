@@ -13,6 +13,7 @@
  */
 
 import { atom, type Atom, type Getter, type Setter } from "jotai";
+import { atomWithServerStorage } from "./server-storage";
 import { toast } from "sonner";
 import type {
   Song,
@@ -77,6 +78,9 @@ export type QueueSourceType =
   | "directory"
   | "directoryFlat"
   | "songRadio"
+  | "artistRadio"
+  | "albumRadio"
+  | "dailyRadio"
   | "albumList"
   | "continueListening"
   | "forgottenFavorites"
@@ -872,6 +876,62 @@ export const goToNextAtom = atom(null, async (get, set) => {
     console.error("Failed to go to next track:", error);
   } finally {
     set(isQueueOperationPendingAtom, false);
+  }
+});
+
+export const endlessAutoplayAtom = atomWithServerStorage(
+  "endless-autoplay",
+  false,
+);
+
+export const extendEndedQueueAtom = atom(null, async (get, set) => {
+  const client = getClient(),
+    state = get(serverQueueStateAtom),
+    song = get(currentSongAtom);
+  const session = get(effectiveSessionIdAtom),
+    owner = get(clientIdAtom);
+  if (
+    !client ||
+    !state ||
+    !session ||
+    !song ||
+    !owner ||
+    !get(endlessAutoplayAtom) ||
+    state.repeatMode !== "off" ||
+    state.currentIndex + 1 !== state.totalCount
+  )
+    return;
+  try {
+    const result = await client.autoplay(
+      session,
+      owner,
+      state.source.instanceId,
+      state.currentIndex,
+      song.id,
+    );
+    const current = get(serverQueueStateAtom);
+    if (
+      !result.addedCount ||
+      !result.totalCount ||
+      !current ||
+      !isCurrentSession(get, session) ||
+      current.source.instanceId !== state.source.instanceId ||
+      current.currentIndex !== state.currentIndex ||
+      get(currentSongAtom)?.id !== song.id ||
+      get(playbackStateAtom) !== "ended" ||
+      !get(endlessAutoplayAtom) ||
+      get(ownerClientIdAtom) !== owner ||
+      current.repeatMode !== "off"
+    )
+      return;
+    set(serverQueueStateAtom, {
+      ...current,
+      totalCount: result.totalCount,
+      upNextCount: result.addedCount,
+    });
+    await set(goToNextAtom);
+  } catch (error) {
+    console.debug("Autoplay unavailable", error);
   }
 });
 

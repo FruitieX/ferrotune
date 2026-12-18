@@ -61,6 +61,76 @@ jsonpath "$.window.songs[0].song.id" == "{{first}}"
 jsonpath "$.window.songs[1].song.id" == "{{second}}"
 jsonpath "$.window.songs[2].song.id" == "{{third}}"
 
+POST {{base_url}}/api/radio
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{"sourceType":"dailyRadio","sourceId":"discover","filters":{"count":3}}
+HTTP 200
+[Captures]
+mix: jsonpath "$.matches[0].song.id"
+
+POST {{base_url}}/api/radio
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{"sourceType":"dailyRadio","sourceId":"discover","filters":{"count":3}}
+HTTP 200
+[Asserts]
+jsonpath "$.matches[0].song.id" == "{{mix}}"
+
+POST {{base_url}}/api/queue/start
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{"sessionId":"{{session}}","clientId":"radio","sourceType":"other","songIds":["{{song}}"]}
+HTTP 200
+[Captures]
+instance: jsonpath "$.source.instanceId"
+
+POST {{base_url}}/api/queue/autoplay
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{"sessionId":"{{session}}","clientId":"radio","instanceId":"{{instance}}","currentIndex":0,"songId":"{{song}}"}
+HTTP 200
+[Asserts]
+jsonpath "$.addedCount" == 0
+
+PUT {{base_url}}/api/preferences/endless-autoplay
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{"value":true}
+HTTP 200
+
+POST {{base_url}}/api/queue/autoplay
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{"sessionId":"{{session}}","clientId":"other","instanceId":"{{instance}}","currentIndex":0,"songId":"{{song}}"}
+HTTP 200
+[Asserts]
+jsonpath "$.addedCount" == 0
+
+POST {{base_url}}/api/queue/autoplay
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{"sessionId":"{{session}}","clientId":"radio","instanceId":"stale","currentIndex":0,"songId":"{{song}}"}
+HTTP 200
+[Asserts]
+jsonpath "$.addedCount" == 0
+
+POST {{base_url}}/api/queue/autoplay
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{"sessionId":"{{session}}","clientId":"radio","instanceId":"{{instance}}","currentIndex":0,"songId":"{{song}}"}
+HTTP 200
+[Asserts]
+jsonpath "$.addedCount" > 0
+
+POST {{base_url}}/api/queue/autoplay
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{"sessionId":"{{session}}","clientId":"radio","instanceId":"{{instance}}","currentIndex":0,"songId":"{{song}}"}
+HTTP 200
+[Asserts]
+jsonpath "$.addedCount" == 0
+
 POST {{base_url}}/api/songs/{{song}}/like
 Authorization: Basic {{auth_basic}}
 HTTP 200

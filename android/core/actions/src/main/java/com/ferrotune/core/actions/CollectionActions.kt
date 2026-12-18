@@ -1,6 +1,7 @@
 package com.ferrotune.core.actions
 
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Radio
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ferrotune.core.network.LibraryPin
 import androidx.compose.material.icons.Icons
@@ -202,6 +203,12 @@ fun CollectionMenuSheet(
                     viewModel.resolveSongIds(target, actions::addToPlaylist)
                 },
             )
+            if (target.sourceType == CollectionSource.ARTIST || target.sourceType == CollectionSource.ALBUM) {
+                val kind = target.sourceType
+                add(MediaAction(label = if (kind == CollectionSource.ARTIST) "Artist Radio" else "Album Radio", icon = Icons.Filled.Radio) {
+                    actions.openRadio(kind, target.sourceId, "${target.name ?: kind} Radio")
+                })
+            }
             if (target.sourceType in setOf(CollectionSource.ALBUM, CollectionSource.ARTIST, CollectionSource.PLAYLIST, CollectionSource.SMART_PLAYLIST)) {
                 add(MediaAction(
                     label = if (pins.any(pin::matches)) "Unpin from Home" else "Pin to Home",

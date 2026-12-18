@@ -47,6 +47,8 @@ private class AppMediaActions(
 
     override fun openGenre(genre: String) = navigate(Routes.genre(genre))
 
+    override fun openRadio(kind: String, id: String, name: String) = navigate(Routes.radio(kind, id, name))
+
     override fun openSongRadio(songId: String) = navigate(Routes.songRadio(songId))
 
     override fun openPlaylist(playlistId: String) = navigate(Routes.playlist(playlistId))

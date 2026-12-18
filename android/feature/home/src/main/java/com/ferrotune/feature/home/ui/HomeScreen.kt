@@ -193,6 +193,19 @@ fun HomeScreen(
                         )
                     }
                 }
+                if (!state.offline) {
+                    item(key = "daily-mixes") {
+                        Text("Daily mixes", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp))
+                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(listOf("discover" to "Fresh finds", "blend" to "Daily blend", "familiar" to "In rotation")) { (id, name) ->
+                                androidx.compose.material3.AssistChip(
+                                    onClick = { actions.openRadio("daily", id, name) },
+                                    label = { Text(name) },
+                                )
+                            }
+                        }
+                    }
+                }
                 state.sections.forEach { section ->
                     if (section.isEmpty) return@forEach
                     item(key = "header-${section.config.id}") {

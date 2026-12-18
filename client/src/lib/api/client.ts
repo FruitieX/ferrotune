@@ -557,6 +557,39 @@ export class FerrotuneClient {
     );
   }
 
+  async radio(sourceType: string, sourceId: string, familiarity: number) {
+    return this.request<import("./generated/RadioResponse").RadioResponse>(
+      "/api/radio",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          sourceType,
+          sourceId,
+          filters: { familiarity },
+        }),
+      },
+    );
+  }
+
+  async autoplay(
+    sessionId: string,
+    clientId: string,
+    instanceId: string,
+    currentIndex: number,
+    songId: string,
+  ) {
+    return this.request<QueueSuccessResponse>("/api/queue/autoplay", {
+      method: "POST",
+      body: JSON.stringify({
+        sessionId,
+        clientId,
+        instanceId,
+        currentIndex,
+        songId,
+      }),
+    });
+  }
+
   async getSimilarSongs(
     id: string,
     params: { count?: number } = {},

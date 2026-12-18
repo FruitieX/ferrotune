@@ -54,6 +54,7 @@ export interface EngineSetters {
   ) => void;
   invalidatePlayCountQueries: () => void;
   goToNext: () => void;
+  extendEndedQueue: () => Promise<void>;
   goToPrevious: () => void;
   setServerQueueState: (
     updater:

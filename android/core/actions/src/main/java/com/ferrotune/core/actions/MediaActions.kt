@@ -17,6 +17,8 @@ interface MediaActions {
 
     fun openGenre(genre: String)
 
+    fun openRadio(kind: String, id: String, name: String)
+
     fun openSongRadio(songId: String)
 
     fun openPlaylist(playlistId: String)
@@ -40,6 +42,8 @@ object NoOpMediaActions : MediaActions {
     override fun openArtist(artistId: String) = Unit
 
     override fun openGenre(genre: String) = Unit
+
+    override fun openRadio(kind: String, id: String, name: String) = Unit
 
     override fun openSongRadio(songId: String) = Unit
 
@@ -73,6 +77,8 @@ private class ClosingMediaActions(
     override fun openArtist(artistId: String) = close().also { delegate.openArtist(artistId) }
 
     override fun openGenre(genre: String) = close().also { delegate.openGenre(genre) }
+
+    override fun openRadio(kind: String, id: String, name: String) = close().also { delegate.openRadio(kind, id, name) }
 
     override fun openSongRadio(songId: String) = close().also { delegate.openSongRadio(songId) }
 
