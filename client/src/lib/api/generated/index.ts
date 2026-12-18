@@ -201,6 +201,8 @@ export type { RecentPlaylistsResponse } from './RecentPlaylistsResponse';
 export type { RecycleBinParams } from './RecycleBinParams';
 export type { RecycleBinResponse } from './RecycleBinResponse';
 export type { RecycleBinSong } from './RecycleBinSong';
+export type { RediscoverResponse } from './RediscoverResponse';
+export type { RediscoverSection } from './RediscoverSection';
 export type { RemovePlaylistSongsRequest } from './RemovePlaylistSongsRequest';
 export type { RemoveTracksRequest } from './RemoveTracksRequest';
 export type { RenameEntry } from './RenameEntry';

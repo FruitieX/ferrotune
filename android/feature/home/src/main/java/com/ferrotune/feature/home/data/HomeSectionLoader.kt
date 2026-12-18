@@ -29,6 +29,15 @@ data class HomeSectionData(
 class HomeSectionLoader @Inject constructor(
     private val repository: HomeRepository,
 ) {
+    suspend fun rediscover(kinds: List<HomeSectionKind>): Map<String, HomeSectionData> =
+        repository.rediscover(kinds).sections.associate {
+            it.kind to HomeSectionData(
+                songs = it.songs,
+                albums = it.albums,
+                total = (it.songs.size + it.albums.size).toLong(),
+            )
+        }
+
     /**
      * One page of [section]. [sort] is the section page's chosen order; Home
      * itself shows each section's own. Pages after the first pass the first
@@ -52,6 +61,15 @@ class HomeSectionLoader @Inject constructor(
             sort = sort,
             offset = offset,
         ).let { HomeSectionData(songs = it.song, total = it.total) }
+
+        HomeSectionKind.ON_THIS_DAY,
+        HomeSectionKind.FORGOTTEN_ALBUMS,
+        HomeSectionKind.HIDDEN_GEMS,
+        HomeSectionKind.DEEP_CUTS,
+        HomeSectionKind.HEAVY_ROTATION,
+        HomeSectionKind.REDISCOVER_GENRE,
+        HomeSectionKind.FINISH_ALBUM,
+        HomeSectionKind.NEVER_PLAYED -> rediscover(listOf(section.kind)).getValue(section.kind.apiValue)
 
         HomeSectionKind.MOST_LIKED -> repository.mostLiked(size = size, sort = sort, offset = offset).let {
             HomeSectionData(songs = it.song, total = it.total)

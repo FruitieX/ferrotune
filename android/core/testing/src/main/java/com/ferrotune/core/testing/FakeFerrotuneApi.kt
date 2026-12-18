@@ -28,6 +28,7 @@ import com.ferrotune.core.network.dto.UpdateFolderRequest
 import com.ferrotune.core.network.dto.UpdateQueuePositionRequest
 import com.ferrotune.core.network.generated.PlaylistBrowseResponse
 import com.ferrotune.core.network.generated.ManagedHistoryEntriesResponse
+import com.ferrotune.core.network.generated.RediscoverResponse
 import com.ferrotune.core.network.generated.MostLikedResponse
 import com.ferrotune.core.network.generated.PingResponse
 import com.ferrotune.core.network.generated.AddPlaylistSongsRequest
@@ -298,6 +299,8 @@ open class FakeFerrotuneApi(
     override suspend fun mostPlayedRecently(
         params: Map<String, String>,
     ): MostPlayedRecentlyResponse = error("unused")
+
+    override suspend fun rediscover(sections: String) = RediscoverResponse(emptyList())
 
     override suspend fun mostLiked(params: Map<String, String>): MostLikedResponse = error("unused")
 

@@ -23,6 +23,9 @@ import javax.inject.Singleton
 class HomeRepository @Inject constructor(
     private val apiProvider: FerrotuneApiProvider,
 ) {
+    suspend fun rediscover(kinds: List<HomeSectionKind>) =
+        apiProvider.requireApi().rediscover(kinds.joinToString(",") { it.apiValue })
+
     suspend fun continueListening(
         size: Long = DEFAULT_SECTION_SIZE,
         sort: ViewSortConfig? = null,

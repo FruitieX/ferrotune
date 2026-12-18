@@ -51,6 +51,21 @@ Daily mixes use `dailyRadio` with `sourceId` set to `discover`, `blend` or `fami
 
 With the account preference `endless-autoplay` enabled, the playback owner can call `POST /api/queue/autoplay` at natural queue end. It sends `sessionId`, `clientId`, `instanceId`, `currentIndex` and `songId`. The server checks ownership, preference, repeat mode, queue identity, cursor and pending Up Next entries before inserting up to ten recommendations. It excludes the last twenty queue entries. A zero `addedCount` ends playback. Clients skip the request for explicit Next presses and when a sleep timer stops playback.
 
+## Rediscover on Home
+
+Web and Android request enabled sections together with `GET /api/home/rediscover?sections=onThisDay,neverPlayed`. Omitting `sections` selects all eight. A queue with `sourceType=rediscover` and the section key as `sourceId` rebuilds the selection against current listening history and folder access. Disabled songs, shuffle exclusions and deleted tracks stay out. Play counts use the higher of submitted scrobbles and positive, non-skipped listening sessions. Song lists return up to 40 tracks with ties rotated daily in UTC, except for album continuation.
+
+| Section key | Selection |
+| --- | --- |
+| `onThisDay` | Same UTC month and day in earlier years, most recent anniversary first |
+| `forgottenAlbums` | Up to 20 albums last heard more than 90 days ago, oldest first |
+| `hiddenGems` | Favorites or ratings of at least four stars with at most two plays |
+| `deepCuts` | At most one play on an album where another song has at least three |
+| `heavyRotation` | At least two plays in the last seven days, most played first |
+| `rediscoverGenre` | The least recently heard genre with no plays in 30 days |
+| `finishAlbum` | The most recent incomplete album heard in 30 days, up to 200 tracks after the last heard song in disc and track order, skipping those heard within 24 hours of that play |
+| `neverPlayed` | No recorded plays |
+
 ## Library scanning and tagging
 
 - **Albums are keyed by (album name, `ALBUMARTIST`)**, read in `src/scanner.rs`. Without `ALBUMARTIST` the scanner falls back to the per-track artist, so compilations and soundtracks split into one album per track artist. Fix the tags; do not special-case the scanner.

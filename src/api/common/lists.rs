@@ -369,6 +369,28 @@ pub async fn get_album_list_logic(
         }
     };
 
+    let album_responses = album_responses(
+        database,
+        user_id,
+        albums,
+        inline_image_size,
+        recent_played_map,
+    )
+    .await?;
+    Ok(AlbumListResult {
+        albums: album_responses,
+        total,
+        seed: result_seed,
+    })
+}
+
+pub(crate) async fn album_responses(
+    database: &crate::db::Database,
+    user_id: i64,
+    albums: Vec<crate::db::models::Album>,
+    inline_image_size: Option<ThumbnailSize>,
+    recent_played_map: std::collections::HashMap<String, DateTime<Utc>>,
+) -> crate::error::Result<Vec<AlbumResponse>> {
     let album_ids: Vec<String> = albums.iter().map(|a| a.id.clone()).collect();
     let starred_map = get_starred_map(database, user_id, ItemType::Album, &album_ids).await?;
     let ratings_map = get_ratings_map(database, user_id, ItemType::Album, &album_ids).await?;
@@ -407,11 +429,7 @@ pub async fn get_album_list_logic(
         })
         .collect();
 
-    Ok(AlbumListResult {
-        albums: album_responses,
-        total,
-        seed: result_seed,
-    })
+    Ok(album_responses)
 }
 
 pub async fn get_random_songs_logic(

@@ -20,7 +20,71 @@ export const homeSectionHrefs = {
   similarTracks: "/home/similar-tracks",
 };
 
+export const REDISCOVER_SECTIONS = [
+  {
+    kind: "onThisDay",
+    id: "on-this-day",
+    label: "On this day",
+    description: "Songs heard on this date in earlier years",
+    icon: History,
+  },
+  {
+    kind: "forgottenAlbums",
+    id: "forgotten-albums",
+    label: "Forgotten albums",
+    description: "Albums last heard over 90 days ago",
+    icon: Clock,
+  },
+  {
+    kind: "hiddenGems",
+    id: "hidden-gems",
+    label: "Hidden gems",
+    description: "Favorites and highly rated tracks with at most two plays",
+    icon: HeartPlus,
+  },
+  {
+    kind: "deepCuts",
+    id: "deep-cuts",
+    label: "Deep cuts",
+    description: "Rarely played tracks from albums with a repeat favorite",
+    icon: AudioLines,
+  },
+  {
+    kind: "heavyRotation",
+    id: "heavy-rotation",
+    label: "Heavy rotation",
+    description: "Tracks heard at least twice in the past week",
+    icon: TrendingUp,
+  },
+  {
+    kind: "rediscoverGenre",
+    id: "rediscover-genre",
+    label: "Rediscover a genre",
+    description: "Songs from a genre last heard over a month ago",
+    icon: Sparkles,
+  },
+  {
+    kind: "finishAlbum",
+    id: "finish-album",
+    label: "Finish an album",
+    description: "Continue a recently started album in track order",
+    icon: Play,
+  },
+  {
+    kind: "neverPlayed",
+    id: "never-played",
+    label: "Never played",
+    description: "Unheard songs from your library",
+    icon: Sparkles,
+  },
+] as const;
+export type RediscoverKind = (typeof REDISCOVER_SECTIONS)[number]["kind"];
+export function isRediscoverKind(kind: string): kind is RediscoverKind {
+  return REDISCOVER_SECTIONS.some((s) => s.kind === kind);
+}
+
 export type HomeSectionKind =
+  | RediscoverKind
   | "continueListening"
   | "mostPlayedRecently"
   | "mostLiked"
@@ -130,6 +194,10 @@ export const HOME_SECTION_OPTIONS: HomeSectionOption[] = [
     description: "Albums ordered by last played time",
     icon: History,
   },
+  ...REDISCOVER_SECTIONS.map((s) => ({
+    ...s,
+    href: "/home/rediscover/" + s.kind,
+  })),
   {
     kind: "playlistSongs",
     label: "Playlist Songs",
@@ -163,6 +231,7 @@ export const DEFAULT_HOME_SECTIONS: HomeSectionConfig[] = [
     topAlbumsDays: DEFAULT_TOP_ALBUMS_DAYS,
   },
   { id: "recent-albums", kind: "recentAlbums", enabled: false },
+  ...REDISCOVER_SECTIONS.map(({ id, kind }) => ({ id, kind, enabled: true })),
 ];
 
 const homeSectionKinds: readonly string[] = HOME_SECTION_OPTIONS.map(

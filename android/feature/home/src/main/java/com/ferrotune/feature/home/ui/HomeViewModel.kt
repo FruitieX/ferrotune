@@ -127,10 +127,20 @@ class HomeViewModel @Inject constructor(
             .filter { it.kind != HomeSectionKind.PLAYLIST_SONGS || it.isPlaylistConfigured }
 
         val results = coroutineScope {
+            val kinds = sections.map { it.kind }.filter { it.rediscoverId != null }
+            val batch = async {
+                runCatching { if (kinds.isEmpty()) emptyMap() else sectionLoader.rediscover(kinds) }
+            }
             sections
                 .map { section ->
                     async {
-                        section to runCatching { sectionLoader.load(section) }
+                        section to runCatching {
+                            if (section.kind.rediscoverId != null) {
+                                batch.await().getOrThrow().getValue(section.kind.apiValue)
+                            } else {
+                                sectionLoader.load(section)
+                            }
+                        }
                     }
                 }
                 .awaitAll()

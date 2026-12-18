@@ -56,6 +56,7 @@ import type {
   AuthUrlTokenResponse,
   ForgottenFavoritesResponse,
   MostPlayedRecentlyResponse,
+  RediscoverResponse,
   MostLikedResponse,
   SongLikeResponse,
 } from "./types";
@@ -698,6 +699,12 @@ export class FerrotuneClient {
   ): Promise<MostPlayedRecentlyResponse> {
     const endpoint = buildEndpoint("/api/songs/most-played-recently", params);
     return this.request<MostPlayedRecentlyResponse>(endpoint);
+  }
+
+  async rediscover(sections: string[]) {
+    return this.request<RediscoverResponse>(
+      buildEndpoint("/api/home/rediscover", { sections: sections.join(",") }),
+    );
   }
 
   /** The user's liked songs, most likes first. */

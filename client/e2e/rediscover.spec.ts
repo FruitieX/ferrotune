@@ -1,0 +1,103 @@
+import { test, expect, resetState, loginForSession } from "./fixtures";
+import { setServerPreference } from "./app-helpers";
+
+test("Rediscover opens Never played and queues the displayed order", async ({
+  authenticatedPage: page,
+  server,
+}) => {
+  await resetState(page, server);
+  await setServerPreference(page, "home-sections-v1", [
+    { id: "never-played", kind: "neverPlayed", enabled: true },
+  ]);
+  await page.goto("/");
+  const heading = page.getByRole("heading", { name: "Never played" });
+  await expect(heading).toBeVisible();
+  const response = page.waitForResponse((r) =>
+    r.url().endsWith("/api/home/rediscover?sections=neverPlayed"),
+  );
+  await heading.getByRole("link").click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Never played" }),
+  ).toBeVisible();
+  const songs = (await (await response).json()).sections[0].songs;
+  await expect(
+    page.getByText(songs[0].title, { exact: true }).first(),
+  ).toBeVisible();
+  const queued = page.waitForResponse(
+    (r) =>
+      r.url().endsWith("/api/queue/start") &&
+      r.request().postDataJSON().sourceType === "rediscover",
+  );
+  await page.getByRole("button", { name: "Play", exact: true }).first().click();
+  const result = await queued;
+  expect(result.request().postDataJSON().sourceId).toBe("neverPlayed");
+  const { window } = await result.json();
+  expect(window.songs.map((s: { song: { id: string } }) => s.song.id)).toEqual(
+    songs.slice(0, window.songs.length).map((s: { id: string }) => s.id),
+  );
+});
+
+test("Rediscover respects disabled Home sections", async ({
+  authenticatedPage: page,
+  server,
+}) => {
+  await resetState(page, server);
+  await setServerPreference(page, "home-sections-v1", [
+    { id: "never-played", kind: "neverPlayed", enabled: false },
+  ]);
+  const filtered = page.waitForResponse(
+    (r) =>
+      r.url().includes("/api/home/rediscover?") &&
+      !r.url().includes("neverPlayed"),
+  );
+  await page.goto("/");
+  expect((await filtered).ok()).toBeTruthy();
+  await expect(page.getByRole("heading", { name: "Never played" })).toHaveCount(
+    0,
+  );
+});
+
+test("an earlier anniversary surfaces the track and its forgotten album", async ({
+  authenticatedPage: page,
+  server,
+}) => {
+  await resetState(page, server);
+  const { sessionToken } = await loginForSession(server.url, server);
+  const headers = { Authorization: "Bearer " + sessionToken };
+  const search = await page.request.get(
+    server.url + "/api/search?query=First%20Song&songCount=1",
+    { headers },
+  );
+  const song = (await search.json()).searchResult.song[0];
+  const anniversary = new Date();
+  // A leap year keeps February 29 valid.
+  anniversary.setUTCFullYear(2020);
+  const play = await page.request.post(server.url + "/api/scrobbles", {
+    headers,
+    data: { id: song.id, time: anniversary.getTime(), submission: true },
+  });
+  expect(play.ok()).toBeTruthy();
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { name: "On this day" }),
+  ).toBeVisible();
+  await page
+    .getByRole("heading", { name: "Forgotten albums" })
+    .getByRole("link")
+    .click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Forgotten albums" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(song.album, { exact: true }).first(),
+  ).toBeVisible();
+  const queued = page.waitForResponse(
+    (r) =>
+      r.url().endsWith("/api/queue/start") &&
+      r.request().postDataJSON().sourceId === "forgottenAlbums",
+  );
+  await page.getByRole("button", { name: "Play", exact: true }).first().click();
+  const { window } = await (await queued).json();
+  expect(window.songs[0].song.id).toBe(song.id);
+  expect(window.songs).toHaveLength(3);
+});

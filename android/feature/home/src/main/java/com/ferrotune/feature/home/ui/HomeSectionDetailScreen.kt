@@ -75,6 +75,14 @@ private fun sectionStyle(kind: HomeSectionKind): SectionStyle = when (kind) {
     HomeSectionKind.RECENTLY_ADDED, HomeSectionKind.RECENT_ALBUMS ->
         SectionStyle(listOf(Color(0xFF0EA5E9), Color(0xFF1D4ED8)), Color(0x330EA5E9))
 
+    HomeSectionKind.ON_THIS_DAY,
+    HomeSectionKind.FORGOTTEN_ALBUMS,
+    HomeSectionKind.HIDDEN_GEMS,
+    HomeSectionKind.DEEP_CUTS,
+    HomeSectionKind.HEAVY_ROTATION,
+    HomeSectionKind.REDISCOVER_GENRE,
+    HomeSectionKind.FINISH_ALBUM,
+    HomeSectionKind.NEVER_PLAYED,
     HomeSectionKind.FORGOTTEN_FAVORITES ->
         SectionStyle(listOf(Color(0xFFF59E0B), Color(0xFF0F766E)), Color(0x33F59E0B))
 

@@ -20,6 +20,8 @@ import com.ferrotune.core.network.generated.PeriodReviewResponse
 import com.ferrotune.core.network.generated.PlaylistSongEntry
 import com.ferrotune.core.network.generated.PlaylistSongsResponse
 import com.ferrotune.core.network.generated.PreferencesResponse
+import com.ferrotune.core.network.generated.RediscoverResponse
+import com.ferrotune.core.network.generated.RediscoverSection
 import com.ferrotune.core.network.generated.SetPreferenceRequest
 import com.ferrotune.core.network.generated.SmartPlaylistSongsResponse
 import com.ferrotune.core.network.generated.SongResponse
@@ -435,6 +437,41 @@ class HomeViewModelTest {
 
         assertEquals(callsBefore + 1, api.forgottenCalls)
         assertEquals(ForgottenFavoritesSettings(3, 30), settings.settings.value)
+    }
+
+    @Test
+    fun `rediscover batches enabled sections and links the queue back to its shelf`() {
+        val calls = mutableListOf<String>()
+        val api = object : FakeHomeApi(
+            sections = listOf(HomeSectionConfig("deep-cuts", HomeSectionKind.DEEP_CUTS, enabled = false)),
+        ) {
+            override suspend fun rediscover(sections: String): RediscoverResponse {
+                calls += sections
+                return RediscoverResponse(
+                    sections.split(",").map { kind ->
+                        when (kind) {
+                            "forgottenAlbums" -> RediscoverSection(kind, emptyList(), listOf(testAlbum("old")))
+                            "finishAlbum" -> RediscoverSection(kind, listOf(testSong("next")), emptyList())
+                            else -> RediscoverSection(kind, emptyList(), emptyList())
+                        }
+                    },
+                )
+            }
+        }
+        val starter = FakePlaybackStarter()
+        val model = viewModel(api, starter)
+        assertEquals(7, calls.single().split(",").size)
+        assertFalse("deepCuts" in calls.single())
+        val sections = model.uiState.value.sections
+        assertEquals("old", sections.first { it.config.id == "forgotten-albums" }.albums.single().id)
+        val finish = sections.first { it.config.id == "finish-album" }
+        model.playSong(finish, finish.songs.single(), position = 0)
+        drain()
+        val spec = starter.specs.single()
+        assertEquals("next", spec.startSongId)
+        assertEquals("rediscover", spec.sourceType)
+        assertEquals("finishAlbum", spec.sourceId)
+        assertEquals(HomeLinkTarget.Section("finish-album"), queueSourceLinkTarget(spec.sourceType, spec.sourceId, null))
     }
 
     @Test

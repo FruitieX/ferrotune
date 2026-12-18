@@ -63,6 +63,7 @@ fun queueSourceLinkTarget(
         "favorites" -> HomeLinkTarget.Favorites
         "history" -> HomeLinkTarget.History
         "forgottenFavorites" -> section(HomeSectionKind.FORGOTTEN_FAVORITES)
+        "rediscover" -> HomeSectionKind.fromApiValue(sourceId)?.takeIf { it.rediscoverId != null }?.let(::section)
         "mostPlayedRecently" -> section(HomeSectionKind.MOST_PLAYED_RECENTLY)
         "similarTracks" -> section(HomeSectionKind.SIMILAR_TRACKS)
         "albumList" -> when (sourceId) {
@@ -328,6 +329,19 @@ fun homeSectionQueueSpec(
             filters["since"] = JsonPrimitive(mostPlayedRecentlySince(section.mostPlayedDays))
         }
 
+        HomeSectionKind.ON_THIS_DAY,
+        HomeSectionKind.FORGOTTEN_ALBUMS,
+        HomeSectionKind.HIDDEN_GEMS,
+        HomeSectionKind.DEEP_CUTS,
+        HomeSectionKind.HEAVY_ROTATION,
+        HomeSectionKind.REDISCOVER_GENRE,
+        HomeSectionKind.FINISH_ALBUM,
+        HomeSectionKind.NEVER_PLAYED -> {
+            sourceType = "rediscover"
+            sourceId = section.kind.apiValue
+            sourceName = homeSectionLabel(section)
+        }
+
         HomeSectionKind.MOST_LIKED -> {
             sourceType = "mostLiked"
             sourceId = null
@@ -400,6 +414,14 @@ fun homeSectionSongQueueSpec(
 fun homeSectionLabel(section: HomeSectionConfig): String = when (section.kind) {
     HomeSectionKind.CONTINUE_LISTENING -> "Continue Listening"
     HomeSectionKind.MOST_PLAYED_RECENTLY -> "Most Played Recently"
+    HomeSectionKind.ON_THIS_DAY -> "On this day"
+    HomeSectionKind.FORGOTTEN_ALBUMS -> "Forgotten albums"
+    HomeSectionKind.HIDDEN_GEMS -> "Hidden gems"
+    HomeSectionKind.DEEP_CUTS -> "Deep cuts"
+    HomeSectionKind.HEAVY_ROTATION -> "Heavy rotation"
+    HomeSectionKind.REDISCOVER_GENRE -> "Rediscover a genre"
+    HomeSectionKind.FINISH_ALBUM -> "Finish an album"
+    HomeSectionKind.NEVER_PLAYED -> "Never played"
     HomeSectionKind.MOST_LIKED -> "Most Liked"
     HomeSectionKind.RECENTLY_ADDED -> "Recently Added"
     HomeSectionKind.FORGOTTEN_FAVORITES -> "Forgotten Favorites"
@@ -413,6 +435,14 @@ fun homeSectionLabel(section: HomeSectionConfig): String = when (section.kind) {
 fun homeSectionIcon(section: HomeSectionConfig): ImageVector = when (section.kind) {
     HomeSectionKind.CONTINUE_LISTENING -> Icons.Filled.PlayArrow
     HomeSectionKind.MOST_PLAYED_RECENTLY -> Icons.AutoMirrored.Filled.TrendingUp
+    HomeSectionKind.ON_THIS_DAY -> Icons.Filled.History
+    HomeSectionKind.FORGOTTEN_ALBUMS -> Icons.Filled.Schedule
+    HomeSectionKind.HIDDEN_GEMS -> HeartPlusIcon
+    HomeSectionKind.DEEP_CUTS -> Icons.Filled.GraphicEq
+    HomeSectionKind.HEAVY_ROTATION -> Icons.AutoMirrored.Filled.TrendingUp
+    HomeSectionKind.REDISCOVER_GENRE -> Icons.Filled.AutoAwesome
+    HomeSectionKind.FINISH_ALBUM -> Icons.Filled.PlayArrow
+    HomeSectionKind.NEVER_PLAYED -> Icons.Filled.AutoAwesome
     HomeSectionKind.MOST_LIKED -> HeartPlusIcon
     HomeSectionKind.RECENTLY_ADDED -> Icons.Filled.Schedule
     HomeSectionKind.FORGOTTEN_FAVORITES -> Icons.Filled.History

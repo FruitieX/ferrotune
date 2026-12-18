@@ -144,9 +144,17 @@ fun encodeHomeTiles(tiles: List<HomeTileConfig>): JsonArray = JsonArray(
     },
 )
 
-enum class HomeSectionKind(val apiValue: String) {
+enum class HomeSectionKind(val apiValue: String, val rediscoverId: String? = null) {
     CONTINUE_LISTENING("continueListening"),
     MOST_PLAYED_RECENTLY("mostPlayedRecently"),
+    ON_THIS_DAY("onThisDay", "on-this-day"),
+    FORGOTTEN_ALBUMS("forgottenAlbums", "forgotten-albums"),
+    HIDDEN_GEMS("hiddenGems", "hidden-gems"),
+    DEEP_CUTS("deepCuts", "deep-cuts"),
+    HEAVY_ROTATION("heavyRotation", "heavy-rotation"),
+    REDISCOVER_GENRE("rediscoverGenre", "rediscover-genre"),
+    FINISH_ALBUM("finishAlbum", "finish-album"),
+    NEVER_PLAYED("neverPlayed", "never-played"),
     MOST_LIKED("mostLiked"),
     RECENTLY_ADDED("recentlyAdded"),
     FORGOTTEN_FAVORITES("forgottenFavorites"),
@@ -209,7 +217,9 @@ val DEFAULT_HOME_SECTIONS: List<HomeSectionConfig> = listOf(
         kind = HomeSectionKind.RECENT_ALBUMS,
         enabled = false,
     ),
-)
+) + HomeSectionKind.entries.mapNotNull { kind ->
+    kind.rediscoverId?.let { HomeSectionConfig(id = it, kind = kind) }
+}
 
 fun defaultHomeSection(kind: HomeSectionKind): HomeSectionConfig =
     DEFAULT_HOME_SECTIONS.firstOrNull { it.kind == kind }

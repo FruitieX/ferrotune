@@ -6,6 +6,7 @@ import { useAtomValue, useSetAtom } from "jotai";
 import { useIsMounted } from "@/lib/hooks/use-is-mounted";
 import {
   useInfiniteQuery,
+  useQuery,
   useQueryClient,
   type InfiniteData,
 } from "@tanstack/react-query";
@@ -70,6 +71,7 @@ import {
 } from "@/lib/utils/source-links";
 import {
   getEnabledHomeSections,
+  isRediscoverKind,
   getHomeSectionHref,
   getHomeSectionOption,
   getHomeSectionPresentation,
@@ -890,6 +892,15 @@ export default function HomePage() {
       ? getPageSize(window.innerWidth, itemWidth, itemGap)
       : 15;
   const shouldFetchOnlineHome = isReady && !isOfflineMode;
+  const rediscoverKinds = enabledHomeSections
+    .map((s) => s.kind)
+    .filter(isRediscoverKind);
+  const rediscover = useQuery({
+    queryKey: ["home-rediscover", currentAccountKey, rediscoverKinds],
+    queryFn: () => getClient()!.rediscover(rediscoverKinds),
+    enabled: shouldFetchOnlineHome && rediscoverKinds.length > 0,
+    staleTime: 60_000,
+  });
 
   // Navigate to search when user starts typing
   const handleSearchFocus = () => {
@@ -1731,6 +1742,78 @@ export default function HomePage() {
 
   const renderHomeSection = (section: HomeSectionConfig) => {
     const sectionOption = getHomeSectionOption(section.kind);
+    if (isRediscoverKind(section.kind)) {
+      const result = rediscover.data?.sections.find(
+        (s) => s.kind === section.kind,
+      );
+      if (!result || (!result.songs.length && !result.albums.length))
+        return null;
+      const context =
+        section.kind === "rediscoverGenre"
+          ? result.songs[0]?.genre
+          : section.kind === "finishAlbum"
+            ? result.songs[0]?.album
+            : null;
+      const title = context
+        ? sectionOption.label + " · " + context
+        : sectionOption.label;
+      const play = (shuffle: boolean) =>
+        startQueue({
+          sourceType: "rediscover",
+          sourceId: section.kind,
+          sourceName: title,
+          startIndex: 0,
+          shuffle,
+        });
+      const header = {
+        title,
+        icon: sectionOption.icon,
+        isLoading: false,
+        onPlayAll: () => play(false),
+        onShuffleAll: () => play(true),
+        viewAllHref: getHomeSectionHref(section),
+      };
+      if (result.albums.length)
+        return (
+          <AlbumSection
+            key={section.id}
+            {...header}
+            albums={result.albums}
+            onPlayAlbum={handlePlayAlbum}
+            itemWidth={itemWidth}
+            itemGap={itemGap}
+            paddingX={paddingX}
+          />
+        );
+      return (
+        <section key={section.id} className="space-y-2 sm:space-y-4">
+          <SectionHeader {...header} hasItems />
+          <VirtualizedHorizontalScroll<Song>
+            items={result.songs}
+            isLoading={false}
+            itemWidth={itemWidth}
+            gap={itemGap}
+            paddingX={paddingX}
+            renderItem={(song, index) => (
+              <SongCard
+                song={song}
+                index={index}
+                songIndex={index}
+                queueSource={{
+                  type: "rediscover",
+                  id: section.kind,
+                  name: title,
+                }}
+                className="ring-0"
+              />
+            )}
+            renderSkeleton={() => <SongCardSkeleton />}
+            getItemKey={(song) => song.id}
+            emptyMessage="No matches yet"
+          />
+        </section>
+      );
+    }
 
     switch (section.kind) {
       case "continueListening":
@@ -2212,6 +2295,13 @@ export default function HomePage() {
             />
             <DailyMixes />
             {enabledHomeSections.map(renderHomeSection)}
+            {shouldFetchOnlineHome &&
+              rediscoverKinds.length > 0 &&
+              rediscover.isError && (
+                <Button variant="outline" onClick={() => rediscover.refetch()}>
+                  Retry loading Rediscover
+                </Button>
+              )}
           </>
         )}
       </div>

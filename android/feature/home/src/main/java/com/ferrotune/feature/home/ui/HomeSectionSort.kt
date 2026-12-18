@@ -26,6 +26,15 @@ fun homeSectionSort(section: HomeSectionConfig): HomeSectionSort? = when (sectio
 
     HomeSectionKind.MOST_PLAYED_RECENTLY -> HomeSectionSort(SortOptions.songs, ViewSortConfig("playCount", SORT_DESC))
 
+    HomeSectionKind.ON_THIS_DAY,
+    HomeSectionKind.FORGOTTEN_ALBUMS,
+    HomeSectionKind.HIDDEN_GEMS,
+    HomeSectionKind.DEEP_CUTS,
+    HomeSectionKind.HEAVY_ROTATION,
+    HomeSectionKind.REDISCOVER_GENRE,
+    HomeSectionKind.FINISH_ALBUM,
+    HomeSectionKind.NEVER_PLAYED -> null
+
     HomeSectionKind.MOST_LIKED -> HomeSectionSort(SortOptions.songs, ViewSortConfig("likes", SORT_DESC))
 
     // The server sorts forgotten favorites by a subset of fields; "recommended" is its seeded shuffle.

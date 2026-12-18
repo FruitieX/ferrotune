@@ -27,6 +27,7 @@ pub mod push_devices;
 pub(crate) mod queue_undo;
 pub(crate) mod radio;
 pub mod recycle_bin;
+pub(crate) mod rediscover;
 pub mod scanner;
 pub mod scrobbles;
 pub mod song_flags;

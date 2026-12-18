@@ -70,6 +70,7 @@ import com.ferrotune.core.network.generated.LogListeningResponse
 import com.ferrotune.core.network.generated.MatchMissingEntryRequest
 import com.ferrotune.core.network.generated.MaterializeSmartPlaylistRequest
 import com.ferrotune.core.network.generated.MaterializeSmartPlaylistResponse
+import com.ferrotune.core.network.generated.RediscoverResponse
 import com.ferrotune.core.network.generated.MostLikedResponse
 import com.ferrotune.core.network.generated.MostPlayedRecentlyResponse
 import com.ferrotune.core.network.generated.MovePlaylistEntryRequest
@@ -345,6 +346,9 @@ interface FerrotuneApi {
      */
     @GET("api/history/entries")
     suspend fun historyEntries(@QueryMap params: Map<String, String>): ManagedHistoryEntriesResponse
+
+    @GET("api/home/rediscover")
+    suspend fun rediscover(@Query("sections") sections: String): RediscoverResponse
 
     /** The user's liked songs, most likes first. */
     @GET("api/songs/most-liked")

@@ -85,6 +85,7 @@ export type QueueSourceType =
   | "continueListening"
   | "forgottenFavorites"
   | "mostPlayedRecently"
+  | "rediscover"
   | "mostLiked"
   | "similarTracks"
   | "other";

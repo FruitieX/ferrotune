@@ -37,6 +37,7 @@ pub fn create_router(state: Arc<AppState>) -> Router {
         .route("/auth/oidc/exchange", post(oidc_routes::exchange))
         // Home page batch endpoint
         .route("/home", get(home::get_home))
+        .route("/home/rediscover", get(super::rediscover::get))
         .route("/continue-listening", get(home::get_continue_listening))
         // Discovery endpoints
         .route("/radio", post(super::radio::preview))

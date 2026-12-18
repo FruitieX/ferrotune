@@ -3846,6 +3846,7 @@ pub(crate) async fn materialize_queue_songs(
             )
             .await
         }
+        QueueSourceType::Rediscover => super::rediscover::queue(database, user_id, source_id).await,
         QueueSourceType::MostLiked => {
             materialize_most_liked_queue_songs(
                 database,

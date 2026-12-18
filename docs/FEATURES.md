@@ -21,6 +21,7 @@
 - **Full-library search** across artists, albums, and songs
 - **Server-side sorting and filtering** so large views and playback queues stay consistent
 - **Curated album and song lists** for discovery, recently added music, frequent plays, recent plays, favorites, years, and genres
+- **Rediscover on web and Android** adds On this day, Forgotten albums, Hidden gems, Deep cuts, Heavy rotation, Rediscover a genre, Finish an album and Never played. Reorder or hide them in Home settings. Sections appear when they have matches.
 - **Personalized Home data** for Continue Listening, Most Played Recently, Recently Added, Forgotten Favorites, Discover, and generated sections
 - **Continue Listening** for resuming recent albums, playlists, smart playlists, song radio, history, and generated queues
 - **Favorites and ratings** for songs, albums, and artists

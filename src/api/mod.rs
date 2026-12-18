@@ -36,6 +36,7 @@ mod queue_live;
 mod queue_undo;
 mod radio;
 pub mod recycle_bin;
+mod rediscover;
 mod routes;
 mod scan;
 pub mod scan_state;

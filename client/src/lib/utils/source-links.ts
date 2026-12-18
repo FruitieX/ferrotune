@@ -1,4 +1,8 @@
-import { homeSectionHrefs } from "@/lib/utils/home-sections";
+import {
+  homeSectionHrefs,
+  isRediscoverKind,
+  getHomeSectionOption,
+} from "@/lib/utils/home-sections";
 
 export function getPlaylistDetailsHref(
   playlistType: string,
@@ -50,6 +54,10 @@ export function getQueueSourceHref(source: {
       return homeSectionHrefs.forgottenFavorites;
     case "mostPlayedRecently":
       return homeSectionHrefs.mostPlayedRecently;
+    case "rediscover":
+      return source.id && isRediscoverKind(source.id)
+        ? (getHomeSectionOption(source.id).href ?? null)
+        : null;
     case "mostLiked":
       return homeSectionHrefs.mostLiked;
     case "similarTracks":
