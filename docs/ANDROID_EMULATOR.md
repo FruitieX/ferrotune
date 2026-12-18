@@ -93,3 +93,31 @@ If the external app-specific directory is unavailable, the script tries a `run-a
 ## Device selection
 
 - Use `ANDROID_SERIAL` to target a specific emulator/device when multiple are attached.
+
+## Playback wakeup benchmarks
+
+Run the deterministic workload from the Android Nix shell in `android/`.
+
+```bash
+./gradlew :core:media:testDebugUnitTest --tests '*PlaybackWakeupBenchmarkTest'
+```
+
+The virtual clock exercises an hour of playback, eight hours after pause,
+reentrant cancellation, and a burst of seeks on a stalled connection. It counts
+scheduled callbacks and queued reports. The keep-alive estimate uses the
+requested SSE interval for a quiet connection after the idle grace period.
+
+For a device sample, launch the app and select the target with `ANDROID_SERIAL`.
+Run the following command separately during steady playback and after pausing,
+turning off the screen and letting the app settle. Keep the device, build,
+network and sample length the same across runs. Repeat each sample.
+
+```bash
+scripts/benchmark-wakeups.sh 5
+```
+
+This streams an Android scheduler trace and counts successful wakeups of the
+app main thread, including UI work. It requires `atrace sched` support and
+exclusive use of tracing during the sample. Shorten the sample if the buffer
+overflows. The count excludes worker threads and does not measure deep sleep
+exits, power use or radio activity.

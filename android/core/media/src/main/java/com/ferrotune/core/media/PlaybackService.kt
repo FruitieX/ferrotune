@@ -5,15 +5,10 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.media.AudioDeviceCallback
-import android.media.AudioDeviceInfo
-import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
@@ -26,23 +21,16 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
-import androidx.annotation.OptIn
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
-import androidx.media3.common.AdPlaybackState
-import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
-import androidx.media3.common.ForwardingSimpleBasePlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.common.SimpleBasePlayer.MediaItemData
-import androidx.media3.common.SimpleBasePlayer.PeriodData
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.BitmapLoader
-import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
@@ -58,28 +46,17 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
-import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.exoplayer.source.ProgressiveMediaSource
-import androidx.media3.exoplayer.source.MediaSource
-import androidx.media3.exoplayer.source.WrappingMediaSource
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
-import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaStyleNotificationHelper
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.MediaNotification
-import androidx.media3.session.SessionCommand
-import androidx.media3.session.SessionCommands
-import androidx.media3.session.SessionResult
 import androidx.core.app.NotificationCompat
 import com.google.common.collect.ImmutableList
-import com.google.common.util.concurrent.Futures
-import com.google.common.util.concurrent.ListenableFuture
-import com.google.common.util.concurrent.SettableFuture
 import com.ferrotune.core.media.cast.CastMediaItem
 import com.ferrotune.core.media.cast.CastQueueSlice
 import java.io.ByteArrayOutputStream
@@ -89,12 +66,9 @@ import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToInt
-import kotlin.math.roundToLong
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -116,16 +90,9 @@ class PlaybackService : MediaSessionService() {
 
     companion object {
         private const val TAG = "PlaybackService"
-        private const val PROGRESS_UPDATE_INTERVAL_MS = 1000L
-        private const val ACTION_TOGGLE_STAR = "com.ferrotune.TOGGLE_STAR"
         // Keep a wider native window loaded so external controllers like Wear OS
         // can show more than one upcoming item from the active queue.
         private const val QUEUE_WINDOW_RADIUS = 50
-        // Fetch more songs when this many or fewer remain ahead in ExoPlayer queue
-        private const val PREFETCH_THRESHOLD = 5
-        // Stall watchdog: how often to sample playback progress while the player
-        // intends to play.
-        private const val STALL_WATCHDOG_INTERVAL_MS = 3_000L
         // Treat playback as stalled when neither the playback position nor the
         // buffered position advances for this long while we intend to play and
         // ExoPlayer never reported an error. Kept comfortably above
@@ -171,15 +138,11 @@ class PlaybackService : MediaSessionService() {
         // How long a just-requested playback may take to load before the
         // foreground hold for it lapses.
         private const val PENDING_PLAYBACK_FOREGROUND_HOLD_MS = 30_000L
-        // Give Android's media routing a short moment to settle after device
-        // removal before deciding that the active media output is still safe.
-        private const val AUDIO_ROUTE_SETTLE_DELAY_MS = 500L
         // Cache size for transcoded audio streams (200 MB)
         private const val STREAM_CACHE_MAX_BYTES = 200L * 1024 * 1024
         private const val MEDIA_NOTIFICATION_ID = 1001
         private const val MEDIA_NOTIFICATION_CHANNEL_ID = "default_channel_id"
         private const val MEDIA_NOTIFICATION_GROUP_KEY = "media3_group_key"
-        private const val CAST_CLIENT_NAME = "ferrotune-cast"
         private const val NOTIFICATION_ARTWORK_MAX_DIMENSION_PX = 1024
         private const val NOTIFICATION_ARTWORK_JPEG_QUALITY = 92
         private const val NOTIFICATION_ARTWORK_CACHE_MAX_FILES = 8
@@ -190,21 +153,12 @@ class PlaybackService : MediaSessionService() {
         private var streamCache: SimpleCache? = null
     }
 
-    private enum class DiagnosticLevel {
-        DEBUG,
-        INFO,
-        WARN,
-        ERROR,
-    }
-
     private val binder = LocalBinder()
     private val serviceInstanceId = UUID.randomUUID().toString()
     private lateinit var player: ExoPlayer
     private lateinit var mediaSession: MediaSession
-    private var sessionPlayer: ForwardingSimpleBasePlayer? = null
+    private var sessionPlayer: PlaybackSessionPlayer? = null
     private var notificationBitmapLoader: BitmapLoader? = null
-    private var invalidateSessionPlayerState: (() -> Unit)? = null
-    private var lastSessionExportLog: String? = null
     private val handler = Handler(Looper.getMainLooper())
     // Background executor for API calls (no main thread blocking). Queue
     // reads/edits, position syncs, and heartbeats stay ordered on it.
@@ -212,20 +166,31 @@ class PlaybackService : MediaSessionService() {
     // Work that must not hold up queue loads behind a slow mobile network:
     // notification artwork, listening sessions, scrobbles, diagnostics.
     private val backgroundExecutor = Executors.newSingleThreadExecutor()
-    private val positionSyncQueued = AtomicBoolean(false)
-    @Volatile private var pendingPositionSyncMs = 0L
-    private data class PendingHeartbeat(val isPlaying: Boolean, val track: TrackInfo?, val positionMs: Long)
-    private val heartbeatQueued = AtomicBoolean(false)
-    private val pendingHeartbeat = AtomicReference<PendingHeartbeat?>(null)
+    private val queueSync = PlaybackQueueSync(
+        apiExecutor,
+        position = { apiClient.updatePosition(it.index, it.positionMs) },
+        heartbeat = {
+            apiClient.sendHeartbeat(
+                isPlaying = it.playing,
+                currentIndex = it.index,
+                positionMs = it.positionMs,
+                currentSongId = it.track?.id,
+                currentSongTitle = it.track?.title,
+                currentSongArtist = it.track?.artist,
+            )
+        },
+        failed = { Log.w(TAG, "Queue sync failed", it) },
+    )
 
     private val _events = MutableSharedFlow<PlaybackEvent>(extraBufferCapacity = 64)
     val events: SharedFlow<PlaybackEvent> = _events.asSharedFlow()
     private var currentTrack: TrackInfo? = null
     private var queue: List<TrackInfo> = emptyList()
     private var queueIndex: Int = -1
-    private lateinit var audioManager: AudioManager
-    private var hadNoisyAudioOutput = false
-    private var pausedForAudioOutputLoss = false
+    private lateinit var audioFocus: PlaybackAudioFocus
+    private val coordinator = PlaybackCoordinator()
+    private val pausedForAudioOutputLoss get() = coordinator.outputLost
+    private val playbackIntentGeneration get() = coordinator.intent
     // Offset of the first item in ExoPlayer's queue relative to the server queue
     private var queueOffset: Int = 0
     @Volatile private var offlineOrder: OfflineOrder? = null
@@ -237,7 +202,14 @@ class PlaybackService : MediaSessionService() {
     private var userVolume: Float = 1f
     private var replayGainLinear: Float = 1f
     // Custom session command for starring the current track
-    private val starCommand = SessionCommand(ACTION_TOGGLE_STAR, Bundle.EMPTY)
+    private val sessionCommands = PlaybackSessionCommands {
+        currentTrack?.id?.let { trackId ->
+            val previousStarred = isCurrentTrackStarred
+            updateStarredState(!previousStarred)
+            _events.tryEmit(PlaybackEvent.StarToggled(trackId = trackId, isStarred = previousStarred))
+        }
+    }
+
     // Whether the currently playing track is starred (for WearOS button icon)
     private var isCurrentTrackStarred = false
 
@@ -288,8 +260,7 @@ class PlaybackService : MediaSessionService() {
     private var exoIndexToServerPosition: MutableList<Int> = mutableListOf()
     // Raw QueueSong data for each ExoPlayer index (for recomputing gain on settings change)
     private var exoIndexToQueueSong: MutableList<QueueSong?> = mutableListOf()
-    // Whether a fetch is already in progress (prevent concurrent fetches)
-    private var isFetching = false
+    private val prefetch = QueuePrefetch()
     // Monotonically increasing counter bumped by invalidateQueue().
     // SSE QueueUpdated skips full-reload when an invalidation is pending
     // (the invalidateQueue path preserves player.currentPosition correctly).
@@ -360,25 +331,15 @@ class PlaybackService : MediaSessionService() {
         }
     }
     private val SSE_RECONNECT_DELAY_MS = 3000L
-    private val OWNERSHIP_CLAIM_GRACE_MS = 10_000L
-    // Whether native playback is currently allowed to own and mutate the
-    // server-backed session. Starts permissive so a fresh local play can claim
-    // ownership before the first OwnerChanged snapshot arrives.
-    private var nativeOwnsSession = true
-        set(value) {
-            field = value
-            if (!value && timer.value != null) setSleepTimer(null)
-        }
-    private var lastLocalOwnershipClaimElapsedRealtimeMs: Long? = null
-    private var sessionOwnerClientId: String? = null
-
-    /** The owner's playback while following another client; null while this app owns it. */
-    private var remotePlayback: RemotePlayback? = null
-    private var sessionOwnerClientName: String? = null
-    // Invalidates asynchronous queue fetches when a newer account/session or
-    // playback command supersedes them.
-    private var queueLoadGeneration = 0
-    private var playbackIntentGeneration = 0
+    private val ownership = PlaybackOwnership {
+        queueSync.clear()
+        if (timer.value != null) setSleepTimer(null)
+    }
+    private val nativeOwnsSession get() = ownership.local
+    private val sessionOwnerClientId get() = ownership.id
+    private val sessionOwnerClientName get() = ownership.name
+    private val remotePlayback get() = ownership.remote
+    private val queueLoadGeneration get() = coordinator.queueGeneration
     private var activeSessionIdentity: String? = null
 
     // Whether the service is actively managing playback
@@ -405,165 +366,62 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    private val noisyAudioReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action != AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
-                return
-            }
-
-            Log.i(TAG, "Received ACTION_AUDIO_BECOMING_NOISY")
-            logPlaybackDiagnostic(
-                DiagnosticLevel.WARN,
-                "audio_becoming_noisy_broadcast",
-                "Received Android audio becoming noisy broadcast",
-                mapOf("remainingNoisyOutputs" to audioDeviceTypeNames(getNoisyAudioOutputDevices())),
-            )
-            // Let ExoPlayer's own becoming-noisy receiver handle the broadcast
-            // first when it is active. If Media3 was not listening for some
-            // reason, this posted fallback still pauses on the next loop turn.
-            handler.post { pauseForAudioOutputLoss("ACTION_AUDIO_BECOMING_NOISY") }
-        }
-    }
-
-    private val audioDeviceCallback = object : AudioDeviceCallback() {
-        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
-            logPlaybackDiagnostic(
-                DiagnosticLevel.DEBUG,
-                "audio_devices_added",
-                "Audio output devices added",
-                mapOf("addedDevices" to audioDeviceTypeNames(addedDevices.asList())),
-            )
-            refreshAudioOutputRouteSnapshot("devices added=${audioDeviceTypeNames(addedDevices.asList())}")
-        }
-
-        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
-            val removedNoisyOutputs = removedDevices.filter(::isNoisyAudioOutput)
-            val hadNoisyOutputBeforeRemoval = hadNoisyAudioOutput
-            val currentNoisyOutputs = getNoisyAudioOutputDevices()
-            hadNoisyAudioOutput = currentNoisyOutputs.isNotEmpty()
-
-            Log.d(
-                TAG,
-                "Audio devices removed: removed=${audioDeviceTypeNames(removedDevices.asList())}, " +
-                    "removedNoisy=${audioDeviceTypeNames(removedNoisyOutputs)}, " +
-                    "hadNoisyAudioOutput=$hadNoisyOutputBeforeRemoval, " +
-                    "currentNoisyOutputs=${audioDeviceTypeNames(currentNoisyOutputs)}"
-            )
-            logPlaybackDiagnostic(
-                DiagnosticLevel.INFO,
-                "audio_devices_removed",
-                "Audio output devices removed",
-                mapOf(
-                    "removedDevices" to audioDeviceTypeNames(removedDevices.asList()),
-                    "removedNoisyDevices" to audioDeviceTypeNames(removedNoisyOutputs),
-                    "hadNoisyOutputBeforeRemoval" to hadNoisyOutputBeforeRemoval,
-                    "currentNoisyOutputs" to audioDeviceTypeNames(currentNoisyOutputs),
-                ),
-            )
-
-            if (removedNoisyOutputs.isEmpty() || !hadNoisyOutputBeforeRemoval) {
-                return
-            }
-
-            // API 31+ can ask Android which devices are routed for media attributes,
-            // so only pause when the active media output moved away from a noisy
-            // output. Older Android versions only expose connected devices here; on
-            // those devices, prefer a harmless false pause over silent playback
-            // draining the battery through the speaker after output loss.
-            val lostNoisyOutput = !canQueryMediaOutputRoute() || !hadNoisyAudioOutput
-            if (lostNoisyOutput) {
-                pauseForAudioOutputLoss(
-                    "AudioDeviceCallback removed=${audioDeviceTypeNames(removedNoisyOutputs)}"
-                )
-            } else {
-                val removedTypes = audioDeviceTypeNames(removedNoisyOutputs)
-                Log.d(
-                    TAG,
-                    "Media route still reports noisy output after removal=$removedTypes; rechecking after settle"
-                )
-                handler.postDelayed({
-                    val settledNoisyOutputs = getNoisyAudioOutputDevices()
-                    hadNoisyAudioOutput = settledNoisyOutputs.isNotEmpty()
-                    if (settledNoisyOutputs.isEmpty()) {
-                        pauseForAudioOutputLoss("AudioDeviceCallback removed=$removedTypes after route settle")
-                    } else {
-                        Log.d(
-                            TAG,
-                            "Audio route still safe after settle: noisyOutputs=${audioDeviceTypeNames(settledNoisyOutputs)}"
-                        )
-                    }
-                }, AUDIO_ROUTE_SETTLE_DELAY_MS)
-            }
-        }
-    }
-
     private lateinit var readAhead: ReadAheadLoadControl
 
-    private val progressRunnable = object : Runnable {
-        override fun run() {
-            if (player.isPlaying) {
-                readAhead.onPlaybackProgress(player.currentMediaItemIndex, player.currentPosition)
-                updateLastKnownGoodPosition()
-                emitProgressEvent()
-                // Track accumulated listen time for scrobbling and history.
-                reporting.accrue(stillPlaying = true)
-                reporting.checkThreshold(currentTrack, playbackSettings.scrobbleThreshold, queueSourceType, queueSourceId)
-                reporting.listening.checkpoint()?.let { reporting.report(it, sendNow = false) }
-                handler.postDelayed(this, PROGRESS_UPDATE_INTERVAL_MS)
-            }
-        }
+    private val ticks = PlaybackTicks(
+        post = { task, delay -> handler.postDelayed(task, delay) },
+        remove = { handler.removeCallbacks(it) },
+        progress = ::sampleProgress,
+        watchdog = ::sampleStall,
+    )
+
+    private fun sampleProgress(): Boolean {
+        if (!player.isPlaying) return false
+        readAhead.onPlaybackProgress(player.currentMediaItemIndex, player.currentPosition)
+        updateLastKnownGoodPosition()
+        emitProgressEvent()
+        // Track accumulated listen time for scrobbling and history.
+        reporting.accrue(stillPlaying = true)
+        reporting.checkThreshold(currentTrack, playbackSettings.scrobbleThreshold, queueSourceType, queueSourceId)
+        reporting.listening.checkpoint()?.let { reporting.report(it, sendNow = false) }
+        return player.isPlaying
     }
 
-    // Watchdog for silent playback stalls. While the player intends to play,
-    // sample forward progress; if neither the playback position nor the
-    // buffered position advances for STALL_THRESHOLD_MS (and ExoPlayer never
-    // raised an error), reload the current track and, if that keeps failing,
-    // skip it. This turns an otherwise indefinite freeze into a brief recovery.
-    private val stallWatchdogRunnable = object : Runnable {
-        override fun run() {
-            // Stop sampling when playback is no longer intended; it is
-            // rescheduled when playWhenReady becomes true again.
-            if (!player.playWhenReady) {
-                stallMonitor.reset()
-                return
-            }
-
-            val state = player.playbackState
-            val intendsToPlay = nativeOwnsSession &&
-                !isOfflinePlaybackQueue &&
-                !pausedForAudioOutputLoss &&
-                // A call or another app's transient audio focus holds playback
-                // without pausing it; that is not a stall to reload.
-                player.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE &&
-                player.mediaItemCount > 0 &&
-                // Let the dedicated error-retry path own recovery when it is active.
-                recovery.pendingTrackId == null &&
-                (state == Player.STATE_READY || state == Player.STATE_BUFFERING)
-            val trackKey = player.currentMediaItem?.mediaId ?: currentTrack?.id
-            val positionMs = getAbsolutePlaybackPositionMs()
-            val bufferedMs = (player.bufferedPosition + seekTimeOffsetMs).coerceAtLeast(0)
-
-            when (
-                stallMonitor.evaluate(
-                    SystemClock.elapsedRealtime(),
-                    trackKey,
-                    intendsToPlay,
-                    positionMs,
-                    bufferedMs,
-                )
-            ) {
-                PlaybackStallMonitor.Action.RECOVER -> recoverFromPlaybackStall(positionMs)
-                PlaybackStallMonitor.Action.SKIP -> skipAfterPlaybackStall()
-                PlaybackStallMonitor.Action.NONE -> {}
-            }
-
-            handler.postDelayed(this, STALL_WATCHDOG_INTERVAL_MS)
+    private fun sampleStall(): Boolean {
+        if (!player.playWhenReady) {
+            stallMonitor.reset()
+            return false
         }
-    }
+        val state = player.playbackState
+        val intendsToPlay = nativeOwnsSession &&
+            !isOfflinePlaybackQueue &&
+            !pausedForAudioOutputLoss &&
+            // A call or another app's transient audio focus holds playback
+            // without pausing it; that is not a stall to reload.
+            player.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE &&
+            player.mediaItemCount > 0 &&
+            // Let the dedicated error-retry path own recovery when it is active.
+            recovery.pendingTrackId == null &&
+            (state == Player.STATE_READY || state == Player.STATE_BUFFERING)
+        val trackKey = player.currentMediaItem?.mediaId ?: currentTrack?.id
+        val positionMs = getAbsolutePlaybackPositionMs()
+        val bufferedMs = (player.bufferedPosition + seekTimeOffsetMs).coerceAtLeast(0)
 
-    private fun ensureStallWatchdogScheduled() {
-        handler.removeCallbacks(stallWatchdogRunnable)
-        handler.postDelayed(stallWatchdogRunnable, STALL_WATCHDOG_INTERVAL_MS)
+        when (
+            stallMonitor.evaluate(
+                SystemClock.elapsedRealtime(),
+                trackKey,
+                intendsToPlay,
+                positionMs,
+                bufferedMs,
+            )
+        ) {
+            PlaybackStallMonitor.Action.RECOVER -> recoverFromPlaybackStall(positionMs)
+            PlaybackStallMonitor.Action.SKIP -> skipAfterPlaybackStall()
+            PlaybackStallMonitor.Action.NONE -> {}
+        }
+
+        return player.playWhenReady
     }
 
     inner class LocalBinder : Binder() {
@@ -586,7 +444,6 @@ class PlaybackService : MediaSessionService() {
             "PlaybackService created",
             mapOf("serviceInstanceId" to serviceInstanceId),
         )
-        audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
         // Set up clipping detection callback (posts to main thread for event emission)
         replayGainProcessor.setClippingCallback { peakOverDb ->
@@ -750,152 +607,28 @@ class PlaybackService : MediaSessionService() {
         player = ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(mediaSourceFactory)
             .setLoadControl(loadControl)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                    .setUsage(C.USAGE_MEDIA)
-                    .build(),
-                true // handleAudioFocus
-            )
-            .setHandleAudioBecomingNoisy(true)
-            // Wake/wifi locks are acquired when playback is active. We flip
-            // between WAKE_MODE_NETWORK and WAKE_MODE_NONE in
-            // onPlayWhenReadyChanged so we stop holding them while paused.
-            .setWakeMode(C.WAKE_MODE_NONE)
+            .withPlaybackAudioFocus()
             .build()
 
         // Add player listener
         player.addListener(PlayerListener())
 
-        registerAudioRouteCallbacks()
+        audioFocus = PlaybackAudioFocus(this, player, coordinator, ::pause, ::logPlaybackDiagnostic)
+        audioFocus.registerAudioRouteCallbacks()
         ProcessLifecycleOwner.get().lifecycle.addObserver(appVisibilityObserver)
 
-        // Use ForwardingSimpleBasePlayer instead of ForwardingPlayer.
-        // ForwardingSimpleBasePlayer uses atomic getState() which properly
-        // propagates timeline/queue state to all listeners including the
-        // MediaSession's internal legacy session stub (used by WearOS).
-        val forwardingPlayer = object : ForwardingSimpleBasePlayer(player) {
-            override fun getState(): State {
-                val state = super.getState()
-                val offset = this@PlaybackService.seekTimeOffsetMs
-                val builder = state.buildUpon()
-                    .setAvailableCommands(
-                        state.availableCommands.buildUpon()
-                            .add(COMMAND_SEEK_TO_NEXT)
-                            .add(COMMAND_SEEK_TO_PREVIOUS)
-                            .add(COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
-                            .add(COMMAND_GET_TIMELINE)
-                            .add(COMMAND_GET_CURRENT_MEDIA_ITEM)
-                            .add(COMMAND_GET_METADATA)
-                            .add(COMMAND_SET_SHUFFLE_MODE)
-                            .add(COMMAND_SET_REPEAT_MODE)
-                            .build()
-                    )
-                            .setShuffleModeEnabled(this@PlaybackService.isShuffled)
-                            .setRepeatMode(this@PlaybackService.mediaSessionRepeatMode())
-
-                val currentIdx = state.currentMediaItemIndex
-                val currentItem = state.playlist.getOrNull(currentIdx)
-                val currentSessionTrack = currentItem?.let {
-                    this@PlaybackService.resolveSessionTrack(it, currentIdx)
-                }
-
-                // Adjust position for seek-by-reload offset so notification shows correct time
-                if (offset > 0) {
-                    builder.setContentPositionMs {
-                        this@PlaybackService.offsetSessionPositionMs(
-                            state.contentPositionMsSupplier.get(),
-                            offset,
-                            currentSessionTrack,
-                        )
-                    }
-                    builder.setContentBufferedPositionMs {
-                        this@PlaybackService.offsetSessionPositionMs(
-                            state.contentBufferedPositionMsSupplier.get(),
-                            offset,
-                            currentSessionTrack,
-                        )
-                    }
-                }
-                // Override playlist items to set correct duration from metadata.
-                // For transcoded streams, ExoPlayer reports C.TIME_UNSET for duration
-                // which prevents the notification seekbar from being interactive.
-                if (state.playlist.isNotEmpty()) {
-                    val fixedPlaylist = state.playlist.mapIndexed { idx, item ->
-                        val itemTrack = this@PlaybackService.resolveSessionTrack(item, idx)
-                        if (itemTrack != null && itemTrack.durationMs > 0) {
-                            createSessionMediaItemData(item, itemTrack)
-                        } else {
-                            item
-                        }
-                    }
-                    builder.setPlaylist(fixedPlaylist)
-
-                    if (currentIdx in fixedPlaylist.indices && currentSessionTrack != null) {
-                        val fixedCurrentItem = fixedPlaylist[currentIdx]
-                        val sessionExportLog =
-                            "session export: current=$currentIdx durationMs=${currentSessionTrack.durationMs} " +
-                                "playlistSize=${fixedPlaylist.size} seekable=${fixedCurrentItem.isSeekable} " +
-                                "placeholder=${fixedCurrentItem.isPlaceholder} " +
-                                "transcoding=${this@PlaybackService.playbackSettings.transcodingEnabled} " +
-                                "dynamic=${fixedCurrentItem.isDynamic} " +
-                                "live=${fixedCurrentItem.liveConfiguration != null} " +
-                                "positionMs=${state.contentPositionMsSupplier.get()} " +
-                                "bufferedMs=${state.contentBufferedPositionMsSupplier.get()} " +
-                                "canReadCurrentItem=${state.availableCommands.contains(COMMAND_GET_CURRENT_MEDIA_ITEM)} " +
-                                "canSeekCurrent=${state.availableCommands.contains(COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)}"
-                        if (sessionExportLog != this@PlaybackService.lastSessionExportLog) {
-                            Log.d(TAG, sessionExportLog)
-                            this@PlaybackService.lastSessionExportLog = sessionExportLog
-                        }
-                    }
-                }
-                return builder.build()
-            }
-
-            override fun handleSeek(
-                mediaItemIndex: Int,
-                positionMs: Long,
-                @Player.Command seekCommand: Int
-            ): ListenableFuture<*> {
-                when (seekCommand) {
-                    COMMAND_SEEK_TO_NEXT, COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> {
-                        nextTrack()
-                        return Futures.immediateVoidFuture()
-                    }
-                    COMMAND_SEEK_TO_PREVIOUS, COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> {
-                        previousTrack()
-                        return Futures.immediateVoidFuture()
-                    }
-                    COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM -> {
-                        this@PlaybackService.seek(positionMs)
-                        return Futures.immediateVoidFuture()
-                    }
-                    else -> return super.handleSeek(mediaItemIndex, positionMs, seekCommand)
-                }
-            }
-
-            override fun handleSetShuffleModeEnabled(shuffleModeEnabled: Boolean): ListenableFuture<*> {
-                return this@PlaybackService.futureFromDeferred(
-                    this@PlaybackService.autonomousToggleShuffle(
-                        shuffleModeEnabled,
-                        emitQueueState = true,
-                    )
-                )
-            }
-
-            override fun handleSetRepeatMode(repeatMode: Int): ListenableFuture<*> {
-                this@PlaybackService.setRepeatMode(
-                    this@PlaybackService.repeatModeFromMediaSession(repeatMode),
-                    emitQueueState = true,
-                )
-                return Futures.immediateVoidFuture()
-            }
-
-            init {
-                this@PlaybackService.invalidateSessionPlayerState = { invalidateState() }
-            }
-        }
+        val forwardingPlayer = PlaybackSessionPlayer(
+            player,
+            snapshot = {
+                SessionSnapshot(queue, currentTrack, seekTimeOffsetMs, isShuffled, repeatMode, playbackSettings.transcodingEnabled)
+            },
+            metadata = ::createTrackMetadata,
+            next = ::nextTrack,
+            previous = { previousTrack() },
+            seekToPosition = ::seek,
+            shuffle = { autonomousToggleShuffle(it, emitQueueState = true) },
+            repeat = { setRepeatMode(it, emitQueueState = true) },
+        )
         sessionPlayer = forwardingPlayer
 
         // Create a launch intent that tells the WebView to open the full-screen
@@ -925,48 +658,7 @@ class PlaybackService : MediaSessionService() {
         mediaSession = MediaSession.Builder(this, forwardingPlayer)
             .setSessionActivity(pendingIntent)
             .setBitmapLoader(bitmapLoader)
-            .setCallback(object : MediaSession.Callback {
-                override fun onConnect(
-                    session: MediaSession,
-                    controller: MediaSession.ControllerInfo
-                ): MediaSession.ConnectionResult {
-                    Log.d(TAG, "Controller connected: ${controller.packageName}")
-                    // Accept all connections with full player commands and our
-                    // custom session commands so external controllers (WearOS,
-                    // Android Auto) can see the queue and use custom actions.
-                    val sessionCommands = SessionCommands.Builder()
-                        .add(starCommand)
-                        .build()
-                    return MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
-                        .setAvailablePlayerCommands(
-                            MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS
-                        )
-                        .setAvailableSessionCommands(sessionCommands)
-                        .build()
-                }
-
-                override fun onCustomCommand(
-                    session: MediaSession,
-                    controller: MediaSession.ControllerInfo,
-                    customCommand: SessionCommand,
-                    args: Bundle
-                ): ListenableFuture<SessionResult> {
-                    if (customCommand.customAction == ACTION_TOGGLE_STAR) {
-                        Log.d(TAG, "Toggle star from external controller for track: ${currentTrack?.id}")
-                        currentTrack?.id?.let { trackId ->
-                            val previousStarred = isCurrentTrackStarred
-                            isCurrentTrackStarred = !previousStarred
-                            updateMediaButtonPreferences()
-                            invalidateSessionExport()
-                            _events.tryEmit(
-                                PlaybackEvent.StarToggled(trackId = trackId, isStarred = previousStarred),
-                            )
-                        }
-                        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
-                    }
-                    return super.onCustomCommand(session, controller, customCommand, args)
-                }
-            })
+            .setCallback(sessionCommands)
             .build()
 
         // The Activity used to create a MediaController solely as a side effect
@@ -1001,13 +693,13 @@ class PlaybackService : MediaSessionService() {
             "service_destroyed",
             "PlaybackService destroyed",
         )
-        unregisterAudioRouteCallbacks()
+        audioFocus.unregisterAudioRouteCallbacks()
         ProcessLifecycleOwner.get().lifecycle.removeObserver(appVisibilityObserver)
         handler.removeCallbacks(releaseIdleSessionSseRunnable)
-        handler.removeCallbacks(progressRunnable)
+        ticks.stopProgress()
         handler.removeCallbacks(inactivityTimeoutRunnable)
         handler.removeCallbacks(preApplyGainRunnable)
-        handler.removeCallbacks(stallWatchdogRunnable)
+        ticks.stopWatchdog()
         handler.removeCallbacks(releaseForegroundHoldRunnable)
         stallMonitor.reset()
         clearPendingNetworkRetry("service destroy")
@@ -1154,7 +846,7 @@ class PlaybackService : MediaSessionService() {
             "Explicit native play requested",
         )
         claimNativeSessionOwnership("explicit play", getAbsolutePlaybackPositionMs(), serverQueueIndex)
-        clearAudioOutputLossPause("explicit play()")
+        audioFocus.clearAudioOutputLossPause("explicit play()")
         if (player.mediaItemCount == 0 && apiClient.hasSessionConfig()) {
             Log.d(TAG, "play(): no media loaded, bootstrapping from server queue")
             offlineOrder = null
@@ -1353,7 +1045,7 @@ class PlaybackService : MediaSessionService() {
         queueSourceName = null
         queueSourceId = null
         handler.removeCallbacks(preApplyGainRunnable)
-        handler.removeCallbacks(stallWatchdogRunnable)
+        ticks.stopWatchdog()
         stallMonitor.reset()
         replayGainProcessor.clearPendingGain()
         // Schedule service shutdown so we don't keep the foreground service,
@@ -1392,9 +1084,7 @@ class PlaybackService : MediaSessionService() {
         explicitQueuePlayPending = false
         nextQueueLoadGeneration(reason)
         clearPendingNetworkRetry(reason)
-        nativeOwnsSession = false
-        sessionOwnerClientId = null
-        sessionOwnerClientName = null
+        ownership.reset()
         sseConnected = false
         sseReconnectRunnable?.let { handler.removeCallbacks(it) }
         sseReconnectRunnable = null
@@ -1425,7 +1115,7 @@ class PlaybackService : MediaSessionService() {
         exoIndexToQueueSong.clear()
         loadedRangeStart = 0
         loadedRangeEnd = 0
-        isFetching = false
+        prefetch.reset()
         resetScrobbleState()
         replayGainProcessor.clearPendingGain()
         invalidateSessionExport()
@@ -1665,15 +1355,7 @@ class PlaybackService : MediaSessionService() {
 
                     Log.d(TAG, "Remote takeOver received; pausing native playback")
                     markPlaybackPauseIntent("remote takeover")
-                    // OwnerChanged usually arrives first with the owner's name; keep it.
-                    val knownOwnerName = sessionOwnerClientName.takeIf { sessionOwnerClientId == event.clientId }
-                    nativeOwnsSession = false
-                    sessionOwnerClientId = event.clientId
-                    sessionOwnerClientName = if (event.clientId?.startsWith("$CAST_CLIENT_NAME:") == true) {
-                        CAST_CLIENT_NAME
-                    } else {
-                        knownOwnerName
-                    }
+                    ownership.takeOver(event.clientId)
                     clearPendingNetworkRetry("remote takeover")
                     handler.removeCallbacks(preApplyGainRunnable)
                     if (player.playWhenReady || player.isPlaying) {
@@ -1689,7 +1371,7 @@ class PlaybackService : MediaSessionService() {
                 }
                 when (event.action) {
                     "play" -> {
-                        clearAudioOutputLossPause("SSE play command")
+                        audioFocus.clearAudioOutputLossPause("SSE play command")
                         player.playWhenReady = true
                     }
                     "pause" -> {
@@ -1698,16 +1380,16 @@ class PlaybackService : MediaSessionService() {
                         player.playWhenReady = false
                     }
                     "next" -> {
-                        clearAudioOutputLossPause("SSE next command")
+                        audioFocus.clearAudioOutputLossPause("SSE next command")
                         reporting.listening.markSkipped()
                         autonomousSkipNext()
                     }
                     "previous" -> {
-                        clearAudioOutputLossPause("SSE previous command")
+                        audioFocus.clearAudioOutputLossPause("SSE previous command")
                         autonomousSkipPrevious()
                     }
                     "playAtIndex" -> event.currentIndex?.let {
-                        clearAudioOutputLossPause("SSE playAtIndex command")
+                        audioFocus.clearAudioOutputLossPause("SSE playAtIndex command")
                         playAtIndex(it)
                     }
                     "seek" -> event.positionMs?.let { seek(it) }
@@ -1795,7 +1477,7 @@ class PlaybackService : MediaSessionService() {
                 // The owner's own updates echo back; only followers mirror them.
                 if (nativeOwnsSession) return
                 val previousIndex = remotePlayback?.queueIndex ?: serverQueueIndex
-                remotePlayback = RemotePlayback(
+                ownership.remote = RemotePlayback(
                     isPlaying = event.isPlaying,
                     positionMs = event.positionMs,
                     reportedAtElapsedMs = SystemClock.elapsedRealtime(),
@@ -1840,13 +1522,9 @@ class PlaybackService : MediaSessionService() {
         val isCurrentClientOwner = myClientId != null && event.ownerClientId == myClientId
         val wasOwner = nativeOwnsSession
         val nowElapsedRealtimeMs = SystemClock.elapsedRealtime()
-        val ignoreDuringLocalClaim = !isCurrentClientOwner &&
-            OwnershipClaimGuard.shouldIgnoreNonOwnerSnapshot(
-                nowElapsedRealtimeMs,
-                lastLocalOwnershipClaimElapsedRealtimeMs,
-                event.resumePlayback,
-                OWNERSHIP_CLAIM_GRACE_MS,
-            )
+        val ignoreDuringLocalClaim = ownership.ignoreSnapshot(
+            isCurrentClientOwner, nowElapsedRealtimeMs, event.resumePlayback,
+        )
 
         Log.d(
             TAG,
@@ -1866,7 +1544,7 @@ class PlaybackService : MediaSessionService() {
                 "wasOwner" to wasOwner,
                 "isCurrentClientOwner" to isCurrentClientOwner,
                 "ignoreDuringLocalClaim" to ignoreDuringLocalClaim,
-                "lastLocalOwnershipClaimElapsedRealtimeMs" to lastLocalOwnershipClaimElapsedRealtimeMs,
+                "lastLocalOwnershipClaimElapsedRealtimeMs" to ownership.claimedAt,
                 "nowElapsedRealtimeMs" to nowElapsedRealtimeMs,
             ),
         )
@@ -1893,10 +1571,7 @@ class PlaybackService : MediaSessionService() {
             return
         }
 
-        sessionOwnerClientId = event.ownerClientId
-        sessionOwnerClientName = event.ownerClientName
-        nativeOwnsSession = isCurrentClientOwner
-        if (isCurrentClientOwner || event.ownerClientId == null) remotePlayback = null
+        ownership.applyOwner(event.ownerClientId, event.ownerClientName, isCurrentClientOwner)
         emitStateChange()
 
         if (isCurrentClientOwner) {
@@ -1997,9 +1672,7 @@ class PlaybackService : MediaSessionService() {
      */
     fun applyConnectedSessionOwner(ownerClientId: String?, ownerClientName: String?) {
         val myClientId = apiClient.getClientId()
-        sessionOwnerClientId = ownerClientId
-        sessionOwnerClientName = ownerClientName
-        nativeOwnsSession = myClientId != null && ownerClientId == myClientId
+        ownership.applyOwner(ownerClientId, ownerClientName, myClientId != null && ownerClientId == myClientId)
         emitStateChange()
     }
 
@@ -2016,10 +1689,7 @@ class PlaybackService : MediaSessionService() {
         if (!nativeOwnsSession) {
             Log.d(TAG, "Claiming session ownership for $reason")
         }
-        nativeOwnsSession = true
-        sessionOwnerClientId = apiClient.getClientId()
-        sessionOwnerClientName = "ferrotune-mobile"
-        lastLocalOwnershipClaimElapsedRealtimeMs = SystemClock.elapsedRealtime()
+        ownership.claim(apiClient.getClientId(), SystemClock.elapsedRealtime())
         handler.removeCallbacks(inactivityTimeoutRunnable)
         logPlaybackDiagnostic(
             DiagnosticLevel.INFO,
@@ -2029,7 +1699,7 @@ class PlaybackService : MediaSessionService() {
                 "reason" to reason,
                 "positionMs" to positionMs,
                 "currentIndex" to currentIndex,
-                "lastLocalOwnershipClaimElapsedRealtimeMs" to lastLocalOwnershipClaimElapsedRealtimeMs,
+                "lastLocalOwnershipClaimElapsedRealtimeMs" to ownership.claimedAt,
             ),
         )
         apiExecutor.execute {
@@ -2041,10 +1711,7 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    private fun isCastSessionOwner(): Boolean {
-        return sessionOwnerClientName == CAST_CLIENT_NAME ||
-            sessionOwnerClientId?.startsWith("$CAST_CLIENT_NAME:") == true
-    }
+    private fun isCastSessionOwner() = ownership.isCast
 
     private fun hideLocalMediaNotificationForCastOwner(reason: String) {
         if (!isCastSessionOwner()) return
@@ -2154,6 +1821,7 @@ class PlaybackService : MediaSessionService() {
             NativeAudioLogger.warn(TAG, "start_playback_ignored", "startPlayback ignored: session is not configured yet")
             return
         }
+        queueSync.clear()
         if (sessionId != null) {
             apiClient.updateSessionId(sessionId)
         }
@@ -2164,7 +1832,7 @@ class PlaybackService : MediaSessionService() {
         clearPendingNetworkRetry("startPlayback")
 
         if (playWhenReady) {
-            clearAudioOutputLossPause("startPlayback(playWhenReady=true)")
+            audioFocus.clearAudioOutputLossPause("startPlayback(playWhenReady=true)")
         }
 
         queueSourceType = sourceType
@@ -2176,7 +1844,7 @@ class PlaybackService : MediaSessionService() {
         this.repeatMode = repeatMode
         player.shuffleModeEnabled = false
         player.repeatMode = exoRepeatMode(repeatMode)
-        isFetching = false
+        prefetch.reset()
         resetScrobbleState()
 
         handler.removeCallbacks(inactivityTimeoutRunnable)
@@ -2272,22 +1940,20 @@ class PlaybackService : MediaSessionService() {
             NativeAudioLogger.warn(TAG, "start_offline_playback_ignored", "startOfflinePlayback ignored: session is not configured yet")
             return
         }
+        queueSync.clear()
         if (sessionId != null) {
             apiClient.updateSessionId(sessionId)
         }
         explicitQueuePlayPending = false
         if (playWhenReady) {
-            nativeOwnsSession = true
-            sessionOwnerClientId = apiClient.getClientId()
-            sessionOwnerClientName = "ferrotune-mobile"
-            lastLocalOwnershipClaimElapsedRealtimeMs = SystemClock.elapsedRealtime()
+            ownership.claim(apiClient.getClientId(), SystemClock.elapsedRealtime())
             handler.removeCallbacks(inactivityTimeoutRunnable)
         }
         offlineOrder = OfflineOrder(response)
         clearPendingNetworkRetry("startOfflinePlayback")
 
         if (playWhenReady) {
-            clearAudioOutputLossPause("startOfflinePlayback(playWhenReady=true)")
+            audioFocus.clearAudioOutputLossPause("startOfflinePlayback(playWhenReady=true)")
         }
 
         queueSourceType = sourceType ?: response.sourceType
@@ -2300,7 +1966,7 @@ class PlaybackService : MediaSessionService() {
         this.repeatMode = response.repeatMode
         player.shuffleModeEnabled = false
         player.repeatMode = exoRepeatMode(response.repeatMode)
-        isFetching = false
+        prefetch.reset()
         resetScrobbleState()
 
         handler.removeCallbacks(inactivityTimeoutRunnable)
@@ -2328,7 +1994,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun nextQueueLoadGeneration(reason: String): Int {
-        queueLoadGeneration += 1
+        coordinator.nextQueue()
         Log.d(TAG, "queue generation $queueLoadGeneration: $reason")
         return queueLoadGeneration
     }
@@ -2443,7 +2109,6 @@ class PlaybackService : MediaSessionService() {
      * Check if we need to fetch more tracks and do so if needed.
      */
     private fun maybePrefetchMore() {
-        if (isFetching) return
         if (isOfflinePlaybackQueue) return
         if (!isNetworkAvailable()) return
 
@@ -2451,17 +2116,10 @@ class PlaybackService : MediaSessionService() {
         val itemsRemaining = player.mediaItemCount - exoIndex - 1
         val serverPos = exoIndexToServerPosition.getOrNull(exoIndex) ?: return
 
-        // Check if we need more songs ahead
-        val needsMoreAhead = itemsRemaining <= PREFETCH_THRESHOLD &&
-            loadedRangeEnd < serverTotalCount
-
-        // Check if we need more songs behind (for previous track navigation)
-        val needsMoreBehind = exoIndex <= PREFETCH_THRESHOLD &&
-            loadedRangeStart > 0
-
-        if (!needsMoreAhead && !needsMoreBehind) return
-
-        isFetching = true
+        val request = prefetch.begin(
+            exoIndex, itemsRemaining, loadedRangeStart, loadedRangeEnd, serverTotalCount, queueLoadGeneration,
+        ) ?: return
+        val (needsMoreAhead, needsMoreBehind) = request
         Log.d(TAG, "Prefetching: ahead=$needsMoreAhead, behind=$needsMoreBehind, " +
             "serverPos=$serverPos, loaded=$loadedRangeStart..${loadedRangeEnd - 1}")
         NativeAudioLogger.debug(
@@ -2476,16 +2134,11 @@ class PlaybackService : MediaSessionService() {
                 "loadedRangeEnd" to loadedRangeEnd,
             ),
         )
-        val generation = queueLoadGeneration
-
         apiExecutor.execute {
             try {
                 val response = apiClient.getQueueWindow(QUEUE_WINDOW_RADIUS)
                 handler.post {
-                    if (!isQueueLoadGenerationCurrent(generation, "prefetch")) {
-                        isFetching = false
-                        return@post
-                    }
+                    if (!prefetch.finish(request, queueLoadGeneration)) return@post
                     handlePrefetchResponse(response)
                 }
             } catch (e: Exception) {
@@ -2501,7 +2154,7 @@ class PlaybackService : MediaSessionService() {
                     ),
                     e,
                 )
-                handler.post { isFetching = false }
+                handler.post { prefetch.finish(request, queueLoadGeneration) }
             }
         }
     }
@@ -2510,7 +2163,6 @@ class PlaybackService : MediaSessionService() {
      * Handle a prefetch response: append/prepend new songs to ExoPlayer's queue.
      */
     private fun handlePrefetchResponse(response: GetQueueResponse) {
-        isFetching = false
         queueInstanceId = response.instanceId
         serverTotalCount = response.totalCount
 
@@ -2958,37 +2610,10 @@ class PlaybackService : MediaSessionService() {
     private fun mediaItemKey(item: MediaItem): Pair<String, Uri?> =
         item.mediaId to item.localConfiguration?.uri
 
-    /**
-     * Set repeat mode.
-     */
-    private fun mediaSessionRepeatMode(): Int = when (repeatMode) {
-        "one" -> Player.REPEAT_MODE_ONE
-        "all" -> Player.REPEAT_MODE_ALL
-        else -> Player.REPEAT_MODE_OFF
-    }
-
     private fun exoRepeatMode(mode: String): Int = if (mode == "one") {
         Player.REPEAT_MODE_ONE
     } else {
         Player.REPEAT_MODE_OFF
-    }
-
-    private fun repeatModeFromMediaSession(mode: Int): String = when (mode) {
-        Player.REPEAT_MODE_ONE -> "one"
-        Player.REPEAT_MODE_ALL -> "all"
-        else -> "off"
-    }
-
-    private fun futureFromDeferred(deferred: CompletableDeferred<Unit>): ListenableFuture<Void?> {
-        val future = SettableFuture.create<Void?>()
-        deferred.invokeOnCompletion { error ->
-            if (error != null) {
-                future.setException(error)
-            } else {
-                future.set(null)
-            }
-        }
-        return future
     }
 
     fun setRepeatMode(mode: String, emitQueueState: Boolean = false) {
@@ -3024,38 +2649,7 @@ class PlaybackService : MediaSessionService() {
     private fun updateMediaButtonPreferences() {
         if (!::mediaSession.isInitialized) return
 
-        val starIcon = if (isCurrentTrackStarred)
-            CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED
-        val starButton = CommandButton.Builder(starIcon)
-            .setSessionCommand(starCommand)
-            .setDisplayName(if (isCurrentTrackStarred) "Unstar" else "Star")
-            .setSlots(CommandButton.SLOT_OVERFLOW)
-            .build()
-
-        val shuffleIcon = if (isShuffled)
-            CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF
-        val shuffleButton = CommandButton.Builder(shuffleIcon)
-            .setPlayerCommand(Player.COMMAND_SET_SHUFFLE_MODE)
-            .setDisplayName("Shuffle")
-            .setSlots(CommandButton.SLOT_OVERFLOW)
-            .build()
-
-        val repeatIcon = when (repeatMode) {
-            "one" -> CommandButton.ICON_REPEAT_ONE
-            "all" -> CommandButton.ICON_REPEAT_ALL
-            else -> CommandButton.ICON_REPEAT_OFF
-        }
-        val repeatButton = CommandButton.Builder(repeatIcon)
-            .setPlayerCommand(Player.COMMAND_SET_REPEAT_MODE)
-            .setDisplayName("Repeat")
-            .setSlots(CommandButton.SLOT_OVERFLOW)
-            .build()
-
-        Log.d(
-            TAG,
-            "media button preferences: starred=$isCurrentTrackStarred shuffled=$isShuffled repeat=$repeatMode"
-        )
-        mediaSession.setMediaButtonPreferences(listOf(starButton, shuffleButton, repeatButton))
+        sessionCommands.updateButtons(mediaSession, isCurrentTrackStarred, isShuffled, repeatMode)
     }
 
     /**
@@ -3146,7 +2740,7 @@ class PlaybackService : MediaSessionService() {
         if (explicitPlay) {
             explicitQueuePlayPending = true
             claimNativeSessionOwnership("invalidateQueue explicit play", 0, serverQueueIndex)
-            clearAudioOutputLossPause("invalidateQueue explicit play")
+            audioFocus.clearAudioOutputLossPause("invalidateQueue explicit play")
         }
         invalidateVersion++
         Log.d(TAG, "invalidateQueue: refetching at position $serverQueueIndex (version=$invalidateVersion, explicitPlay=$playWhenReady)")
@@ -3312,8 +2906,7 @@ class PlaybackService : MediaSessionService() {
 
     private fun startProgressUpdates() {
         reporting.accrue(stillPlaying = player.isPlaying)
-        handler.removeCallbacks(progressRunnable)
-        handler.post(progressRunnable)
+        ticks.startProgress()
     }
 
     private fun resetScrobbleState() {
@@ -3333,18 +2926,7 @@ class PlaybackService : MediaSessionService() {
         if (!nativeOwnsSession) return
         if (!isActive) return
         if (!isNetworkAvailable()) return
-        pendingPositionSyncMs = getAbsolutePlaybackPositionMs()
-        // While the network is slow, keep one sync queued carrying the latest
-        // position instead of piling them up ahead of queue loads.
-        if (!positionSyncQueued.compareAndSet(false, true)) return
-        apiExecutor.execute {
-            positionSyncQueued.set(false)
-            try {
-                apiClient.updatePosition(serverQueueIndex, pendingPositionSyncMs)
-            } catch (e: Exception) {
-                Log.w(TAG, "Position sync failed", e)
-            }
-        }
+        queueSync.position(serverQueueIndex, getAbsolutePlaybackPositionMs())
     }
 
     /**
@@ -3357,195 +2939,15 @@ class PlaybackService : MediaSessionService() {
         if (isOfflinePlaybackQueue) return
         if (!nativeOwnsSession) return
         if (!isNetworkAvailable()) return
-        pendingHeartbeat.set(
-            PendingHeartbeat(isPlaying, currentTrack, getAbsolutePlaybackPositionMs()),
-        )
-        // Like position syncs: one queued heartbeat sends the latest state.
-        if (!heartbeatQueued.compareAndSet(false, true)) return
-        apiExecutor.execute {
-            heartbeatQueued.set(false)
-            val heartbeat = pendingHeartbeat.getAndSet(null) ?: return@execute
-            try {
-                apiClient.sendHeartbeat(
-                    isPlaying = heartbeat.isPlaying,
-                    currentIndex = serverQueueIndex,
-                    positionMs = heartbeat.positionMs,
-                    currentSongId = heartbeat.track?.id,
-                    currentSongTitle = heartbeat.track?.title,
-                    currentSongArtist = heartbeat.track?.artist,
-                )
-            } catch (e: Exception) {
-                Log.w(TAG, "Playback state heartbeat failed", e)
-            }
-        }
+        queueSync.heartbeat(serverQueueIndex, getAbsolutePlaybackPositionMs(), isPlaying, currentTrack)
     }
+
     private fun getAbsolutePlaybackPositionMs(): Long {
         return (player.currentPosition + seekTimeOffsetMs).coerceAtLeast(0)
     }
 
     private fun invalidateSessionExport() {
-        invalidateSessionPlayerState?.invoke()
-    }
-
-    private fun resolveSessionTrack(
-        item: MediaItemData,
-        exoIndex: Int,
-    ): TrackInfo? {
-        val mediaId = item.mediaItem.mediaId
-        val indexedTrack = queue.getOrNull(exoIndex)
-
-        return when {
-            indexedTrack?.id == mediaId -> indexedTrack
-            currentTrack?.id == mediaId -> currentTrack
-            else -> queue.firstOrNull { it.id == mediaId }
-        }
-    }
-
-    private fun offsetSessionPositionMs(
-        basePositionMs: Long,
-        offsetMs: Long,
-        track: TrackInfo?,
-    ): Long {
-        val base = if (basePositionMs == C.TIME_UNSET) 0 else basePositionMs
-        val absolutePosition = (base + offsetMs).coerceAtLeast(0)
-        val durationMs = track?.durationMs ?: 0
-
-        return if (durationMs > 0) {
-            absolutePosition.coerceAtMost(durationMs)
-        } else {
-            absolutePosition
-        }
-    }
-
-    private class KnownDurationMediaSourceFactory(
-        private val delegate: MediaSource.Factory,
-        private val dataSourceFactory: DataSource.Factory,
-    ) : MediaSource.Factory {
-        private var drmSessionManagerProvider: DrmSessionManagerProvider? = null
-        private var loadErrorHandlingPolicy: LoadErrorHandlingPolicy? = null
-
-        override fun createMediaSource(mediaItem: MediaItem): MediaSource {
-            val durationMs = mediaItem.mediaMetadata.durationMs?.takeIf { it > 0 }
-
-            if (durationMs == null || !isTranscodedMediaItem(mediaItem)) {
-                return delegate.createMediaSource(mediaItem)
-            }
-
-            val streamDurationMs = transcodedStreamDurationMs(mediaItem, durationMs)
-            // Tell the extractor the duration so a dropped connection resumes
-            // from the byte it reached instead of restarting the item from 0.
-            val progressiveFactory = ProgressiveMediaSource.Factory(
-                dataSourceFactory,
-                KnownDurationExtractorsFactory(DefaultExtractorsFactory(), streamDurationMs * 1000L),
-            )
-            drmSessionManagerProvider?.let(progressiveFactory::setDrmSessionManagerProvider)
-            loadErrorHandlingPolicy?.let(progressiveFactory::setLoadErrorHandlingPolicy)
-            return KnownDurationMediaSource(
-                progressiveFactory.createMediaSource(mediaItem),
-                streamDurationMs,
-            )
-        }
-
-        override fun getSupportedTypes(): IntArray = delegate.supportedTypes
-
-        override fun setDrmSessionManagerProvider(
-            drmSessionManagerProvider: DrmSessionManagerProvider,
-        ): MediaSource.Factory {
-            this.drmSessionManagerProvider = drmSessionManagerProvider
-            delegate.setDrmSessionManagerProvider(drmSessionManagerProvider)
-            return this
-        }
-
-        override fun setLoadErrorHandlingPolicy(
-            loadErrorHandlingPolicy: LoadErrorHandlingPolicy,
-        ): MediaSource.Factory {
-            this.loadErrorHandlingPolicy = loadErrorHandlingPolicy
-            delegate.setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
-            return this
-        }
-
-        private fun isTranscodedMediaItem(mediaItem: MediaItem): Boolean {
-            val uri = mediaItem.localConfiguration?.uri ?: return false
-
-            return uri.getQueryParameter("format") == "opus" ||
-                uri.getQueryParameter("maxBitRate") != null ||
-                uri.getQueryParameter("timeOffset") != null
-        }
-
-        private fun transcodedStreamDurationMs(mediaItem: MediaItem, trackDurationMs: Long): Long {
-            val uri = mediaItem.localConfiguration?.uri ?: return trackDurationMs
-            val timeOffsetMs = uri.getQueryParameter("timeOffset")
-                ?.toDoubleOrNull()
-                ?.takeIf { it.isFinite() }
-                ?.let { (it * 1000).roundToLong().coerceAtLeast(0L) }
-                ?: return trackDurationMs
-
-            return (trackDurationMs - timeOffsetMs).coerceAtLeast(1L)
-        }
-    }
-
-    private class KnownDurationMediaSource(
-        mediaSource: MediaSource,
-        durationMs: Long,
-    ) : WrappingMediaSource(mediaSource) {
-        private val durationUs = durationMs * 1000L
-
-        override fun getInitialTimeline(): Timeline? {
-            return super.getInitialTimeline()?.let(::wrapTimeline)
-        }
-
-        override fun onChildSourceInfoRefreshed(newTimeline: Timeline) {
-            refreshSourceInfo(wrapTimeline(newTimeline))
-        }
-
-        private fun wrapTimeline(timeline: Timeline): Timeline {
-            return if (timeline.isEmpty) timeline else KnownDurationTimeline(timeline, durationUs)
-        }
-    }
-
-    private class KnownDurationTimeline(
-        private val delegate: Timeline,
-        private val durationUs: Long,
-    ) : Timeline() {
-        override fun getWindowCount(): Int = delegate.windowCount
-
-        override fun getPeriodCount(): Int = delegate.periodCount
-
-        override fun getWindow(
-            windowIndex: Int,
-            window: Window,
-            defaultPositionProjectionUs: Long,
-        ): Window {
-            delegate.getWindow(windowIndex, window, defaultPositionProjectionUs)
-            if (windowIndex == 0) {
-                window.durationUs = durationUs
-                window.isSeekable = true
-                window.isDynamic = false
-                window.isPlaceholder = false
-                window.liveConfiguration = null
-                window.presentationStartTimeMs = C.TIME_UNSET
-                window.windowStartTimeMs = C.TIME_UNSET
-                window.elapsedRealtimeEpochOffsetMs = C.TIME_UNSET
-            }
-            return window
-        }
-
-        override fun getPeriod(
-            periodIndex: Int,
-            period: Period,
-            setIds: Boolean,
-        ): Period {
-            delegate.getPeriod(periodIndex, period, setIds)
-            if (periodIndex == 0) {
-                period.durationUs = durationUs
-                period.isPlaceholder = false
-            }
-            return period
-        }
-
-        override fun getIndexOfPeriod(uid: Any): Int = delegate.getIndexOfPeriod(uid)
-
-        override fun getUidOfPeriod(periodIndex: Int): Any = delegate.getUidOfPeriod(periodIndex)
+        sessionPlayer?.refresh()
     }
 
     private fun updateLastKnownGoodPosition() {
@@ -3853,7 +3255,7 @@ class PlaybackService : MediaSessionService() {
         Log.d(TAG, "nextTrack()")
         val nextIndex = (serverQueueIndex + 1).takeIf { serverTotalCount <= 0 || it < serverTotalCount }
         claimNativeSessionOwnership("explicit nextTrack", 0, nextIndex)
-        clearAudioOutputLossPause("explicit nextTrack()")
+        audioFocus.clearAudioOutputLossPause("explicit nextTrack()")
         reporting.listening.markSkipped()
         autonomousSkipNext()
     }
@@ -3864,7 +3266,7 @@ class PlaybackService : MediaSessionService() {
      */
     fun playAtIndex(index: Int) {
         Log.d(TAG, "playAtIndex($index): serverTotal=$serverTotalCount")
-        clearAudioOutputLossPause("explicit playAtIndex()")
+        audioFocus.clearAudioOutputLossPause("explicit playAtIndex()")
         clearPendingNetworkRetry("playAtIndex")
         if (index < 0) {
             Log.w(TAG, "playAtIndex: negative index $index")
@@ -3885,10 +3287,7 @@ class PlaybackService : MediaSessionService() {
                 return
             }
 
-            nativeOwnsSession = true
-            sessionOwnerClientId = apiClient.getClientId()
-            sessionOwnerClientName = "ferrotune-mobile"
-            lastLocalOwnershipClaimElapsedRealtimeMs = SystemClock.elapsedRealtime()
+            ownership.claim(apiClient.getClientId(), SystemClock.elapsedRealtime())
             handler.removeCallbacks(inactivityTimeoutRunnable)
             seekTimeOffsetMs = 0
             serverQueueIndex = index
@@ -3986,7 +3385,7 @@ class PlaybackService : MediaSessionService() {
         Log.d(TAG, "previousTrack(force=$force)")
         val previousIndex = (serverQueueIndex - 1).takeIf { it >= 0 }
         claimNativeSessionOwnership("explicit previousTrack", 0, previousIndex)
-        clearAudioOutputLossPause("explicit previousTrack()")
+        audioFocus.clearAudioOutputLossPause("explicit previousTrack()")
         autonomousSkipPrevious(force)
     }
 
@@ -4215,127 +3614,8 @@ class PlaybackService : MediaSessionService() {
         )
     }
 
-    private fun registerAudioRouteCallbacks() {
-        refreshAudioOutputRouteSnapshot("register callbacks")
-
-        val filter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(noisyAudioReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("DEPRECATION")
-            registerReceiver(noisyAudioReceiver, filter)
-        }
-
-        audioManager.registerAudioDeviceCallback(audioDeviceCallback, handler)
-        Log.d(TAG, "Audio route callbacks registered")
-    }
-
-    private fun unregisterAudioRouteCallbacks() {
-        try {
-            unregisterReceiver(noisyAudioReceiver)
-        } catch (_: IllegalArgumentException) {
-            // Receiver may not have been registered if service initialization failed early.
-        }
-
-        audioManager.unregisterAudioDeviceCallback(audioDeviceCallback)
-    }
-
-    private fun refreshAudioOutputRouteSnapshot(reason: String) {
-        val noisyOutputs = getNoisyAudioOutputDevices()
-        hadNoisyAudioOutput = noisyOutputs.isNotEmpty()
-        val noisyOutputNames = audioDeviceTypeNames(noisyOutputs)
-        val routeQuery = if (canQueryMediaOutputRoute()) "media-route" else "connected-outputs"
-        Log.d(
-            TAG,
-            "Audio route snapshot ($reason): hadNoisyAudioOutput=$hadNoisyAudioOutput, " +
-                "noisyOutputs=$noisyOutputNames, " +
-                "routeQuery=$routeQuery"
-        )
-        logPlaybackDiagnostic(
-            DiagnosticLevel.DEBUG,
-            "audio_route_snapshot",
-            "Audio output route snapshot refreshed",
-            mapOf(
-                "reason" to reason,
-                "hadNoisyAudioOutput" to hadNoisyAudioOutput,
-                "noisyOutputs" to noisyOutputNames,
-                "routeQuery" to routeQuery,
-            ),
-        )
-    }
-
-    private fun getNoisyAudioOutputDevices(): List<AudioDeviceInfo> {
-        return getAudioOutputDevicesForMedia().filter(::isNoisyAudioOutput)
-    }
-
-    private fun getAudioOutputDevicesForMedia(): List<AudioDeviceInfo> {
-        if (canQueryMediaOutputRoute()) {
-            getAudioOutputDevicesForMediaAttributes()?.let { return it }
-        }
-
-        return audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
-    }
-
-    private fun getAudioOutputDevicesForMediaAttributes(): List<AudioDeviceInfo>? {
-        return try {
-            val attributes = android.media.AudioAttributes.Builder()
-                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
-                .build()
-            val devices: Any? = audioManager.javaClass
-                .getMethod("getDevicesForAttributes", android.media.AudioAttributes::class.java)
-                .invoke(audioManager, attributes)
-
-            when (devices) {
-                is List<*> -> devices.filterIsInstance<AudioDeviceInfo>()
-                is Array<*> -> devices.filterIsInstance<AudioDeviceInfo>()
-                else -> null
-            }
-        } catch (e: ReflectiveOperationException) {
-            Log.d(TAG, "Media route query unavailable; falling back to connected outputs", e)
-            null
-        } catch (e: RuntimeException) {
-            Log.d(TAG, "Media route query failed; falling back to connected outputs", e)
-            null
-        }
-    }
-
-    private fun canQueryMediaOutputRoute(): Boolean {
-        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    }
-
-    private fun isNoisyAudioOutput(deviceInfo: AudioDeviceInfo): Boolean {
-        return when (deviceInfo.type) {
-            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-            AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
-            AudioDeviceInfo.TYPE_BLE_BROADCAST,
-            AudioDeviceInfo.TYPE_BLE_HEADSET,
-            AudioDeviceInfo.TYPE_BLE_SPEAKER,
-            AudioDeviceInfo.TYPE_HEARING_AID,
-            AudioDeviceInfo.TYPE_USB_ACCESSORY,
-            AudioDeviceInfo.TYPE_USB_DEVICE,
-            AudioDeviceInfo.TYPE_USB_HEADSET,
-            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-            AudioDeviceInfo.TYPE_WIRED_HEADSET -> true
-            else -> false
-        }
-    }
-
-    private fun clearAudioOutputLossPause(reason: String) {
-        if (pausedForAudioOutputLoss) {
-            Log.i(TAG, "Clearing audio-output-loss pause guard: $reason")
-            logPlaybackDiagnostic(
-                DiagnosticLevel.INFO,
-                "audio_output_loss_guard_cleared",
-                "Clearing audio-output-loss pause guard",
-                mapOf("reason" to reason),
-            )
-        }
-        pausedForAudioOutputLoss = false
-    }
-
     private fun markPlaybackPauseIntent(reason: String) {
-        playbackIntentGeneration += 1
+        coordinator.pause()
         Log.d(TAG, "Playback pause intent generation=$playbackIntentGeneration: $reason")
         logPlaybackDiagnostic(
             DiagnosticLevel.DEBUG,
@@ -4353,104 +3633,21 @@ class PlaybackService : MediaSessionService() {
         reason: String,
         playbackIntentGenerationAtRequest: Int = playbackIntentGeneration,
     ): Boolean {
-        if (!requestedPlayWhenReady) {
-            return false
-        }
-        if (playbackIntentGenerationAtRequest != playbackIntentGeneration) {
-            Log.d(
-                TAG,
-                "Suppressing automatic playback after newer pause: $reason " +
-                    "(requestGeneration=$playbackIntentGenerationAtRequest, " +
-                    "currentGeneration=$playbackIntentGeneration)"
-            )
+        val blocked = coordinator.blockedBy(playbackIntentGenerationAtRequest)
+        if (requestedPlayWhenReady && blocked != null) {
             logPlaybackDiagnostic(
                 DiagnosticLevel.INFO,
-                "auto_play_suppressed_newer_pause",
-                "Suppressing automatic playback after a newer pause intent",
+                blocked.event,
+                "Suppressing automatic playback after ${blocked.description}",
                 mapOf(
                     "reason" to reason,
                     "requestGeneration" to playbackIntentGenerationAtRequest,
                     "currentGeneration" to playbackIntentGeneration,
                 ),
             )
-            return false
         }
-        if (!pausedForAudioOutputLoss) {
-            return true
-        }
-
-        Log.i(TAG, "Suppressing automatic playback after audio-output loss: $reason")
-        logPlaybackDiagnostic(
-            DiagnosticLevel.INFO,
-            "auto_play_suppressed_audio_output_loss",
-            "Suppressing automatic playback after audio-output loss",
-            mapOf("reason" to reason),
-        )
-        return false
+        return requestedPlayWhenReady && blocked == null
     }
-
-    private fun pauseForAudioOutputLoss(reason: String) {
-        val noisyOutputs = getNoisyAudioOutputDevices()
-        hadNoisyAudioOutput = noisyOutputs.isNotEmpty()
-
-        if (!player.playWhenReady || player.playbackState == Player.STATE_ENDED) {
-            Log.d(
-                TAG,
-                "Ignoring audio output loss while not actively playing: $reason, " +
-                    "playWhenReady=${player.playWhenReady}, playbackState=${player.playbackState}, " +
-                    "noisyOutputs=${audioDeviceTypeNames(noisyOutputs)}"
-            )
-            logPlaybackDiagnostic(
-                DiagnosticLevel.DEBUG,
-                "audio_output_loss_ignored",
-                "Ignoring audio output loss while playback is not active",
-                mapOf(
-                    "reason" to reason,
-                    "remainingNoisyOutputs" to audioDeviceTypeNames(noisyOutputs),
-                ),
-            )
-            return
-        }
-
-        pausedForAudioOutputLoss = true
-        Log.i(
-            TAG,
-            "Pausing playback after audio output loss: $reason, " +
-                "remainingNoisyOutputs=${audioDeviceTypeNames(noisyOutputs)}"
-        )
-        logPlaybackDiagnostic(
-            DiagnosticLevel.WARN,
-            "audio_output_loss_pause",
-            "Pausing playback after audio output loss",
-            mapOf(
-                "reason" to reason,
-                "remainingNoisyOutputs" to audioDeviceTypeNames(noisyOutputs),
-            ),
-        )
-        pause()
-    }
-
-    private fun audioDeviceTypeNames(devices: List<AudioDeviceInfo>): String {
-        return if (devices.isEmpty()) "none" else devices.joinToString { audioDeviceTypeName(it.type) }
-    }
-
-    private fun audioDeviceTypeName(deviceType: Int): String {
-        return when (deviceType) {
-            AudioDeviceInfo.TYPE_BLE_BROADCAST -> "BLE_BROADCAST"
-            AudioDeviceInfo.TYPE_BLE_HEADSET -> "BLE_HEADSET"
-            AudioDeviceInfo.TYPE_BLE_SPEAKER -> "BLE_SPEAKER"
-            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "BLUETOOTH_A2DP"
-            AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "BLUETOOTH_SCO"
-            AudioDeviceInfo.TYPE_HEARING_AID -> "HEARING_AID"
-            AudioDeviceInfo.TYPE_USB_ACCESSORY -> "USB_ACCESSORY"
-            AudioDeviceInfo.TYPE_USB_DEVICE -> "USB_DEVICE"
-            AudioDeviceInfo.TYPE_USB_HEADSET -> "USB_HEADSET"
-            AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "WIRED_HEADPHONES"
-            AudioDeviceInfo.TYPE_WIRED_HEADSET -> "WIRED_HEADSET"
-            else -> "type=$deviceType"
-        }
-    }
-
     private fun playbackStateName(playbackState: Int): String {
         return when (playbackState) {
             Player.STATE_IDLE -> "IDLE"
@@ -4979,40 +4176,6 @@ class PlaybackService : MediaSessionService() {
         return metadataBuilder.build()
     }
 
-    private fun createSessionMediaItemData(
-        item: MediaItemData,
-        track: TrackInfo,
-    ): MediaItemData {
-        val durationUs = track.durationMs * 1000L
-        val periodUid = item.periods.firstOrNull()?.uid ?: item.uid
-
-        return item.buildUpon()
-            .setMediaMetadata(
-                createTrackMetadata(
-                    track,
-                    item.mediaMetadata ?: item.mediaItem.mediaMetadata,
-                )
-            )
-            .setDurationUs(durationUs)
-            .setIsSeekable(true)
-            .setIsDynamic(false)
-            .setIsPlaceholder(false)
-            .setLiveConfiguration(null)
-            .setPresentationStartTimeMs(C.TIME_UNSET)
-            .setWindowStartTimeMs(C.TIME_UNSET)
-            .setElapsedRealtimeEpochOffsetMs(C.TIME_UNSET)
-            .setPeriods(
-                listOf(
-                    PeriodData.Builder(periodUid)
-                        .setDurationUs(durationUs)
-                        .setIsPlaceholder(false)
-                        .setAdPlaybackState(AdPlaybackState.NONE)
-                        .build()
-                )
-            )
-            .build()
-    }
-
     private fun createMediaItem(track: TrackInfo, streamUrl: String = track.url): MediaItem {
         val builder = MediaItem.Builder()
             .setMediaId(track.id)
@@ -5147,7 +4310,7 @@ class PlaybackService : MediaSessionService() {
 
             // Restore volume after track transition completes
             if (playbackState == Player.STATE_READY) {
-                refreshAudioOutputRouteSnapshot("playback ready")
+                audioFocus.refreshAudioOutputRouteSnapshot("playback ready")
 
                 // Reset network retry counter on successful playback
                 recovery.reset()
@@ -5170,14 +4333,14 @@ class PlaybackService : MediaSessionService() {
             if (playbackState == Player.STATE_READY && player.playWhenReady) {
                 startProgressUpdates()
                 handler.removeCallbacks(inactivityTimeoutRunnable)
-                ensureStallWatchdogScheduled()
+                ticks.startWatchdog()
                 // Send heartbeat when playback becomes ready (e.g., after buffering)
                 if (isActive) {
                     sendPlaybackStateHeartbeat(true)
                 }
             } else {
                 reporting.accrue(stillPlaying = player.isPlaying)
-                handler.removeCallbacks(progressRunnable)
+                ticks.stopProgress()
             }
 
             // If the player has gone idle (no media loaded or explicit stop),
@@ -5329,42 +4492,21 @@ class PlaybackService : MediaSessionService() {
                     return
                 }
             }
-            if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY) {
-                pausedForAudioOutputLoss = true
-                Log.i(TAG, "ExoPlayer paused playback because audio is becoming noisy")
-                logPlaybackDiagnostic(
-                    DiagnosticLevel.WARN,
-                    "exo_audio_becoming_noisy_pause",
-                    "ExoPlayer paused playback because audio is becoming noisy",
-                    mapOf("reason" to reasonName, "reasonCode" to reason),
-                )
-            } else if (playWhenReady && (
-                    reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST ||
-                        reason == Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE
-                    )
-            ) {
-                clearAudioOutputLossPause("playWhenReady=true reason=${playWhenReadyChangeReasonName(reason)}")
-            }
+            audioFocus.onPlayWhenReadyChanged(playWhenReady, reason, reasonName)
             emitStateChange()
-
-            // Only hold the ExoPlayer wake/wifi lock while playback is intended
-            // to play. This prevents background battery drain when paused.
-            player.setWakeMode(
-                if (playWhenReady) C.WAKE_MODE_NETWORK else C.WAKE_MODE_NONE
-            )
             updateSessionSseDemand("playWhenReady=$playWhenReady")
 
             if (playWhenReady) {
                 // Watch for silent stalls from the moment playback is intended,
                 // including the initial buffering phase before STATE_READY.
-                ensureStallWatchdogScheduled()
+                ticks.startWatchdog()
             } else {
-                handler.removeCallbacks(stallWatchdogRunnable)
+                ticks.stopWatchdog()
                 stallMonitor.reset()
             }
 
             if (playWhenReady && player.playbackState == Player.STATE_READY) {
-                refreshAudioOutputRouteSnapshot("playWhenReady=true")
+                audioFocus.refreshAudioOutputRouteSnapshot("playWhenReady=true")
                 startProgressUpdates()
                 handler.removeCallbacks(inactivityTimeoutRunnable)
                 if (isActive) {
@@ -5381,7 +4523,7 @@ class PlaybackService : MediaSessionService() {
                 clearPendingNetworkRetry(
                     "playWhenReady=false reason=$reasonName"
                 )
-                handler.removeCallbacks(progressRunnable)
+                ticks.stopProgress()
                 handler.postDelayed(inactivityTimeoutRunnable, INACTIVITY_TIMEOUT_MS)
                 if (isActive) {
                     // Sync final position to server so it stays up-to-date on pause

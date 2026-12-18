@@ -126,7 +126,7 @@ class FerrotuneApiClient {
         private const val API_VERSION = "1.16.1"
         // Session stream keep-alive interval asked of the server; it allows
         // up to 240 s, under Envoy's 5-minute stream idle timeout.
-        private const val SSE_KEEP_ALIVE_SECS = 240L
+        internal const val SSE_KEEP_ALIVE_SECS = 240L
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
         /** Server URL tokens live for 4 hours; refresh well before expiry. */
