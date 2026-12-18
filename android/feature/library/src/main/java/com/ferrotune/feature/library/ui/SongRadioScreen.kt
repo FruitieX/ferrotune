@@ -49,7 +49,7 @@ import com.ferrotune.core.actions.SongSelectionTopBar
 import com.ferrotune.core.actions.rememberNowPlaying
 import com.ferrotune.core.actions.rememberSongMenuState
 import com.ferrotune.core.actions.rememberSongSelectionState
-import com.ferrotune.core.designsystem.components.TrackWithAction
+import com.ferrotune.core.designsystem.components.MediaAction
 import com.ferrotune.core.designsystem.components.DetailActionBar
 import com.ferrotune.core.designsystem.components.DetailHeader
 import com.ferrotune.core.designsystem.components.DetailHero
@@ -166,25 +166,19 @@ fun SongRadioScreen(
 
                     else -> {
                         item(key = "columns") {
-                            TrackWithAction { SongColumnsHeader(songColumns) }
+                            SongColumnsHeader(songColumns)
                         }
                         itemsIndexed(state.matches, key = { _, match -> match.song.id }) { index, match ->
                             val song = match.song
-                            TrackWithAction(action = {
-                                IconButton(onClick = { explanation = match }) {
-                                    Icon(Icons.Filled.HelpOutline, contentDescription = "Why this song? ${song.title}")
-                                }
-                            }) {
-                                SongListRow(
-                                    song = song,
-                                    nowPlaying = nowPlaying,
-                                    menu = songMenu,
-                                    selection = selection,
-                                    index = index + 1,
-                                    onPlay = { viewModel.play(song.id) },
-                                    columns = songColumns.visible,
-                                )
-                            }
+                            SongListRow(
+                                song = song,
+                                nowPlaying = nowPlaying,
+                                menu = songMenu,
+                                selection = selection,
+                                index = index + 1,
+                                onPlay = { viewModel.play(song.id) },
+                                columns = songColumns.visible,
+                            )
                         }
                     }
                 }
@@ -204,7 +198,17 @@ fun SongRadioScreen(
     SongColumnsSheet(songColumns)
     SongMenuSheet(
         state = songMenu,
+        extraActions = { target -> radioExplanationActions(state.matches, target.id) { explanation = it } },
         onPlay = { viewModel.play(it.id) },
         onStartSelection = { selection.select(it.id) },
     )
+}
+
+internal fun radioExplanationActions(
+    matches: List<RadioMatch>,
+    songId: String,
+    onExplain: (RadioMatch) -> Unit,
+): List<MediaAction> {
+    val match = matches.firstOrNull { it.song.id == songId && it.reasons.isNotEmpty() } ?: return emptyList()
+    return listOf(MediaAction("Why this song?", Icons.Filled.HelpOutline) { onExplain(match) })
 }

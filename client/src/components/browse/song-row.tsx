@@ -198,6 +198,7 @@ interface SongRowProps {
   onSelect?: (id: string, e: React.MouseEvent) => void;
   // Playlist props
   showRemoveFromPlaylist?: boolean;
+  onExplain?: () => void;
   onRemoveFromPlaylist?: (songId: string) => void;
   // Move to position props
   showMoveToPosition?: boolean;
@@ -256,6 +257,7 @@ export function SongRow({
   isSelectionMode = false,
   onSelect,
   showRemoveFromPlaylist = false,
+  onExplain,
   onRemoveFromPlaylist,
   showMoveToPosition = false,
   onMoveToPosition,
@@ -598,6 +600,7 @@ export function SongRow({
               songIndex={resolvedSongIndex}
               queueSource={queueSource}
               showRemoveFromPlaylist={showRemoveFromPlaylist}
+              onExplain={onExplain}
               onRemoveFromPlaylist={onRemoveFromPlaylist}
               showMoveToPosition={showMoveToPosition}
               onMoveToPosition={onMoveToPosition}

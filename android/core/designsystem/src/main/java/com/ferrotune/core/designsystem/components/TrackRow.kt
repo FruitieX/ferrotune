@@ -231,15 +231,6 @@ fun TrackRow(
     }
 }
 
-/** Reserve the same trailing touch target for a track and its column header. */
-@Composable
-fun TrackWithAction(action: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) { content() }
-        Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) { action() }
-    }
-}
-
 /** Web track-list column header: "#", "Title", "Time" over a divider. */
 @Composable
 fun TrackListHeader(modifier: Modifier = Modifier, showIndex: Boolean = true, showTime: Boolean = true) {

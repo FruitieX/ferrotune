@@ -49,7 +49,12 @@ test("daily mixes explain picks and tune the preview before queuing it", async (
   await mixes.getByRole("heading", { name: /Fresh finds/ }).click();
   const level = page.getByRole("slider", { name: "Familiarity" });
   await expect(level).toHaveValue("10");
-  const why = page.getByRole("button", { name: /Why this song/ }).first();
+  await expect(page.getByRole("button", { name: /Why this song/ })).toHaveCount(
+    0,
+  );
+  const row = page.getByTestId("song-row").first();
+  await row.click({ button: "right" });
+  const why = page.getByRole("menuitem", { name: "Why this song?" });
   await why.click();
   await expect(
     page.getByRole("dialog").getByRole("listitem").first(),
@@ -100,6 +105,9 @@ test("song menu opens a tunable station", async ({
 }) => {
   await page.goto("/library/songs");
   await page.getByTestId("song-row").first().click({ button: "right" });
+  await expect(
+    page.getByRole("menuitem", { name: "Why this song?" }),
+  ).toHaveCount(0);
   await page.getByRole("menuitem", { name: "Open Song Radio" }).click();
   await expect(page).toHaveURL(/radio\/song/);
   await expect(page.getByRole("slider", { name: "Familiarity" })).toHaveValue(

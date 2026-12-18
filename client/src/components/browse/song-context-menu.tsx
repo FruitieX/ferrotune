@@ -689,6 +689,7 @@ interface SongContextMenuProps {
   showRemoveFromQueue?: boolean;
   onRemoveFromQueue?: () => void;
   showRemoveFromPlaylist?: boolean;
+  onExplain?: () => void;
   onRemoveFromPlaylist?: (songId: string) => void;
   showMoveToPosition?: boolean;
   onMoveToPosition?: (song: Song, index: number) => void;
@@ -715,6 +716,7 @@ export function SongContextMenu({
   showRemoveFromQueue = false,
   onRemoveFromQueue,
   showRemoveFromPlaylist = false,
+  onExplain,
   onRemoveFromPlaylist,
   showMoveToPosition = false,
   onMoveToPosition,
@@ -806,6 +808,7 @@ export function SongContextMenu({
           handlers={{
             handlePlay,
             handleStartRadio,
+            onExplain,
             radioHref: getSongRadioHref(song.id),
             onNavigate,
             handlePlayNext,

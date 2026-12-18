@@ -2,7 +2,7 @@ import { useParams, useSearchParams } from "react-router-dom";
 import { Suspense, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useSetAtom } from "jotai";
-import { Radio, CircleHelp } from "lucide-react";
+import { Radio } from "lucide-react";
 import { useAuth } from "@/lib/hooks/use-auth";
 import { getClient } from "@/lib/api/client";
 import { startQueueAtom } from "@/lib/store/server-queue";
@@ -20,7 +20,6 @@ import { mixes } from "@/components/shared/daily-mixes";
 import { useDebounce } from "@/lib/hooks/use-debounce";
 import {
   Dialog,
-  DialogTrigger,
   DialogContent,
   DialogTitle,
   DialogDescription,
@@ -75,6 +74,9 @@ function SongRadioPageContent() {
     refetchOnWindowFocus: false,
   });
   const matches = level === familiarity ? (preview.data?.matches ?? []) : [];
+  const [explanation, setExplanation] = useState<
+    (typeof matches)[number] | null
+  >(null);
   const radioSongs = matches.map((m) => m.song as Song);
   const seedSong = radioSongs[0];
   const radioName =
@@ -169,6 +171,24 @@ function SongRadioPageContent() {
           </span>
         </label>
       </div>
+      <Dialog
+        open={!!explanation}
+        onOpenChange={(open) => {
+          if (!open) setExplanation(null);
+        }}
+      >
+        <DialogContent>
+          <DialogTitle>Why this song?</DialogTitle>
+          <DialogDescription>
+            {explanation?.song.title} · {explanation?.song.artist}
+          </DialogDescription>
+          <ul className="list-disc pl-5">
+            {explanation?.reasons.map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+          </ul>
+        </DialogContent>
+      </Dialog>
       <ActionBar
         onPlayAll={() => playRadio(0, false, seedSong?.id)}
         onShuffle={() => playRadio(0, true, seedSong?.id)}
@@ -179,7 +199,6 @@ function SongRadioPageContent() {
         {radioSongs.length > 0 ? (
           <>
             <SongListHeader
-              className="me-9"
               columnVisibility={RADIO_COLUMN_VISIBILITY}
               showIndex
               showCover
@@ -187,55 +206,28 @@ function SongRadioPageContent() {
             <VirtualizedList
               items={radioSongs}
               renderItem={(song, index) => (
-                <div className="flex items-center">
-                  <div className="min-w-0 flex-1">
-                    <SongRow
-                      song={song}
-                      index={index}
-                      showCover
-                      showArtist
-                      showAlbum
-                      showDuration
-                      queueSongs={radioSongs}
-                      queueSource={{
-                        type: sourceType,
-                        id: seedSongId ?? undefined,
-                        filters: { familiarity },
-                        name: radioName,
-                      }}
-                    />
-                  </div>
-                  <Dialog>
-                    <DialogTrigger asChild>
-                      <Button
-                        className="shrink-0"
-                        size="icon"
-                        variant="ghost"
-                        title="Why this song?"
-                        aria-label={"Why this song? " + song.title}
-                      >
-                        <CircleHelp className="size-4" />
-                      </Button>
-                    </DialogTrigger>
-                    <DialogContent>
-                      <DialogTitle>Why this song?</DialogTitle>
-                      <DialogDescription>
-                        {song.title} · {song.artist}
-                      </DialogDescription>
-                      <ul className="list-disc pl-5">
-                        {matches[index].reasons.map((reason) => (
-                          <li key={reason}>{reason}</li>
-                        ))}
-                      </ul>
-                    </DialogContent>
-                  </Dialog>
-                </div>
+                <SongRow
+                  song={song}
+                  onExplain={
+                    matches[index].reasons.length
+                      ? () => setExplanation(matches[index])
+                      : undefined
+                  }
+                  index={index}
+                  showCover
+                  showArtist
+                  showAlbum
+                  showDuration
+                  queueSongs={radioSongs}
+                  queueSource={{
+                    type: sourceType,
+                    id: seedSongId ?? undefined,
+                    filters: { familiarity },
+                    name: radioName,
+                  }}
+                />
               )}
-              renderSkeleton={() => (
-                <div className="me-9">
-                  <SongRowSkeleton showCover showIndex />
-                </div>
-              )}
+              renderSkeleton={() => <SongRowSkeleton showCover showIndex />}
               getItemKey={(song) => song.id}
               estimateItemHeight={56}
             />

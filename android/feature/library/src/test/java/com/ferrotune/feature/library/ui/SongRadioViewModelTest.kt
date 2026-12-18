@@ -24,6 +24,23 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class SongRadioViewModelTest {
 
+    @Test
+    fun explanationMenuUsesTheSelectedTrackAndRequiresReasons() {
+        val matches = listOf(
+            RadioMatch(testSong("a"), listOf("Similar sound")),
+            RadioMatch(testSong("b"), listOf("A favorite artist")),
+            RadioMatch(testSong("c"), emptyList()),
+        )
+        var opened: RadioMatch? = null
+        val action = radioExplanationActions(matches, "b") { opened = it }.single()
+        assertEquals("Why this song?", action.label)
+        action.onClick()
+        assertEquals(matches[1], opened)
+        for (id in listOf("c", "missing")) {
+            assertEquals(0, radioExplanationActions(matches, id) {}.size)
+        }
+    }
+
     private class RadioApi : FakePreferencesApi() {
         lateinit var requested: QueueSourceRequest
         override suspend fun radio(request: QueueSourceRequest): RadioResponse {

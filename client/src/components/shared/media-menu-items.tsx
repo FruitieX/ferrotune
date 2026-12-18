@@ -22,6 +22,7 @@ import {
   Unlink,
   Settings,
   Ban,
+  CircleHelp,
   Radio,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -318,6 +319,7 @@ export interface SongMenuItemsCoreProps {
   components: MenuComponents;
   handlers: {
     handlePlay?: () => void;
+    onExplain?: () => void;
     handleStartRadio?: () => void;
     radioHref?: string;
     onNavigate?: () => void;
@@ -372,6 +374,15 @@ export function SongMenuItemsQueue({
               onClick: handlers.handleAddToQueue,
             },
           )}
+          {handlers.onExplain &&
+            renderMenuItem(
+              { Item },
+              {
+                icon: CircleHelp,
+                label: "Why this song?",
+                onClick: handlers.onExplain,
+              },
+            )}
           {handlers.radioHref &&
             renderMenuItem(
               { Item },
