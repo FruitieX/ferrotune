@@ -136,6 +136,7 @@ export type { LastfmStatusResponse } from './LastfmStatusResponse';
 export type { LibrariesResponse } from './LibrariesResponse';
 export type { LibraryAccessResponse } from './LibraryAccessResponse';
 export type { LibraryInfo } from './LibraryInfo';
+export type { LibraryIssue } from './LibraryIssue';
 export type { ListeningInsights } from './ListeningInsights';
 export type { ListeningStats } from './ListeningStats';
 export type { ListeningStatsResponse } from './ListeningStatsResponse';

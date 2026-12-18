@@ -1,3 +1,6 @@
+pub(crate) const AUDIO_EXTENSIONS: &[&str] =
+    &["mp3", "flac", "ogg", "opus", "m4a", "mp4", "aac", "wav"];
+
 use crate::api::ScanState;
 use crate::db::Database;
 use crate::error::{Error, Result};
@@ -159,7 +162,7 @@ pub async fn scan_specific_files(
         folder.name
     );
 
-    let supported_extensions = ["mp3", "flac", "ogg", "opus", "m4a", "mp4", "aac", "wav"];
+    let supported_extensions = AUDIO_EXTENSIONS;
     let mut added = 0;
     let mut updated = 0;
     let mut removed = 0;
@@ -310,7 +313,7 @@ pub async fn scan_library_with_progress(
 ) -> Result<()> {
     let runtime_database = clone_runtime_database(database)?;
 
-    let supported_extensions = ["mp3", "flac", "ogg", "opus", "m4a", "mp4", "aac", "wav"];
+    let supported_extensions = AUDIO_EXTENSIONS;
 
     // Get music folders from database (database is the source of truth)
     let folders = if let Some(id) = opts.folder_id {

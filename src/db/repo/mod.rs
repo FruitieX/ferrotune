@@ -17,6 +17,7 @@ pub mod duplicates;
 pub mod history;
 pub mod history_admin;
 pub(crate) mod insights;
+pub(crate) mod library_health;
 pub mod listening;
 pub mod lists;
 pub mod matching;

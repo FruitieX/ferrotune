@@ -20,6 +20,7 @@ mod home;
 pub mod inline_thumbnails;
 mod insights;
 pub mod lastfm;
+mod library_health;
 mod listening;
 mod lists;
 mod lyrics;

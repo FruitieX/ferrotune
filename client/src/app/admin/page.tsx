@@ -88,6 +88,18 @@ export default function AdministrationPage() {
       </div>
 
       <div className="px-4 lg:px-6 pb-24 space-y-6">
+        <Link
+          to="/admin/health"
+          className="flex items-center justify-between rounded-xl border p-6 hover:bg-muted"
+        >
+          <div>
+            <h2 className="font-semibold">Library Health</h2>
+            <p className="text-sm text-muted-foreground">
+              Review metadata, recordings, playlists and file problems.
+            </p>
+          </div>
+          <ChevronRight aria-hidden />
+        </Link>
         {/* Library Scanner */}
         <motion.div
           initial={{ opacity: 0, y: 20 }}

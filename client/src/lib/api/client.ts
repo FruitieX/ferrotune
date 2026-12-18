@@ -67,6 +67,7 @@ import type { ServerConfigResponse } from "./generated/ServerConfigResponse";
 import type { UpdateServerConfigRequest } from "./generated/UpdateServerConfigRequest";
 import type { PeriodReviewResponse } from "./generated/PeriodReviewResponse";
 import type { ListeningInsights } from "./generated/ListeningInsights";
+import type { LibraryIssue } from "./generated/LibraryIssue";
 import type { ImportPlaylistRequest } from "./generated/ImportPlaylistRequest";
 import type { ImportPlaylistResponse } from "./generated/ImportPlaylistResponse";
 import type { BrowseFilesystemResponse } from "./generated/BrowseFilesystemResponse";
@@ -1665,6 +1666,10 @@ export class FerrotuneClient {
 
   async getListeningStats(): Promise<ListeningStatsResponse> {
     return this.request("/api/listening/stats");
+  }
+
+  async libraryHealth(files = false): Promise<LibraryIssue[]> {
+    return this.request(buildEndpoint("/api/library/health", { files }));
   }
 
   async getListeningInsights(ranges: {

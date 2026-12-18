@@ -155,7 +155,7 @@ function PlaylistDetailContent() {
     entryId: string;
     position: number;
   } | null>(null);
-  const [filter, setFilter] = useState("");
+  const [filter, setFilter] = useState(searchParams.get("filter") ?? "");
   // Track selected missing entry IDs separately (format: "missing-{entryId}")
   const [selectedMissingIds, setSelectedMissingIds] = useState<Set<string>>(
     new Set(),

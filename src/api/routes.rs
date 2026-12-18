@@ -109,6 +109,7 @@ pub fn create_router(state: Arc<AppState>) -> Router {
         .route("/scan/details", get(scan::scan_details))
         .route("/scan/cancel", post(scan::cancel_scan))
         .route("/duplicates", get(duplicates::get_duplicates))
+        .route("/library/health", get(super::library_health::get))
         // Directory browsing endpoints
         .route("/libraries", get(directory::get_libraries))
         .route("/directory", get(directory::get_directory_paged))

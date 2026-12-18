@@ -12,6 +12,7 @@ const HomePage = lazy(() => import("@/app/page"));
 const RediscoverPage = lazy(() => import("@/app/rediscover/page"));
 const HomeSectionPage = lazy(() => import("@/app/home-section/page"));
 const AdminPage = lazy(() => import("@/app/admin/page"));
+const LibraryHealthPage = lazy(() => import("@/app/admin/health"));
 const RecycleBinPage = lazy(() => import("@/app/admin/recycle-bin/page"));
 const FavoritesPage = lazy(() => import("@/app/favorites/page"));
 const HistoryPage = lazy(() => import("@/app/history/page"));
@@ -72,6 +73,7 @@ export function AppRouter() {
           <Route path="home/rediscover/:kind" element={<RediscoverPage />} />
           <Route path="home/:sectionId" element={<HomeSectionPage />} />
           <Route path="admin" element={<AdminPage />} />
+          <Route path="admin/health" element={<LibraryHealthPage />} />
           <Route path="admin/recycle-bin" element={<RecycleBinPage />} />
           <Route path="favorites" element={<FavoritesPage />} />
           <Route path="history" element={<HistoryPage />} />

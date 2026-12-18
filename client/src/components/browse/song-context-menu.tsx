@@ -78,7 +78,7 @@ function dismissContextMenu() {
 // Shared hook for mark for editing
 // ===================================
 
-function useMarkForEditing(song: Song) {
+export function useMarkForEditing(song: Pick<Song, "id">, open = false) {
   const navigate = useNavigate();
   const setSession = useSetAtom(taggerSessionAtom);
   const [tracks, setTracks] = useAtom(taggerTracksAtom);
@@ -86,6 +86,7 @@ function useMarkForEditing(song: Song) {
   async function handleMarkForEditing() {
     // If already in tracks, just show toast
     if (tracks.has(song.id)) {
+      if (open) return navigate("/tagger");
       toast.info("Track already marked for editing", {
         action: {
           label: "Open Tagger",
@@ -124,6 +125,7 @@ function useMarkForEditing(song: Song) {
         };
       });
 
+      if (open) return navigate("/tagger");
       toast.success("Track marked for editing", {
         action: {
           label: "Open Tagger",
