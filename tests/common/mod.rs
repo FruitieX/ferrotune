@@ -378,7 +378,7 @@ fn reserve_port() -> Result<(TcpListener, u16), TestServerError> {
 }
 
 /// Find the ferrotune binary.
-fn find_binary() -> Result<PathBuf, TestServerError> {
+pub(crate) fn find_binary() -> Result<PathBuf, TestServerError> {
     if let Ok(path) = std::env::var("FERROTUNE_TEST_BINARY") {
         return Ok(PathBuf::from(path));
     }

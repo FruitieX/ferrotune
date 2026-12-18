@@ -717,25 +717,55 @@ test.describe("Mobile Tests", () => {
     await playFirstSong(page);
     await waitForPlayerReady(page);
 
-    // On mobile, queue is in the more menu
-    const playerBar = page.getByTestId("player-bar");
-    const moreButton = playerBar.getByRole("button", { name: /more options/i });
-    await moreButton.click();
-
-    // Click queue in the popover menu
-    const queueButton = page.getByRole("button", { name: /queue/i });
-    await queueButton.click();
+    await page
+      .getByTestId("player-bar")
+      .getByRole("button", { name: "Queue", exact: true })
+      .click();
 
     // Mobile uses a sheet/dialog, not sidebar
-    const queueSheet = page.getByRole("dialog", { name: /queue/i });
+    const queueSheet = page.getByRole("dialog", { name: "Queue", exact: true });
     await expect(queueSheet).toBeVisible({ timeout: 10000 });
 
     // Verify queue has content
     await expect(queueSheet.getByText("First Song")).toBeVisible();
 
-    // Close the queue to avoid polluting subsequent tests via server preferences
+    // Escape belongs to the topmost dialog, then the underlying queue.
+    await queueSheet.getByRole("button", { name: "Search queue" }).click();
+    const search = page.getByRole("dialog", {
+      name: "Search queue",
+      exact: true,
+    });
+    await expect(search).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(search).not.toBeVisible();
+    await expect(queueSheet).toBeVisible();
+
     await page.keyboard.press("Escape");
     await expect(queueSheet).not.toBeVisible();
+  });
+
+  test("Back dismisses queue search before closing the mobile queue", async ({
+    authenticatedPage: page,
+  }) => {
+    await playFirstSong(page);
+    await waitForPlayerReady(page);
+    await page
+      .getByTestId("player-bar")
+      .getByRole("button", { name: "Queue", exact: true })
+      .click();
+    const sheet = page.getByRole("dialog", { name: "Queue", exact: true });
+    await sheet.getByRole("button", { name: "Search queue" }).click();
+    const search = page.getByRole("dialog", {
+      name: "Search queue",
+      exact: true,
+    });
+    await expect(search).toBeVisible();
+    await page.goBack();
+    await expect(search).toBeHidden();
+    await expect(sheet).toBeVisible();
+    await page.goBack();
+    await expect(sheet).toBeHidden();
+    await expect(page.getByTestId("player-bar")).toBeVisible();
   });
 
   test("home header extends behind the safe area inset", async ({
@@ -1481,6 +1511,8 @@ test("scrolling fullscreen lyrics keeps the player open on touch screens", async
     touchPoints: [],
   });
   await session.detach();
-  await expect.poll(() => lyrics.evaluate((e) => e.scrollTop)).toBeGreaterThan(0);
+  await expect
+    .poll(() => lyrics.evaluate((e) => e.scrollTop))
+    .toBeGreaterThan(0);
   await expect(player).toHaveAttribute("data-fullscreen-gesture-phase", "open");
 });

@@ -33,6 +33,8 @@ import {
 } from "@/lib/utils/gesture";
 import {
   cleanUpHistoryState,
+  hasClosingOverlay,
+  hasOpenOverlay,
   isHistoryCleanup,
 } from "@/lib/hooks/use-back-button-close";
 import { queuePanelOpenAtom, fullscreenPlayerOpenAtom } from "@/lib/store/ui";
@@ -242,9 +244,25 @@ export function MobileQueueSheet() {
       }
     };
 
+    // Radix keeps a dismissed overlay mounted during its exit transition.
+    // Its document listener can otherwise swallow a second, rapid Escape.
+    const handleClosingOverlay = (event: KeyboardEvent) => {
+      if (
+        (!isDesktop || isFullscreen) &&
+        event.key === "Escape" &&
+        hasClosingOverlay() &&
+        !hasOpenOverlay()
+      ) {
+        handleKeyDown(event);
+      }
+    };
+    window.addEventListener("keydown", handleClosingOverlay, true);
     window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, setIsOpen]);
+    return () => {
+      window.removeEventListener("keydown", handleClosingOverlay, true);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isOpen, setIsOpen, isDesktop, isFullscreen]);
 
   // Track whether queue was closed via the back button (popstate)
   const closedViaPopstateRef = useRef(false);
@@ -272,7 +290,7 @@ export function MobileQueueSheet() {
     pushedHistoryRef.current = true;
 
     const handlePopState = (event: PopStateEvent) => {
-      if (isHistoryCleanup(event)) return;
+      if (isHistoryCleanup(event) || hasOpenOverlay()) return;
       closedViaPopstateRef.current = true;
       setIsOpen(false);
     };

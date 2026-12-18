@@ -17,8 +17,8 @@ use chrono::{DateTime, Datelike, TimeZone, Utc};
 use sea_orm::sea_query::{Expr, SubQueryStatement};
 use sea_orm::ExprTrait;
 use sea_orm::{
-    ColumnTrait, EntityTrait, FromQueryResult, JoinType, Order, QueryFilter, QueryOrder,
-    QuerySelect, RelationTrait,
+    ColumnTrait, EntityTrait, FromQueryResult, JoinType, QueryFilter, QueryOrder, QuerySelect,
+    RelationTrait,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -421,8 +421,33 @@ pub async fn get_period_review(
     let start_off = start.fixed_offset();
     let end_off = end.fixed_offset();
 
-    // Get overall stats for the period. No library-visibility gate here to
-    // match the previous raw SQL which joined songs with LEFT JOIN only.
+    // Keep the period picker, totals and playlist candidates in sync with insights.
+    let visible_sessions = || {
+        entity::listening_sessions::Entity::find()
+            .join(
+                JoinType::InnerJoin,
+                entity::listening_sessions::Relation::Songs.def(),
+            )
+            .join(
+                JoinType::InnerJoin,
+                entity::songs::Relation::MusicFolders.def(),
+            )
+            .join(
+                JoinType::InnerJoin,
+                entity::music_folders::Relation::UserLibraryAccess.def(),
+            )
+            .filter(entity::listening_sessions::Column::UserId.eq(user.user_id))
+            .filter(entity::music_folders::Column::Enabled.eq(true))
+            .filter(entity::user_library_access::Column::UserId.eq(user.user_id))
+            .filter(entity::songs::Column::MarkedForDeletionAt.is_null())
+            .filter(entity::listening_sessions::Column::DurationSeconds.gt(0))
+    };
+    let period_sessions = || {
+        visible_sessions()
+            .filter(entity::listening_sessions::Column::ListenedAt.gte(start_off))
+            .filter(entity::listening_sessions::Column::ListenedAt.lt(end_off))
+    };
+
     #[derive(FromQueryResult)]
     struct PeriodStatsRow {
         total_listening_secs: Option<i64>,
@@ -432,7 +457,7 @@ pub async fn get_period_review(
         unique_artists: i64,
     }
 
-    let stats_opt: Option<PeriodStatsRow> = entity::listening_sessions::Entity::find()
+    let stats_opt: Option<PeriodStatsRow> = period_sessions()
         .select_only()
         .expr_as(
             Expr::col((
@@ -473,13 +498,6 @@ pub async fn get_period_review(
                 .cast_as("BIGINT"),
             "unique_artists",
         )
-        .join(
-            JoinType::LeftJoin,
-            entity::listening_sessions::Relation::Songs.def(),
-        )
-        .filter(entity::listening_sessions::Column::UserId.eq(user.user_id))
-        .filter(entity::listening_sessions::Column::ListenedAt.gte(start_off))
-        .filter(entity::listening_sessions::Column::ListenedAt.lt(end_off))
         .into_model::<PeriodStatsRow>()
         .one(state.database.conn())
         .await
@@ -500,29 +518,10 @@ pub async fn get_period_review(
             None => (0, 0, 0, 0, 0),
         };
 
-    // Build a base select that applies the period + visibility gate used by
-    // the top-artists / albums / tracks queries.
     let gated_base = || {
-        entity::listening_sessions::Entity::find()
-            .join(
-                JoinType::LeftJoin,
-                entity::listening_sessions::Relation::Songs.def(),
-            )
+        period_sessions()
             .join(JoinType::LeftJoin, entity::songs::Relation::Artists.def())
             .join(JoinType::LeftJoin, entity::songs::Relation::Albums.def())
-            .join(
-                JoinType::InnerJoin,
-                entity::songs::Relation::MusicFolders.def(),
-            )
-            .join(
-                JoinType::InnerJoin,
-                entity::music_folders::Relation::UserLibraryAccess.def(),
-            )
-            .filter(entity::listening_sessions::Column::UserId.eq(user.user_id))
-            .filter(entity::music_folders::Column::Enabled.eq(true))
-            .filter(entity::user_library_access::Column::UserId.eq(user.user_id))
-            .filter(entity::listening_sessions::Column::ListenedAt.gte(start_off))
-            .filter(entity::listening_sessions::Column::ListenedAt.lt(end_off))
     };
 
     // Correlated subquery: the first album id for a given artist id.
@@ -766,29 +765,26 @@ pub async fn get_period_review(
         }
     }
 
-    // Get available periods (years and months with data). We fetch distinct
-    // listened_at timestamps and derive (year, month) in Rust to avoid a
-    // dialect branch on EXTRACT/strftime.
-    let listened_ats: Vec<chrono::DateTime<chrono::FixedOffset>> =
-        entity::listening_sessions::Entity::find()
-            .select_only()
-            .column(entity::listening_sessions::Column::ListenedAt)
-            .filter(entity::listening_sessions::Column::UserId.eq(user.user_id))
-            .distinct()
-            .order_by(entity::listening_sessions::Column::ListenedAt, Order::Desc)
-            .into_tuple::<chrono::DateTime<chrono::FixedOffset>>()
-            .all(state.database.conn())
-            .await?;
-
-    let mut period_pairs: std::collections::BTreeSet<(i32, i32)> =
-        std::collections::BTreeSet::new();
-    for dt in &listened_ats {
-        let utc = dt.with_timezone(&Utc);
-        period_pairs.insert((utc.year(), utc.month() as i32));
-    }
-    // Convert to a Vec in descending order (year desc, month desc).
-    let mut period_rows: Vec<(i32, i32)> = period_pairs.into_iter().collect();
-    period_rows.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+    // Return one row per UTC month instead of loading every play timestamp.
+    let (year_expr, month_expr) = match state.database.sea_backend() {
+        sea_orm::DbBackend::Postgres => (
+            "CAST(EXTRACT(YEAR FROM listened_at AT TIME ZONE 'UTC') AS INTEGER)",
+            "CAST(EXTRACT(MONTH FROM listened_at AT TIME ZONE 'UTC') AS INTEGER)",
+        ),
+        _ => (
+            "CAST(strftime('%Y', listened_at) AS INTEGER)",
+            "CAST(strftime('%m', listened_at) AS INTEGER)",
+        ),
+    };
+    let mut period_rows: Vec<(i32, i32)> = visible_sessions()
+        .select_only()
+        .expr(Expr::cust(year_expr))
+        .expr(Expr::cust(month_expr))
+        .distinct()
+        .into_tuple()
+        .all(state.database.conn())
+        .await?;
+    period_rows.sort_unstable_by(|a, b| b.cmp(a));
 
     // Build available periods list - include both year summaries and monthly breakdowns
     let mut available_periods = Vec::new();

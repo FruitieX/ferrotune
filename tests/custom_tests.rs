@@ -1067,7 +1067,9 @@ fn bench_large_playlist_queue_start() {
         .local_addr()
         .unwrap()
         .port();
-    let mut command = std::process::Command::new(std::env::var("FERROTUNE_TEST_BINARY").unwrap());
+    let mut command = std::process::Command::new(
+        common::find_binary().expect("resolve the test server for restart"),
+    );
     server.prepare_command(&mut command);
     let mut child = command
         .args(["serve", "--host", "127.0.0.1", "--port", &port.to_string()])

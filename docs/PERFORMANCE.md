@@ -22,6 +22,10 @@ read may already benefit from OS caching. Compare runs with the same seed, libra
 size, SQLite version and machine load. No media files, API requests or audio decoding
 are involved.
 
+For end-to-end queue timing with 5,000 and 20,000 playlist entries, run
+`cargo test --test custom_tests bench_large_playlist_queue_start -- --ignored --nocapture`.
+Set `FERROTUNE_TEST_BINARY` to a built release binary for release measurements.
+
 ## Web playback
 
 After generating the normal test audio fixtures, run the following in the same shell.

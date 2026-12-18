@@ -43,11 +43,9 @@ test("measure album double-click to first playing event", async ({
     );
   await expect.poll(read, { timeout: 20000 }).toBeGreaterThan(0);
   const result = JSON.stringify({ doubleClickToPlayingMs: await read() });
-  await test
-    .info()
-    .attach("playback-startup.json", {
-      body: result,
-      contentType: "application/json",
-    });
+  await test.info().attach("playback-startup.json", {
+    body: result,
+    contentType: "application/json",
+  });
   console.log(result);
 });

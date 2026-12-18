@@ -2953,19 +2953,29 @@ fn test_postgres_tagger_core_helpers_and_handlers_work() {
             .await
             .expect("postgres tagger seeded music folder path update should succeed");
 
-        let save_pending_edits_response =
-            ferrotune::api::tagger_session::save_pending_edits(
-                auth_user(),
-                State(state.clone()),
-                Json(
-                    ferrotune::api::tagger_session::SavePendingEditsRequest {
-                        track_ids: vec![song_1.clone()],
-                        path_overrides: HashMap::new(),
-                        target_music_folder_id: None,
-                    },
-                ),
-            )
+        // A read-only server must reject both entry points without consuming the edit.
+        let request = || Json(ferrotune::api::tagger_session::SavePendingEditsRequest {
+            track_ids: vec![song_1.clone()],
+            path_overrides: HashMap::new(),
+            target_music_folder_id: None,
+        });
+        let save = || ferrotune::api::tagger_session::save_pending_edits(
+            auth_user(), State(state.clone()), request(),
+        );
+        assert_eq!(
+            save().await.into_response().status(),
+            axum::http::StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            ferrotune::api::tagger_session::save_pending_edits_stream(
+                auth_user(), State(state.clone()), request(),
+            ).await.into_response().status(),
+            axum::http::StatusCode::FORBIDDEN
+        );
+        db::repo::config::set_config_value(&state.database, "music.readonly_tags", "false")
             .await
+            .expect("enable tag editing in the disposable library");
+        let save_pending_edits_response = save().await
             .expect("postgres tagger save_pending_edits should succeed");
         assert_eq!(
             save_pending_edits_response.status(),

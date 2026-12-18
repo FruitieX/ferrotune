@@ -1,5 +1,30 @@
 import { useEffect } from "react";
 
+// Overlay selectors in priority order (check highest priority first)
+// Note: queue panel and fullscreen player are excluded — they manage
+// their own history entries via dedicated effects.
+const overlaySlots = [
+  "context-menu-content",
+  "dropdown-menu-content",
+  "popover-content",
+  "alert-dialog-content",
+  "dialog-content",
+  "sheet-content",
+];
+const selectorsFor = (state: "open" | "closed") =>
+  overlaySlots.map((slot) => `[data-state="${state}"][data-slot="${slot}"]`);
+const overlaySelectors = selectorsFor("open");
+const anyOverlaySelector = overlaySelectors.join(", ");
+const closingOverlaySelector = selectorsFor("closed").join(", ");
+
+export function hasOpenOverlay() {
+  return !!document.querySelector(anyOverlaySelector);
+}
+
+export function hasClosingOverlay() {
+  return !!document.querySelector(closingOverlaySelector);
+}
+
 // Counter for programmatic history.back() calls used to clean up stale
 // pushState entries.  Other popstate handlers check this to avoid reacting
 // to the synthetic popstate event.
@@ -84,26 +109,9 @@ export function useBackButtonClose() {
       }
     };
 
-    // Overlay selectors in priority order (check highest priority first)
-    // Note: queue panel and fullscreen player are excluded — they manage
-    // their own history entries via dedicated effects.
-    const overlaySelectors = [
-      // Priority 1: Temporary overlays (menus, popovers)
-      '[data-state="open"][data-slot="context-menu-content"]',
-      '[data-state="open"][data-slot="dropdown-menu-content"]',
-      '[data-state="open"][data-slot="popover-content"]',
-      // Priority 2: Modal overlays (dialogs, sheets)
-      '[data-state="open"][data-slot="dialog-content"]',
-      '[data-state="open"][data-slot="sheet-content"]',
-    ];
-
-    // Combined selector for checking if any overlay is open
-    const anyOverlaySelector = overlaySelectors.join(", ");
-
     // Check if any menu/dialog is open and push state if so
     const checkForOpenMenus = () => {
-      const hasOpenMenu = document.querySelector(anyOverlaySelector);
-      if (hasOpenMenu) {
+      if (hasOpenOverlay()) {
         pushDummyState();
       }
     };

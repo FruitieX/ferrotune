@@ -1440,7 +1440,7 @@ export function PlayerBar() {
           <VolumeControls />
           {/* Cast button - shows when Chromecast devices are available */}
           <CastButton />
-          {/* Mobile more menu (includes queue, volume, etc.) */}
+          {/* Mobile more menu */}
           <MobileMoreMenu />
           <PlaybackInfoButton className="hidden md:flex size-8" />
           <CompactPlayerButton />

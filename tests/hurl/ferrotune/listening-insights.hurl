@@ -1,5 +1,6 @@
 # @requires_fixtures
 # @requires_scan
+# @copy_fixtures
 
 GET {{base_url}}/api/search?query=Third%20Song&songCount=1
 Authorization: Basic {{auth_basic}}
@@ -86,3 +87,35 @@ jsonpath "$.comparison.sessions" == 2
 jsonpath "$.comparison.discoveries" == 0
 jsonpath "$.artists[0].seconds" == 0
 jsonpath "$.artists[0].previous" == 10
+
+# Review totals, month picker and playlist candidates share insight visibility.
+POST {{base_url}}/api/recycle-bin/mark
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{"songIds":["{{song}}"]}
+HTTP 200
+
+GET {{base_url}}/api/listening/review?year=2024
+Authorization: Basic {{auth_basic}}
+HTTP 200
+[Asserts]
+jsonpath "$.review.totalPlayCount" == 0
+jsonpath "$.review.totalListeningSecs" == 0
+jsonpath "$.review.topTracks" count == 0
+jsonpath "$.review.topArtists" count == 0
+jsonpath "$.review.topAlbums" count == 0
+jsonpath "$.availablePeriods" count == 0
+
+POST {{base_url}}/api/recycle-bin/restore
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{"songIds":["{{song}}"]}
+HTTP 200
+
+GET {{base_url}}/api/listening/review?year=2024
+Authorization: Basic {{auth_basic}}
+HTTP 200
+[Asserts]
+jsonpath "$.review.totalPlayCount" == 2
+jsonpath "$.review.topTracks[0].trackId" == "{{song}}"
+jsonpath "$.availablePeriods" count == 3
