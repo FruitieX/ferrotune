@@ -85,6 +85,7 @@
 - **Context menus and drawers** for songs, albums, artists, genres, playlists, smart playlists, folders, and queue entries
 - **Bulk actions** for playing, queueing, starring, unstarring, adding to playlists, merging playlists, disabling songs, and shuffle-excluding songs
 - **Details and artwork dialogs** for inspecting media and opening larger cover art
+- **Lyrics editor** in the web tagger. Select a track and choose **Edit lyrics**. Paste plain text or timestamped LRC, or preview a library track’s embedded lyrics and adjacent LRC/TXT files. **Use in editor** copies a preview into the draft. **Apply lyrics** stages the change and **Save changes** writes the embedded tag. Local sidecars stay untouched. External lookup requires [server opt-in](ENVIRONMENT.md) and confirmation for each search.
 - **Tagger workspace** with spreadsheet-style metadata editing for uploaded files and existing library tracks
 - **Persistent tagger sessions** with visible columns, staged tracks, pending edits, cover-art edits, replacement audio, scripts, and active rename settings
 - **Rename and tag scripts** with a script manager, conflict checks, dangerous-character handling, and find-misnamed-songs workflow

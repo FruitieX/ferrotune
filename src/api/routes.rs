@@ -2,7 +2,7 @@
 
 use super::{
     auth_routes, browse, directory, disabled_songs, discovery, duplicates, filesystem, history,
-    history_admin, home, lastfm, listening, lists, match_dictionary, media, music_folders,
+    history_admin, home, lastfm, listening, lists, lyrics, match_dictionary, media, music_folders,
     oidc_routes, playlists, playqueue, preferences, push_devices, queue, recycle_bin, scan,
     scrobbles, search, server_config, sessions, setup, shuffle_exclude, smart_playlists, songs,
     starring, stats, tagger, tagger_session, tags, testing, users, waveform,
@@ -224,6 +224,8 @@ pub fn create_router(state: Arc<AppState>) -> Router {
         // Delete song files (from disk and database)
         .route("/songs/delete-files", post(media::delete_song_files))
         // Tag management endpoints
+        .route("/songs/{id}/lyrics", get(lyrics::get))
+        .route("/songs/{id}/lyrics/lookup", post(lyrics::lookup))
         .route(
             "/songs/{id}/tags",
             get(tags::get_tags).patch(tags::update_tags),

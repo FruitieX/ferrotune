@@ -136,69 +136,43 @@ pub struct TagChange {
     pub new_value: Option<String>,
 }
 
-/// Get the full file path for a song
-async fn get_song_file_path(
+/// Never guess the library by probing other folders for the same relative name.
+pub(super) async fn get_song_file_path(
     database: &crate::db::Database,
+    user_id: i64,
     song_id: &str,
-) -> Result<(crate::db::models::Song, PathBuf), (StatusCode, Json<ErrorResponse>)> {
-    // Get song from database
-    let song = match repo::browse::get_song_by_id(database, song_id).await {
-        Ok(Some(song)) => song,
-        Ok(None) => {
-            return Err((
-                StatusCode::NOT_FOUND,
-                Json(ErrorResponse::new(format!("Song not found: {}", song_id))),
-            ));
-        }
-        Err(e) => {
-            return Err((
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(ErrorResponse::with_details("Database error", e.to_string())),
-            ));
-        }
-    };
-
-    // Get all music folders and find where the file exists
-    let music_folders = repo::users::get_music_folders(database)
+) -> crate::error::Result<(crate::db::models::SongWithFolder, PathBuf)> {
+    let missing = || crate::error::Error::NotFound("Song not found".into());
+    let song = repo::browse::accessible_song_with_folder(database, user_id, song_id)
+        .await?
+        .ok_or_else(missing)?;
+    let root = tokio::fs::canonicalize(song.folder_path.as_ref().ok_or_else(missing)?)
         .await
-        .map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(ErrorResponse::with_details("Database error", e.to_string())),
-            )
-        })?;
-
-    let mut full_path: Option<PathBuf> = None;
-    for folder in music_folders {
-        let candidate = PathBuf::from(&folder.path).join(&song.file_path);
-        if candidate.exists() {
-            full_path = Some(candidate);
-            break;
-        }
+        .map_err(|_| missing())?;
+    let path = root.join(&song.file_path);
+    let canonical = tokio::fs::canonicalize(&path)
+        .await
+        .map_err(|_| missing())?;
+    if !canonical.starts_with(&root)
+        || !tokio::fs::symlink_metadata(&path)
+            .await
+            .map_err(|_| missing())?
+            .is_file()
+    {
+        return Err(missing());
     }
-
-    let full_path = full_path.ok_or_else(|| {
-        (
-            StatusCode::NOT_FOUND,
-            Json(ErrorResponse::new(format!(
-                "File not found on disk: {}",
-                song.file_path
-            ))),
-        )
-    })?;
-
-    Ok((song, full_path))
+    Ok((song, path))
 }
 
 /// GET /api/songs/:id/tags
 ///
 /// Get all tags from a song file. Works even when editing is disabled (read-only mode).
 pub async fn get_tags(
-    _user: FerrotuneAuthenticatedUser,
+    user: FerrotuneAuthenticatedUser,
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> impl IntoResponse {
-    let (song, full_path) = match get_song_file_path(&state.database, &id).await {
+    let (song, full_path) = match get_song_file_path(&state.database, user.user_id, &id).await {
         Ok(result) => result,
         Err(e) => return e.into_response(),
     };
@@ -255,7 +229,7 @@ pub fn needs_rescan(request: &UpdateTagsRequest) -> bool {
 ///
 /// Update tags in a song file. Requires `readonly_tags = false` in config.
 pub async fn update_tags(
-    _user: FerrotuneAuthenticatedUser,
+    user: FerrotuneAuthenticatedUser,
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
     Json(request): Json<UpdateTagsRequest>,
@@ -281,7 +255,7 @@ pub async fn update_tags(
             .into_response();
     }
 
-    let (_song, full_path) = match get_song_file_path(&state.database, &id).await {
+    let (_song, full_path) = match get_song_file_path(&state.database, user.user_id, &id).await {
         Ok(result) => result,
         Err(e) => return e.into_response(),
     };

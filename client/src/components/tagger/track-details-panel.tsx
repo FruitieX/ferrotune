@@ -1,3 +1,6 @@
+import { Textarea } from "@/components/ui/textarea";
+import { isLyricsKey } from "@/lib/utils/lyrics";
+import { LyricsEditor } from "./lyrics-editor";
 import { useRef, useState, useEffect } from "react";
 import { useAtom, useAtomValue } from "jotai";
 import {
@@ -1072,6 +1075,21 @@ export function TrackDetailsPanel({ panelWidth }: TrackDetailsPanelProps) {
       {/* Tags List - now wider with original column (or compact vertical layout) */}
       <div className="flex-1 overflow-auto p-4">
         <div className="space-y-2">
+          {singleTrack && (
+            <LyricsEditor
+              key={singleTrack.track.id}
+              songId={
+                singleTrack.track.isStaged ? undefined : singleTrack.track.id
+              }
+              title={
+                allTags.TITLE?.value ||
+                singleTrack.track.filePath.split("/").pop() ||
+                "Track"
+              }
+              value={allTags.LYRICS?.value ?? ""}
+              onApply={(value) => handleTagChange("LYRICS", value)}
+            />
+          )}
           {/* Header row - hide in compact mode */}
           {singleTrack && sortedTagKeys.length > 0 && !isCompactMode && (
             <div className="flex items-center text-xs text-muted-foreground pb-1 border-b border-border/30">
@@ -1084,6 +1102,7 @@ export function TrackDetailsPanel({ panelWidth }: TrackDetailsPanelProps) {
 
           {sortedTagKeys.map((key) => {
             const tag = allTags[key];
+            const Field = isLyricsKey(key) ? Textarea : Input;
             const isDeleted =
               tag.edited &&
               tag.value === "" &&
@@ -1126,7 +1145,7 @@ export function TrackDetailsPanel({ panelWidth }: TrackDetailsPanelProps) {
                           )}
                         </div>
                         {/* Modified value */}
-                        <Input
+                        <Field
                           className={`flex-1 min-w-0 h-7 text-xs ${
                             isDeleted
                               ? "border-red-500/50 bg-red-500/5 line-through"
@@ -1177,7 +1196,7 @@ export function TrackDetailsPanel({ panelWidth }: TrackDetailsPanelProps) {
                       </div>
 
                       {/* Modified value */}
-                      <Input
+                      <Field
                         className={`flex-1 min-w-0 h-7 text-xs ${
                           isDeleted
                             ? "border-red-500/50 bg-red-500/5 line-through"
@@ -1218,7 +1237,7 @@ export function TrackDetailsPanel({ panelWidth }: TrackDetailsPanelProps) {
                 ) : (
                   <>
                     {/* For multiple tracks, just show the input */}
-                    <Input
+                    <Field
                       className={`flex-1 h-7 text-xs ${tag.edited ? "border-primary/50 bg-primary/5" : ""}`}
                       value={tag.mixed ? "" : tag.value}
                       placeholder={

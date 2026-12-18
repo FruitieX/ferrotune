@@ -126,7 +126,7 @@ export function TaggerGrid({
   // Editing state
   const [editingCell, setEditingCell] = useState<CellPosition | null>(null);
   const [editValue, setEditValue] = useState("");
-  const editInputRef = useRef<HTMLInputElement>(null);
+  const editInputRef = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
   const editStartedByTypingRef = useRef(false);
   // Guard to prevent double-commit when blur fires after Enter/Tab
   const isCommittingRef = useRef(false);

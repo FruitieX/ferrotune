@@ -1,3 +1,4 @@
+import { isLyricsKey } from "@/lib/utils/lyrics";
 import { Check, ImagePlus, ImageMinus, FileAudio } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getTrackTagValue } from "@/lib/store/tagger";
@@ -30,7 +31,7 @@ interface TaggerGridRowProps {
   editingCell: CellPosition | null;
   editValue: string;
   setEditValue: (value: string) => void;
-  editInputRef: React.RefObject<HTMLInputElement | null>;
+  editInputRef: React.RefObject<HTMLInputElement | HTMLTextAreaElement | null>;
   // Handlers
   onCheckboxClick: (
     e: React.MouseEvent,
@@ -79,6 +80,11 @@ export function TaggerGridRow({
   onCancelEdit,
   gridRef,
 }: TaggerGridRowProps) {
+  function setEditInput(
+    element: HTMLInputElement | HTMLTextAreaElement | null,
+  ) {
+    editInputRef.current = element;
+  }
   const editedTags = Object.keys(row.state.editedTags);
   const getColumnWidth = (col: string) =>
     columnWidths[col] ?? DEFAULT_TAG_COLUMN_WIDTH;
@@ -252,7 +258,7 @@ export function TaggerGridRow({
           >
             {isEditingPath ? (
               <input
-                ref={editInputRef}
+                ref={setEditInput}
                 type="text"
                 value={editValue}
                 onChange={(e) => setEditValue(e.target.value)}
@@ -288,6 +294,7 @@ export function TaggerGridRow({
 
       {/* Tag cells */}
       {orderedColumns.map((col, colIdx) => {
+        const Field = isLyricsKey(col) ? "textarea" : "input";
         const value = getTrackTagValue(row.state, col);
         const isEdited = editedTags.includes(col);
         const isEditing =
@@ -326,16 +333,18 @@ export function TaggerGridRow({
             onMouseDown={(e) => onCellMouseDown(e, virtualRowIndex, colIdx)}
           >
             {isEditing ? (
-              <input
-                ref={editInputRef}
-                type="text"
+              <Field
+                ref={setEditInput}
                 value={editValue}
                 onChange={(e) => setEditValue(e.target.value)}
                 onClick={(e) => e.stopPropagation()}
                 onMouseDown={(e) => e.stopPropagation()}
                 onBlur={() => onCommitEdit()}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") {
+                  if (
+                    e.key === "Enter" &&
+                    !(Field === "textarea" && e.shiftKey)
+                  ) {
                     e.preventDefault();
                     onCommitEdit("down");
                   } else if (e.key === "Escape") {

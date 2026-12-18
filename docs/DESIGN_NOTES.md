@@ -66,11 +66,19 @@ Web and Android request enabled sections together with `GET /api/home/rediscover
 | `finishAlbum` | The most recent incomplete album heard in 30 days, up to 200 tracks after the last heard song in disc and track order, skipping those heard within 24 hours of that play |
 | `neverPlayed` | No recorded plays |
 
+## Lyrics
+
+`GET /api/songs/{id}/lyrics` returns local `sources` in order, first embedded tags, then same-stem `.lrc` and `.txt` files (uppercase extensions also supported). Each source has `text` and sorted `lines` containing `startMs` and `text`. Plain lyrics have no timed lines. The parser expands multiple timestamps, applies a signed millisecond offset and clamps negative times to zero. ID3 SYLT frames using milliseconds are converted to LRC for preview. Frame-count timestamps are skipped. Sidecars must be regular UTF-8 files. Each source is limited to 256 KiB.
+
+When `FERROTUNE_LRCLIB` is enabled, the response also supplies the exact `lookup` metadata for review. Only an explicit `POST /api/songs/{id}/lyrics/lookup` with `consent: true` and matching `metadata` can query [LRCLIB](https://lrclib.net/docs) through its cached lookup endpoint. No automatic fallback, redirects or result persistence. A missing match returns empty sources.
+
+Use the existing tagger session or `PATCH /api/songs/{id}/tags` to set or delete `LYRICS`. The tag layer writes a text tag and preserves binary SYLT frames. Tagger sessions also support editing uploaded tracks before import. Sidecars and remote lookup are available for library tracks only.
+
 ## Library scanning and tagging
 
 - **Albums are keyed by (album name, `ALBUMARTIST`)**, read in `src/scanner.rs`. Without `ALBUMARTIST` the scanner falls back to the per-track artist, so compilations and soundtracks split into one album per track artist. Fix the tags; do not special-case the scanner.
 - Orphaned album/artist cleanup and the totals refresh run after every scan, not only when files are missing. A rescan after re-tagging is cheap, because `update_song_row` preserves analyzer fields when the payload is absent.
-- **`PATCH /api/tagger/batch-tags`:** keep batches to about 8 files. Larger requests hit the ingress timeout and return 504, and a 504 does not mean the write failed: verify with `GET /api/tagger/batch-tags?songIds=...` and re-patch what is missing. The tagger's `get_song_by_id` ignores songs marked for deletion.
+- **`PATCH /api/tagger/batch-tags`:** keep batches to about 8 files. Larger requests hit the ingress timeout and return 504, and a 504 does not mean the write failed: verify with `GET /api/tagger/batch-tags?songIds=...` and re-patch what is missing. The tagger resolves each track in its assigned, accessible library and skips songs marked for deletion.
 - Listening statistics and playlist references hang off the song row, so a tag-only fixup plus rescan preserves them.
 - **Tag keys** (`src/api/common/tag_io/`): standard fields use the Vorbis field names in every format (`TITLE`, `ALBUMARTIST`, `TRACKNUMBER`/`TRACKTOTAL` split from `TRCK`/`trkn`/`Track`), everything else its native key: Vorbis field names, ID3v2 `TXXX` descriptions (`TXXX:<desc>` when the bare description would mean another frame), `WXXX:`/`COMM:`/`USLT:<desc>`, MP4 atom codes or freeform names (`----:<mean>:<name>` outside `com.apple.iTunes`), `APE:<key>`. `nativeKey` carries the stored key. Repeating a key in `set` writes several values; an empty value deletes. `YEAR` rewrites the year of an existing date field, as lofty's generic tag did.
 - ID3v2.3 tags are written back as v2.3 unless they contain v2.4-only frames (iTunes puts `TSOP`/`TSOA` in v2.3 tags), which lofty would drop. The tag layer also works around lofty writing UTF-16 `WXXX` URLs garbled, refusing `COMM` frames with NUL languages, and WAV files whose `id3 ` chunk sits past the RIFF size. A file whose tags do not read back as written (e.g. a RIFF/WAVE file named `.mp3`) is left untouched and the edit fails.

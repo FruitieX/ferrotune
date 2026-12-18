@@ -1343,3 +1343,41 @@ fn real_world_samples_round_trip() {
     }
     assert!(checked > 0, "no supported samples found");
 }
+
+#[test]
+fn lyrics_sources_round_trip_without_overwriting_sidecars() {
+    require_ffmpeg();
+    let music = TempDir::new("lyrics");
+    let path = encode(&music.0, Kind::Mp3, 440);
+    let lrc = path.with_extension("lrc");
+    let txt = path.with_extension("TXT");
+    let timed = "[00:02.75]Second\n[00:01.002]First";
+    std::fs::write(&lrc, timed).unwrap();
+    std::fs::write(&txt, "Plain\r\nText").unwrap();
+    let server = TestServer::with_config(TestServerConfig {
+        music_path: Some(music.0.clone()),
+        readonly_tags: Some(false),
+        ..Default::default()
+    })
+    .unwrap();
+    server.scan_library().unwrap();
+    let api = Api::new(&server);
+    let id = &song_ids_by_file(&api)[Kind::Mp3.file_name()];
+    let endpoint = format!("songs/{id}/lyrics");
+    let local = api.get(&endpoint);
+    assert_eq!(local["sources"][0]["source"], "lrc");
+    assert_eq!(local["sources"][0]["lines"][0]["startMs"], 1002);
+    assert_eq!(local["sources"][1]["text"], "Plain\nText");
+    assert_eq!(api.patch_tags(id, &[("LYRICS", "One\nTwo")], &[]).0, 200);
+    let edited = api.get(&endpoint);
+    assert_eq!(edited["sources"][0]["source"], "embedded");
+    assert_eq!(edited["sources"][0]["text"], "One\nTwo");
+    assert_eq!(edited["sources"][1]["text"], timed);
+    assert_eq!(api.patch_tags(id, &[], &["LYRICS"]).0, 200);
+    assert_eq!(api.get(&endpoint), local);
+    std::fs::write(&lrc, vec![b'a'; 256 * 1024 + 1]).unwrap();
+    std::fs::remove_file(&txt).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&path, &txt).unwrap();
+    assert_eq!(api.get(&endpoint)["sources"], json!([]));
+}

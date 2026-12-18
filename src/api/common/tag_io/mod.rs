@@ -993,3 +993,47 @@ pub fn transfer_tags(from: &Path, to: &Path) -> Result<bool, TagIoError> {
     target.save(to)?;
     Ok(pictures_copied)
 }
+
+/// Read textual lyrics and millisecond ID3 synchronized lyrics in one pass.
+/// SYLT remains a read-only binary frame when the user edits the text tag.
+pub(crate) fn embedded_lyrics(path: &Path) -> Vec<String> {
+    let Ok(file) = NativeFile::open(path, list_options()) else {
+        return vec![];
+    };
+    let mut result = Vec::new();
+    if let Some(Primary::Id3v2(tag)) = file.primary() {
+        for frame in tag.iter() {
+            if let lofty::id3::v2::Frame::Binary(data) = frame {
+                if frame.id_str() == "SYLT" {
+                    if let Some(text) = id3v2::synchronized_lyrics(data) {
+                        result.push(text);
+                    }
+                }
+            }
+        }
+    }
+    let entries = file.primary().map(|p| p.entries()).unwrap_or_default();
+    let mut lyrics: Vec<_> = entries
+        .into_iter()
+        .chain(file.additional_blocks().into_iter().flat_map(|b| b.tags))
+        .filter(|t| !t.read_only && !t.value.trim().is_empty())
+        .filter_map(|t| {
+            let key = t.key.to_ascii_uppercase();
+            let priority = match key.as_str() {
+                "LYRICS" => 0,
+                "UNSYNCEDLYRICS"
+                | "UNSYNCED LYRICS"
+                | "SYNCEDLYRICS"
+                | "©LYR"
+                | "----:COM.APPLE.ITUNES:UNSYNCEDLYRICS" => 1,
+                _ if key.starts_with("USLT:") => 2,
+                _ => return None,
+            };
+            Some((priority, t.value))
+        })
+        .collect();
+    lyrics.sort_by_key(|(priority, _)| *priority);
+    let mut plain: Vec<_> = lyrics.into_iter().map(|(_, text)| text).collect();
+    plain.extend(result);
+    plain
+}

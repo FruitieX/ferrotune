@@ -597,3 +597,35 @@ pub(super) fn remove_covers(tag: &mut Id3v2Tag) {
         tag.remove_picture_type(picture_type);
     }
 }
+
+pub(super) fn synchronized_lyrics(data: &lofty::id3::v2::BinaryFrame<'_>) -> Option<String> {
+    use lofty::id3::v2::{SyncTextContentType, SynchronizedTextFrame, TimestampFormat};
+    use std::fmt::Write;
+    if data.data.len() > 256 * 1024 {
+        return None;
+    }
+    let frame = SynchronizedTextFrame::parse(
+        &data.data,
+        lofty::config::ParsingMode::BestAttempt,
+        data.flags(),
+    )
+    .ok()?;
+    if frame.timestamp_format != TimestampFormat::MS
+        || frame.content_type != SyncTextContentType::Lyrics
+    {
+        return None;
+    }
+    let mut lrc = String::new();
+    for (ms, text) in frame.content {
+        writeln!(
+            lrc,
+            "[{:02}:{:02}.{:03}]{}",
+            ms / 60000,
+            ms / 1000 % 60,
+            ms % 1000,
+            text.trim()
+        )
+        .ok()?;
+    }
+    Some(lrc)
+}

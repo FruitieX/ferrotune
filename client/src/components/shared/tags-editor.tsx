@@ -1,3 +1,5 @@
+import { Textarea } from "@/components/ui/textarea";
+import { isLyricsKey } from "@/lib/utils/lyrics";
 import { useState, useEffect, useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -292,6 +294,8 @@ export function TagsEditor({ song, open, onOpenChange }: TagsEditorProps) {
     setDeletedTags(newDeleted);
   }
 
+  const NewTagField = isLyricsKey(newTagKey) ? Textarea : Input;
+
   function handleAddTag() {
     const typedKey = newTagKey.trim();
     if (!typedKey || !newTagValue.trim()) return;
@@ -480,7 +484,7 @@ export function TagsEditor({ song, open, onOpenChange }: TagsEditorProps) {
                             </div>
                           )}
                         </div>
-                        <Input
+                        <NewTagField
                           aria-label="New tag value"
                           placeholder="Value"
                           value={newTagValue}
@@ -709,8 +713,9 @@ function TagRow({
     }
   }
 
+  const Field = isLyricsKey(tagKey) ? Textarea : Input;
   function handleKeyDown(e: React.KeyboardEvent) {
-    if (e.key === "Enter") {
+    if (e.key === "Enter" && Field !== Textarea) {
       handleBlur();
     } else if (e.key === "Escape") {
       setLocalValue(value);
@@ -755,13 +760,17 @@ function TagRow({
       )}
 
       {editing && editable && !isDeleted ? (
-        <Input
+        <Field
           value={localValue}
           onChange={(e) => setLocalValue(e.target.value)}
           onBlur={handleBlur}
           onKeyDown={handleKeyDown}
           autoFocus
-          className="flex-1 h-7 text-sm"
+          className={
+            Field === Textarea
+              ? "flex-1 min-h-32 text-sm"
+              : "flex-1 h-7 text-sm"
+          }
         />
       ) : (
         <span

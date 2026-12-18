@@ -1030,6 +1030,23 @@ pub async fn get_songs_by_ids_with_library_status(
         .collect())
 }
 
+/// Resolve a library file in its own folder, including the viewer's access scope.
+pub async fn accessible_song_with_folder(
+    database: &Database,
+    user_id: i64,
+    id: &str,
+) -> Result<Option<SongWithFolder>> {
+    let folders = users::get_enabled_accessible_music_folder_ids(database, user_id).await?;
+    song_with_folder_select(database)
+        .filter(entity::songs::Column::Id.eq(id))
+        .filter(entity::songs::Column::MarkedForDeletionAt.is_null())
+        .filter(entity::songs::Column::MusicFolderId.is_in(folders))
+        .into_model::<SongWithFolder>()
+        .one(database.conn())
+        .await
+        .map_err(Into::into)
+}
+
 /// Get a song by ID with its music folder path for full filesystem path construction.
 pub async fn get_song_by_id_with_folder(
     database: &Database,

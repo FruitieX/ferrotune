@@ -12,6 +12,7 @@ Ferrotune is configured primarily through `FERROTUNE_*` environment variables. T
 | `FERROTUNE_PORT` | `4040` | Server bind port. The `ferrotune serve --port ...` CLI flag overrides this environment variable. |
 | `FERROTUNE_TRANSCODE_CACHE_PATH` | system temp dir + `/ferrotune/transcodes` | Directory used for the byte-range-addressable transcode cache. Useful when you want the transcode cache on a dedicated or ephemeral volume. |
 | `FERROTUNE_TRANSCODE_CACHE_MAX_MB` | `10240` | Maximum transcode cache size in MiB before LRU eviction. |
+| `FERROTUNE_LRCLIB` | unset / false | Set to `true` or `1` to offer manual lyrics lookup in the web tagger. Each search requires confirmation and sends the song title, artist, album and duration to LRCLIB from the server’s IP address. Local lyrics work with this disabled. |
 
 ## Logging
 

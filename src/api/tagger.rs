@@ -934,7 +934,7 @@ pub async fn get_staged_cover_art(
 ///
 /// Add library tracks to tagger session (get their tags).
 pub async fn stage_library_tracks(
-    _user: FerrotuneAuthenticatedUser,
+    user: FerrotuneAuthenticatedUser,
     State(state): State<Arc<AppState>>,
     Json(request): Json<StageLibraryTracksRequest>,
 ) -> FerrotuneApiResult<Json<StageLibraryTracksResponse>> {
@@ -947,24 +947,12 @@ pub async fn stage_library_tracks(
     };
 
     for song_id in &request.song_ids {
-        // Get song from database
-        let song = repo::browse::get_song_by_id(&state.database, song_id)
-            .await?
-            .ok_or_else(|| Error::NotFound(format!("Song not found: {song_id}")))?;
-
-        // Find which folder this song belongs to
-        let (full_path, folder) = music_folders
+        let (song, full_path) =
+            super::tags::get_song_file_path(&state.database, user.user_id, song_id).await?;
+        let folder = music_folders
             .iter()
-            .find_map(|folder| {
-                let candidate = PathBuf::from(&folder.path).join(&song.file_path);
-                candidate.exists().then_some((candidate, folder))
-            })
-            .ok_or_else(|| {
-                Error::NotFound(format!(
-                    "Audio file for \"{}\" was not found. Check that the music library is mounted.",
-                    song.title
-                ))
-            })?;
+            .find(|f| Some(&f.path) == song.folder_path.as_ref())
+            .ok_or_else(|| Error::NotFound("Music folder unavailable".into()))?;
 
         // Extract tags
         let metadata = match extract_file_metadata(&full_path).await {
@@ -998,67 +986,25 @@ pub async fn stage_library_tracks(
 ///
 /// Get tags for multiple songs at once.
 pub async fn batch_get_tags(
-    _user: FerrotuneAuthenticatedUser,
+    user: FerrotuneAuthenticatedUser,
     State(state): State<Arc<AppState>>,
     crate::api::query::QsQuery(request): crate::api::query::QsQuery<BatchGetTagsRequest>,
 ) -> FerrotuneApiResult<Json<BatchGetTagsResponse>> {
     let mut results = Vec::new();
 
     for song_id in &request.song_ids {
-        // Get song and file path
-        let song = match repo::browse::get_song_by_id(&state.database, song_id).await {
-            Ok(Some(song)) => song,
-            Ok(None) => {
-                results.push(BatchTagResult {
-                    song_id: song_id.clone(),
-                    tags: None,
-                    error: Some("Song not found".to_string()),
-                });
-                continue;
-            }
-            Err(e) => {
-                results.push(BatchTagResult {
-                    song_id: song_id.clone(),
-                    tags: None,
-                    error: Some(format!("Database error: {}", e)),
-                });
-                continue;
-            }
-        };
-
-        // Get file path
-        let music_folders = match crate::db::repo::users::get_music_folders(&state.database).await {
-            Ok(folders) => folders,
-            Err(e) => {
-                results.push(BatchTagResult {
-                    song_id: song_id.clone(),
-                    tags: None,
-                    error: Some(format!("Failed to get music folders: {}", e)),
-                });
-                continue;
-            }
-        };
-
-        let mut full_path: Option<PathBuf> = None;
-        for folder in music_folders {
-            let candidate = PathBuf::from(&folder.path).join(&song.file_path);
-            if candidate.exists() {
-                full_path = Some(candidate);
-                break;
-            }
-        }
-
-        let full_path = match full_path {
-            Some(p) => p,
-            None => {
-                results.push(BatchTagResult {
-                    song_id: song_id.clone(),
-                    tags: None,
-                    error: Some("File not found on disk".to_string()),
-                });
-                continue;
-            }
-        };
+        let (song, full_path) =
+            match super::tags::get_song_file_path(&state.database, user.user_id, song_id).await {
+                Ok(file) => file,
+                Err(e) => {
+                    results.push(BatchTagResult {
+                        song_id: song_id.clone(),
+                        tags: None,
+                        error: Some(e.to_string()),
+                    });
+                    continue;
+                }
+            };
 
         // Extract tags
         let metadata = match extract_file_metadata(&full_path).await {
@@ -1095,7 +1041,7 @@ pub async fn batch_get_tags(
 ///
 /// Update tags for multiple songs at once.
 pub async fn batch_update_tags(
-    _user: FerrotuneAuthenticatedUser,
+    user: FerrotuneAuthenticatedUser,
     State(state): State<Arc<AppState>>,
     Json(request): Json<BatchUpdateTagsRequest>,
 ) -> FerrotuneApiResult<Json<BatchUpdateTagsResponse>> {
@@ -1114,56 +1060,19 @@ pub async fn batch_update_tags(
             rescan_recommended = true;
         }
 
-        // Get song and file path
-        let song = match repo::browse::get_song_by_id(&state.database, &update.song_id).await {
-            Ok(Some(song)) => song,
-            Ok(None) => {
-                errors.push(BatchUpdateError {
-                    song_id: update.song_id.clone(),
-                    error: "Song not found".to_string(),
-                });
-                continue;
-            }
-            Err(e) => {
-                errors.push(BatchUpdateError {
-                    song_id: update.song_id.clone(),
-                    error: format!("Database error: {}", e),
-                });
-                continue;
-            }
-        };
-
-        // Get file path
-        let music_folders = match crate::db::repo::users::get_music_folders(&state.database).await {
-            Ok(folders) => folders,
-            Err(e) => {
-                errors.push(BatchUpdateError {
-                    song_id: update.song_id.clone(),
-                    error: format!("Failed to get music folders: {}", e),
-                });
-                continue;
-            }
-        };
-
-        let mut full_path: Option<PathBuf> = None;
-        for folder in music_folders {
-            let candidate = PathBuf::from(&folder.path).join(&song.file_path);
-            if candidate.exists() {
-                full_path = Some(candidate);
-                break;
-            }
-        }
-
-        let full_path = match full_path {
-            Some(p) => p,
-            None => {
-                errors.push(BatchUpdateError {
-                    song_id: update.song_id.clone(),
-                    error: "File not found on disk".to_string(),
-                });
-                continue;
-            }
-        };
+        let (_, full_path) =
+            match super::tags::get_song_file_path(&state.database, user.user_id, &update.song_id)
+                .await
+            {
+                Ok(file) => file,
+                Err(e) => {
+                    errors.push(BatchUpdateError {
+                        song_id: update.song_id.clone(),
+                        error: e.to_string(),
+                    });
+                    continue;
+                }
+            };
 
         // Determine cover art action
         let cover_art_action = match update.cover_art_action.as_deref() {

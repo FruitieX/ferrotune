@@ -1,3 +1,4 @@
+import type { LyricsMetadata, LyricsResponse } from "./generated";
 import { toast } from "sonner";
 import type { GenreSortField } from "./generated/GenreSortField";
 import type { PlaylistFoldersResponse } from "./generated/PlaylistFoldersResponse";
@@ -1464,6 +1465,20 @@ export class FerrotuneClient {
     return this.request("/api/sources/song-ids", {
       method: "POST",
       body: JSON.stringify({ sources }),
+    });
+  }
+
+  async getLyrics(id: string): Promise<LyricsResponse> {
+    return this.request(`/api/songs/${encodeURIComponent(id)}/lyrics`);
+  }
+
+  async lookupLyrics(
+    id: string,
+    metadata: LyricsMetadata,
+  ): Promise<LyricsResponse> {
+    return this.request(`/api/songs/${encodeURIComponent(id)}/lyrics/lookup`, {
+      method: "POST",
+      body: JSON.stringify({ metadata, consent: true }),
     });
   }
 

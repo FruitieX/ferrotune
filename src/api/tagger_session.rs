@@ -5,7 +5,6 @@
 
 use crate::api::auth::FerrotuneAuthenticatedUser;
 use crate::api::AppState;
-use crate::db::repo;
 use axum::{
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
@@ -2269,6 +2268,9 @@ pub async fn save_pending_edits(
     State(state): State<Arc<AppState>>,
     Json(request): Json<SavePendingEditsRequest>,
 ) -> FerrotuneApiResult<axum::response::Response> {
+    if !super::server_config::is_tag_editing_enabled(&state).await {
+        return Err(Error::Forbidden("Tag editing is disabled".into()).into());
+    }
     let session_id = get_or_create_session(&state.database, user.user_id)
         .await
         .map_err(|e| Error::Internal(format!("Failed to get session: {}", e)))?;
@@ -2310,7 +2312,7 @@ pub async fn save_pending_edits(
             &cover_art_dir,
             &staging_dir,
             &rescan_keys,
-            &user.username,
+            &user,
         )
         .await
         {
@@ -2343,17 +2345,14 @@ pub async fn save_pending_edits(
             std::collections::HashMap::new();
 
         for song_id in &saved_library_song_ids {
-            if let Ok(Some(song)) = repo::browse::get_song_by_id(&state.database, song_id).await {
-                // Find which folder contains this file
-                for folder in &music_folders {
-                    let candidate = std::path::PathBuf::from(&folder.path).join(&song.file_path);
-                    if candidate.exists() {
-                        files_by_folder
-                            .entry(folder.id)
-                            .or_default()
-                            .push(candidate);
-                        break;
-                    }
+            if let Ok((song, path)) =
+                super::tags::get_song_file_path(&state.database, user.user_id, song_id).await
+            {
+                if let Some(folder) = music_folders
+                    .iter()
+                    .find(|f| Some(&f.path) == song.folder_path.as_ref())
+                {
+                    files_by_folder.entry(folder.id).or_default().push(path);
                 }
             }
         }
@@ -2439,6 +2438,9 @@ pub async fn save_pending_edits_stream(
     use tokio_stream::wrappers::ReceiverStream;
     use tokio_stream::StreamExt;
 
+    if !super::server_config::is_tag_editing_enabled(&state).await {
+        return Error::Forbidden("Tag editing is disabled".into()).into_response();
+    }
     let (tx, rx) = tokio::sync::mpsc::channel::<SaveProgressEvent>(16);
 
     // Spawn the save work in a background task so events stream as they're produced
@@ -2451,11 +2453,13 @@ pub async fn save_pending_edits_stream(
         Ok::<_, Infallible>(Event::default().data(data))
     });
 
-    Sse::new(stream).keep_alive(
-        axum::response::sse::KeepAlive::new()
-            .interval(std::time::Duration::from_secs(15))
-            .text("keep-alive"),
-    )
+    Sse::new(stream)
+        .keep_alive(
+            axum::response::sse::KeepAlive::new()
+                .interval(std::time::Duration::from_secs(15))
+                .text("keep-alive"),
+        )
+        .into_response()
 }
 
 /// Internal implementation that sends progress events via channel
@@ -2559,7 +2563,7 @@ async fn save_pending_edits_internal(
             &cover_art_dir,
             &staging_dir,
             &rescan_keys,
-            &user.username,
+            &user,
         )
         .await;
 
@@ -2591,16 +2595,14 @@ async fn save_pending_edits_internal(
             std::collections::HashMap::new();
 
         for song_id in &saved_library_song_ids {
-            if let Ok(Some(song)) = repo::browse::get_song_by_id(&state.database, song_id).await {
-                for folder in &music_folders {
-                    let candidate = PathBuf::from(&folder.path).join(&song.file_path);
-                    if candidate.exists() {
-                        files_by_folder
-                            .entry(folder.id)
-                            .or_default()
-                            .push(candidate);
-                        break;
-                    }
+            if let Ok((song, path)) =
+                super::tags::get_song_file_path(&state.database, user.user_id, song_id).await
+            {
+                if let Some(folder) = music_folders
+                    .iter()
+                    .find(|f| Some(&f.path) == song.folder_path.as_ref())
+                {
+                    files_by_folder.entry(folder.id).or_default().push(path);
                 }
             }
         }
@@ -2684,7 +2686,7 @@ async fn save_single_track(
     cover_art_dir: &std::path::Path,
     staging_dir: &std::path::Path,
     rescan_keys: &[&str],
-    username: &str,
+    user: &FerrotuneAuthenticatedUser,
 ) -> Result<SaveSingleTrackResult, String> {
     use crate::db::queries;
 
@@ -2839,28 +2841,11 @@ async fn save_single_track(
         result.needs_rescan = true;
     } else {
         // === LIBRARY FILE HANDLING ===
-        let song = match repo::browse::get_song_by_id(database, track_id).await {
-            Ok(Some(song)) => song,
-            Ok(None) => return Err("Song not found in library".to_string()),
-            Err(e) => return Err(format!("Database error: {}", e)),
-        };
-
-        // Find the file path and which music folder it's in
-        let mut full_path: Option<PathBuf> = None;
-        let mut folder_path: Option<PathBuf> = None;
-        for folder in music_folders {
-            let candidate = PathBuf::from(&folder.path).join(&song.file_path);
-            if candidate.exists() {
-                full_path = Some(candidate);
-                folder_path = Some(PathBuf::from(&folder.path));
-                break;
-            }
-        }
-
-        let (current_path, folder) = match (full_path, folder_path) {
-            (Some(p), Some(f)) => (p, f),
-            _ => return Err("File not found on disk".to_string()),
-        };
+        let (song, current_path) =
+            super::tags::get_song_file_path(database, user.user_id, track_id)
+                .await
+                .map_err(|e| e.to_string())?;
+        let folder = PathBuf::from(song.folder_path.as_ref().ok_or("Missing music folder")?);
 
         let mut working_path = current_path.clone();
 
@@ -2871,7 +2856,7 @@ async fn save_single_track(
         // Note: For library tracks, pending is always Some (checked above)
         let pending_ref = pending.as_ref().unwrap();
         if let Some(ref replacement_filename) = pending_ref.replacement_audio_filename {
-            let replacement_dir = get_replacement_audio_dir(username);
+            let replacement_dir = get_replacement_audio_dir(&user.username);
             let replacement_file_path = replacement_dir.join(replacement_filename);
 
             if replacement_file_path.exists() {

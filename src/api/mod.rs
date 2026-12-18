@@ -21,6 +21,7 @@ pub mod inline_thumbnails;
 pub mod lastfm;
 mod listening;
 mod lists;
+mod lyrics;
 mod match_dictionary;
 mod media;
 pub mod media_stream;

@@ -522,3 +522,24 @@ fn id3v2_frames_lofty_cannot_write_are_prepared() {
     let comment = tag.comments().next().unwrap();
     assert_eq!(&comment.language, b"XXX");
 }
+
+#[test]
+fn sylt_lyrics_keep_millisecond_precision() {
+    use lofty::id3::v2::{SyncTextContentType, SynchronizedTextFrame, TimestampFormat};
+    let frame = SynchronizedTextFrame::new(
+        TextEncoding::UTF8,
+        *b"eng",
+        TimestampFormat::MS,
+        SyncTextContentType::Lyrics,
+        None,
+        vec![(61502, "Sample".into())],
+    );
+    let data = BinaryFrame::new(
+        FrameId::Valid(Cow::Borrowed("SYLT")),
+        frame.as_bytes(WriteOptions::default()).unwrap(),
+    );
+    assert_eq!(
+        id3v2::synchronized_lyrics(&data).as_deref(),
+        Some("[01:01.502]Sample\n")
+    );
+}
