@@ -413,6 +413,9 @@ pub async fn get_period_review(
     let now = chrono::Utc::now();
     let year = query.year.unwrap_or(now.year());
     let month = query.month;
+    if !(1..=9999).contains(&year) || month.is_some_and(|m| !(1..=12).contains(&m)) {
+        return Err(Error::InvalidRequest("Invalid review year or month".into()).into());
+    }
 
     let (start, end) = period_bounds(year, month);
     let start_off = start.fixed_offset();
@@ -677,6 +680,7 @@ pub async fn get_period_review(
         .group_by(entity::songs::Column::AlbumId)
         .group_by(entity::albums::Column::Name)
         .order_by_desc(Expr::col(sea_orm::sea_query::Alias::new("play_count")))
+        .order_by_asc(entity::songs::Column::Id)
         .limit(100)
         .into_model::<TopTrack>()
         .all(state.database.conn())

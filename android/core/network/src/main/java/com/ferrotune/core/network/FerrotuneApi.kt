@@ -1,6 +1,7 @@
 package com.ferrotune.core.network
 
 import com.ferrotune.core.network.dto.AuthLoginRequest
+import com.ferrotune.core.network.generated.ListeningInsights
 import com.ferrotune.core.network.generated.PlaylistBrowseResponse
 import com.ferrotune.core.network.generated.OidcConfigResponse
 import com.ferrotune.core.network.generated.OidcExchangeRequest
@@ -382,6 +383,9 @@ interface FerrotuneApi {
 
     @GET("api/listening/stats")
     suspend fun listeningStats(): ListeningStatsResponse
+
+    @GET("api/listening/insights")
+    suspend fun listeningInsights(@QueryMap params: Map<String, String>): ListeningInsights
 
     @GET("api/listening/review")
     suspend fun periodReview(@QueryMap params: Map<String, String>): PeriodReviewResponse

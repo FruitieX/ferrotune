@@ -3,6 +3,7 @@ package com.ferrotune.feature.home.data
 import com.ferrotune.core.network.ViewSortConfig
 import com.ferrotune.core.network.FerrotuneApiProvider
 import com.ferrotune.core.network.dto.PeriodReviewQuery
+import com.ferrotune.core.network.generated.ListeningInsights
 import com.ferrotune.core.network.generated.DiscoveryResponse
 import com.ferrotune.core.network.generated.FerrotuneAlbumListResponse
 import com.ferrotune.core.network.generated.HomeContinueListeningSection
@@ -155,6 +156,9 @@ class HomeRepository @Inject constructor(
      * embedding them cost megabytes per open. Rows load their cover URL
      * (cached) only for the tab on screen.
      */
+    suspend fun listeningInsights(params: Map<String, String>): ListeningInsights =
+        apiProvider.requireApi().listeningInsights(params)
+
     suspend fun periodReview(year: Int? = null, month: Int? = null): PeriodReviewResponse =
         apiProvider.requireApi().periodReview(
             PeriodReviewQuery(year = year, month = month).toQueryMap(),

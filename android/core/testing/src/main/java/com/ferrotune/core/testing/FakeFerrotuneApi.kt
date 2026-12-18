@@ -26,6 +26,7 @@ import com.ferrotune.core.network.dto.ShuffleRequest
 import com.ferrotune.core.network.dto.StarRequest
 import com.ferrotune.core.network.dto.UpdateFolderRequest
 import com.ferrotune.core.network.dto.UpdateQueuePositionRequest
+import com.ferrotune.core.network.generated.ListeningInsights
 import com.ferrotune.core.network.generated.PlaylistBrowseResponse
 import com.ferrotune.core.network.generated.ManagedHistoryEntriesResponse
 import com.ferrotune.core.network.generated.RediscoverResponse
@@ -326,6 +327,8 @@ open class FakeFerrotuneApi(
 
     override suspend fun stats(): StatsResponse = error("unused")
     override suspend fun listeningStats(): ListeningStatsResponse = error("unused")
+    override suspend fun listeningInsights(params: Map<String, String>): ListeningInsights = error("unused")
+
     override suspend fun periodReview(params: Map<String, String>): PeriodReviewResponse =
         error("unused")
 

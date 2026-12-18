@@ -119,6 +119,9 @@ fun ReviewScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item(key = "overview") { OverviewCard(review, loading = state.loading) }
+            if (!state.loading && state.ranges != null) {
+                item(key = "insights") { ListeningInsightsCard(state, viewModel::compare, viewModel::select) }
+            }
             item(key = "top") {
                 SectionCard(
                     icon = Icons.Filled.EmojiEvents,
@@ -126,7 +129,7 @@ fun ReviewScreen(
                     description = "Most played artists, albums, and tracks",
                 ) {
                     if (review != null && review.topTracks.isNotEmpty()) {
-                        OutlinedButton(onClick = viewModel::createPlaylist, modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = viewModel::createPlaylist, enabled = !state.loading && !state.savingPlaylist, modifier = Modifier.fillMaxWidth()) {
                             Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text("Create Playlist")

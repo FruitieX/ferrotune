@@ -3,6 +3,8 @@ package com.ferrotune.feature.home.ui
 import com.ferrotune.core.actions.UserMessage
 import com.ferrotune.core.actions.UserMessages
 import com.ferrotune.core.network.generated.AvailablePeriod
+import com.ferrotune.core.network.generated.ListeningInsights
+import com.ferrotune.core.network.generated.InsightTotals
 import com.ferrotune.core.network.generated.ImportPlaylistRequest
 import com.ferrotune.core.network.generated.ImportPlaylistResponse
 import com.ferrotune.core.network.generated.PeriodReviewResponse
@@ -64,11 +66,42 @@ class ReviewViewModelTest {
 
     private class FakeHomeApiWithImport(review: PeriodReviewResponse) : FakeHomeApi(review = review) {
         var imported: ImportPlaylistRequest? = null
+        var comparison: Map<String, String>? = null
+
+        override suspend fun listeningInsights(params: Map<String, String>): ListeningInsights {
+            comparison = params
+            val zero = InsightTotals(0, 0, 0, 0, 0, 0)
+            return ListeningInsights(zero, zero, emptyList(), emptyList(), emptyList())
+        }
 
         override suspend fun importPlaylist(request: ImportPlaylistRequest): ImportPlaylistResponse {
             imported = request
             return ImportPlaylistResponse(playlistId = "pl-1", matchedCount = request.entries.size, missingCount = 0)
         }
+    }
+
+    @Test
+    fun calendarHandlesLeapYearsAndJanuaryRollover() {
+        assertEquals(
+            InsightRanges("2024-02-01", "2024-02-29", "2024-01-01", "2024-01-31"),
+            ReviewPeriod(2024, 2).ranges(),
+        )
+        assertEquals("2023-12-01", ReviewPeriod(2024, 1).ranges().compareFrom)
+        assertEquals("2023-12-31", ReviewPeriod(2024).ranges().compareTo)
+        assertEquals("—", insightRate(0, 0))
+        assertEquals("67%", insightRate(2, 3))
+    }
+
+    @Test
+    fun customComparisonDoesNotChangeThePlaylistPeriod() {
+        val harness = Harness(reviewWithTracks())
+        assertEquals("2026-03-01", harness.api.comparison?.get("from"))
+        val ranges = InsightRanges("2024-02-28", "2024-04-04", "2020-05-01", "2020-05-06")
+        harness.viewModel.compare(ranges)
+        assertEquals(ranges.params(), harness.api.comparison)
+        harness.viewModel.compare(ranges.copy(to = "2024-02-01"))
+        assertEquals(ranges, harness.viewModel.uiState.value.ranges)
+        assertEquals(ReviewPeriod(2026, 3), harness.viewModel.uiState.value.current)
     }
 
     @Test

@@ -246,6 +246,7 @@ pub fn create_router(state: Arc<AppState>) -> Router {
         // Listening statistics endpoints
         .route("/listening", post(listening::log_listening))
         .route("/listening/stats", get(listening::get_listening_stats))
+        .route("/listening/insights", get(super::insights::get))
         .route("/listening/review", get(listening::get_period_review))
         // Scrobbles import endpoints
         .route("/scrobbles", post(scrobbles::scrobble))

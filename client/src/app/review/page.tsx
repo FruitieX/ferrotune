@@ -1,3 +1,4 @@
+import { Insights } from "./insights";
 import { Link } from "react-router-dom";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -375,9 +376,11 @@ export default function ReviewPage() {
 
   const queryClient = useQueryClient();
 
+  const [savingPlaylist, setSavingPlaylist] = useState(false);
   // Helper to handle creating a playlist from top tracks
   const handleCreatePlaylist = async () => {
-    if (!reviewData?.review.topTracks.length) return;
+    if (!reviewData?.review.topTracks.length || savingPlaylist) return;
+    setSavingPlaylist(true);
 
     try {
       const client = getClient();
@@ -400,6 +403,8 @@ export default function ReviewPage() {
     } catch (error) {
       toast.error("Failed to create playlist");
       console.error(error);
+    } finally {
+      setSavingPlaylist(false);
     }
   };
 
@@ -733,6 +738,15 @@ export default function ReviewPage() {
           </Card>
         </motion.div>
 
+        {review && (
+          <Insights
+            key={`${review.year}-${review.month}`}
+            year={review.year}
+            month={review.month}
+            select={setSelectedPeriod}
+          />
+        )}
+
         {/* Top Lists */}
         <div>
           <Card>
@@ -747,6 +761,7 @@ export default function ReviewPage() {
                 <Button
                   variant="outline"
                   size="sm"
+                  disabled={savingPlaylist}
                   onClick={handleCreatePlaylist}
                   className="gap-2"
                 >

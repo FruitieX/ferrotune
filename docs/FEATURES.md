@@ -94,6 +94,7 @@
 - **Admin management screens** for music folders, users, library access, server settings, and recycle-bin operations
 - **Settings and Last.fm** for appearance, player behavior, account/server information, Last.fm connection, and scrobble settings
 - **Profile and Your Review** with account details, listening stats, yearly/monthly totals, top music, inline artwork, playback actions, and playlist creation from top tracks
+- **Listening insights on web and Android** compare two inclusive UTC date ranges. Your Review starts with the previous month or year. Select a calendar day for session counts and listening time, or open the month’s top songs and save up to 100 as a playlist. Artist and genre bars compare total time. Discovery measures first-time songs among distinct songs heard, including prior scrobbles when checking familiarity. Skip and completion percentages use timed sessions. A completion requires at least 90% played without skipping.
 - **Lazy artwork and local caches** for smoother browsing on large libraries
 - **Now-playing title and favicon** updates based on the current track
 

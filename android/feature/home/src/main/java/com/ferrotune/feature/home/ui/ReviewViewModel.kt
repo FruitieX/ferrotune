@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.ferrotune.core.actions.UserMessages
 import com.ferrotune.core.media.PlaybackStarter
 import com.ferrotune.core.media.QueueStartSpec
+import com.ferrotune.core.network.generated.ListeningInsights
 import com.ferrotune.core.network.generated.AvailablePeriod
 import com.ferrotune.core.network.generated.PeriodReview
 import com.ferrotune.core.network.generated.TopAlbum
@@ -32,6 +33,10 @@ data class ReviewUiState(
     val loading: Boolean = true,
     val error: String? = null,
     val review: PeriodReview? = null,
+    val ranges: InsightRanges? = null,
+    val insights: ListeningInsights? = null,
+    val savingPlaylist: Boolean = false,
+    val insightError: String? = null,
     /** Years newest first, then months newest first (the web dropdown order). */
     val periods: List<ReviewPeriod> = emptyList(),
 ) {
@@ -59,6 +64,7 @@ class ReviewViewModel @Inject constructor(
     val uiState: StateFlow<ReviewUiState> = state.asStateFlow()
 
     private var loadJob: Job? = null
+    private var insightsJob: Job? = null
 
     init {
         select(null)
@@ -67,17 +73,37 @@ class ReviewViewModel @Inject constructor(
     /** Loads [period], or the server's default (the current year) for null. */
     fun select(period: ReviewPeriod?) {
         loadJob?.cancel()
+        insightsJob?.cancel()
         state.update { it.copy(loading = true, error = null) }
         loadJob = viewModelScope.launch {
             runCatching { repository.periodReview(period?.year, period?.month) }
                 .onSuccess { response ->
+                    val review = response.review
                     state.update {
                         it.copy(loading = false, review = response.review, periods = sortedPeriods(response.availablePeriods))
                     }
+                    compare(ReviewPeriod(review.year, review.month).ranges())
                 }
                 .onFailure { e ->
+                    if (e is kotlinx.coroutines.CancellationException) throw e
                     state.update { it.copy(loading = false, error = e.readableMessage() ?: "Couldn't load your review") }
                 }
+        }
+    }
+
+    fun compare(ranges: InsightRanges) {
+        if (!ranges.ordered) return
+        insightsJob?.cancel()
+        state.update { it.copy(ranges = ranges, insights = null, insightError = null) }
+        insightsJob = viewModelScope.launch {
+            try {
+                val result = repository.listeningInsights(ranges.params())
+                state.update { it.copy(insights = result) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                state.update { it.copy(insightError = e.readableMessage() ?: "Couldn’t load insights") }
+            }
         }
     }
 
@@ -124,12 +150,14 @@ class ReviewViewModel @Inject constructor(
     /** Saves the top tracks as a playlist named like the web's ("Top Tracks - March 2026"). */
     fun createPlaylist() {
         val review = state.value.review ?: return
-        if (review.topTracks.isEmpty()) return
+        if (review.topTracks.isEmpty() || state.value.savingPlaylist || state.value.loading) return
+        state.update { it.copy(savingPlaylist = true) }
         val name = topTracksName(review)
         viewModelScope.launch {
             runCatching { playlistRepository.createPlaylist(name = name, songIds = review.topTracks.map { it.trackId }) }
                 .onSuccess { messages.show("Created playlist \"$name\"") }
                 .onFailure { messages.failure("Couldn't create the playlist", it) }
+            state.update { it.copy(savingPlaylist = false) }
         }
     }
 
