@@ -1,3 +1,4 @@
+import { CacheManagement } from "./cache-management";
 import { Link, useNavigate } from "react-router-dom";
 import { useEffect } from "react";
 import { motion } from "motion/react";
@@ -100,6 +101,7 @@ export default function AdministrationPage() {
           </div>
           <ChevronRight aria-hidden />
         </Link>
+        <CacheManagement />
         {/* Library Scanner */}
         <motion.div
           initial={{ opacity: 0, y: 20 }}

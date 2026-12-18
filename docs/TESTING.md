@@ -2,6 +2,8 @@
 
 This document provides comprehensive guidance for testing in Ferrotune.
 
+See [Performance and database recovery](PERFORMANCE.md) for profiling, playback timing and restore tests.
+
 ## Quick Start
 
 ```bash

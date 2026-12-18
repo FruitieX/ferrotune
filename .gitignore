@@ -23,6 +23,9 @@
 *.db
 
 /scripts/*
+!/scripts/database.py
+!/scripts/benchmark_library.py
+!/scripts/test_database.py
 !/scripts/check-test-prerequisite.sh
 /.cache
 /*.log

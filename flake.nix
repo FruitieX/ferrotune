@@ -61,6 +61,7 @@
             pkgs.proto
             pkgs.cargo-watch  # for hot-reloading backend dev server
             pkgs.sqlite  # for database inspection
+            pkgs.python3 # database maintenance and performance tools
             pkgs.libopus # for transcoding to Opus
             pkgs.libclang.lib # needed for bindgen (bliss-audio aubio bindings)
             # Tauri desktop app dependencies

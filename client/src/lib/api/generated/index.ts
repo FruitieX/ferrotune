@@ -46,6 +46,7 @@ export type { BrowseFilesystemResponse } from './BrowseFilesystemResponse';
 export type { BulkDisabledResponse } from './BulkDisabledResponse';
 export type { BulkSetDisabledRequest } from './BulkSetDisabledRequest';
 export type { BulkShuffleExcludeResponse } from './BulkShuffleExcludeResponse';
+export type { CacheUsage } from './CacheUsage';
 export type { CheckImportDuplicateResponse } from './CheckImportDuplicateResponse';
 export type { CheckPathConflictsRequest } from './CheckPathConflictsRequest';
 export type { CheckPathConflictsResponse } from './CheckPathConflictsResponse';

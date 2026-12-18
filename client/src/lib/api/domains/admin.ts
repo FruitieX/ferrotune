@@ -1,3 +1,4 @@
+import type { CacheUsage } from "../generated/CacheUsage";
 import type {
   UserPreferences,
   UpdatePreferencesRequest,
@@ -26,6 +27,12 @@ import type { ServerFeatures } from "../generated/ServerFeatures";
 import { defineDomain, buildEndpoint } from "../transport";
 
 export const admin = defineDomain({
+  cacheUsage(): Promise<CacheUsage[]> {
+    return this.request("/api/admin/cache");
+  },
+  clearCache(kind: "transcodes" | "artwork"): Promise<CacheUsage[]> {
+    return this.request(`/api/admin/cache/${kind}`, { method: "DELETE" });
+  },
   async deleteSongFromDatabase(
     id: string,
   ): Promise<{ success: boolean; message: string }> {

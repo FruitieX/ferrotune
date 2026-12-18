@@ -7,7 +7,7 @@ use axum::{
     response::Response,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -16,6 +16,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::fs::File;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::sync::{watch, Mutex};
+
+pub(super) mod maintenance;
 
 const CONTENT_TYPE_OPUS_OGG: &str = "audio/ogg";
 const RANGE_CHUNK_BYTES: u64 = 256 * 1024;
@@ -96,6 +98,8 @@ struct TranscodeCache {
     root: PathBuf,
     max_bytes: u64,
     entries: Mutex<HashMap<String, Arc<CacheEntry>>>,
+    maintenance: Arc<Mutex<()>>,
+    last_cleanup: StdMutex<Option<Instant>>,
 }
 
 impl TranscodeCache {
@@ -104,11 +108,13 @@ impl TranscodeCache {
             root,
             max_bytes,
             entries: Mutex::new(HashMap::new()),
+            maintenance: Arc::default(),
+            last_cleanup: StdMutex::new(None),
         }
     }
 
     async fn serve(
-        &self,
+        self: &Arc<Self>,
         headers: &HeaderMap,
         source_path: &Path,
         config: &TranscodeConfig,
@@ -131,7 +137,7 @@ impl TranscodeCache {
         let entry = self.get_or_create_entry(key).await?;
 
         entry.touch_access().await?;
-        self.cleanup_if_needed(&entry.key).await?;
+        self.schedule_cleanup();
         entry.start_generation_if_needed(
             source_path.to_path_buf(),
             config.clone(),
@@ -289,100 +295,6 @@ impl TranscodeCache {
             Body::from_stream(stream_entry(entry, resolved.start, Some(resolved.end + 1))),
         )
     }
-
-    async fn cleanup_if_needed(&self, skip_key: &str) -> Result<()> {
-        if self.max_bytes == 0 {
-            return Ok(());
-        }
-
-        let mut candidates = Vec::new();
-        let mut total_size = 0u64;
-        let mut dir = match tokio::fs::read_dir(&self.root).await {
-            Ok(dir) => dir,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(error) => return Err(error.into()),
-        };
-
-        while let Some(entry) = dir.next_entry().await? {
-            let path = entry.path();
-            if path.extension().and_then(|extension| extension.to_str()) != Some("json") {
-                continue;
-            }
-
-            let Ok(metadata_bytes) = tokio::fs::read(&path).await else {
-                continue;
-            };
-            let Ok(metadata) = serde_json::from_slice::<CacheMetadata>(&metadata_bytes) else {
-                continue;
-            };
-            let media_path = self.root.join(format!("{}.ogg", metadata.key));
-            let Ok(media_metadata) = tokio::fs::metadata(&media_path).await else {
-                let _ = tokio::fs::remove_file(&path).await;
-                continue;
-            };
-
-            let size = media_metadata.len();
-            total_size = total_size.saturating_add(size);
-            candidates.push(CleanupCandidate {
-                key: metadata.key,
-                media_path,
-                metadata_path: path,
-                size,
-                last_access_unix_seconds: metadata.last_access_unix_seconds,
-            });
-        }
-
-        if total_size <= self.max_bytes {
-            return Ok(());
-        }
-
-        let active_keys = {
-            let entries = self.entries.lock().await;
-            entries
-                .iter()
-                .filter(|(_, entry)| entry.is_active())
-                .map(|(key, _)| key.clone())
-                .collect::<HashSet<_>>()
-        };
-
-        candidates.sort_by_key(|candidate| candidate.last_access_unix_seconds);
-
-        for candidate in candidates {
-            if total_size <= self.max_bytes {
-                break;
-            }
-            if candidate.key == skip_key || active_keys.contains(&candidate.key) {
-                continue;
-            }
-
-            match tokio::fs::remove_file(&candidate.media_path).await {
-                Ok(()) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => {
-                    tracing::warn!(
-                        path = %candidate.media_path.display(),
-                        error = %error,
-                        "Failed to evict transcoded cache file"
-                    );
-                    continue;
-                }
-            }
-            let _ = tokio::fs::remove_file(&candidate.metadata_path).await;
-            total_size = total_size.saturating_sub(candidate.size);
-            self.entries.lock().await.remove(&candidate.key);
-        }
-
-        Ok(())
-    }
-}
-
-#[derive(Debug)]
-struct CleanupCandidate {
-    key: String,
-    media_path: PathBuf,
-    metadata_path: PathBuf,
-    size: u64,
-    last_access_unix_seconds: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -995,14 +907,19 @@ mod tests {
         let root = std::env::temp_dir().join(format!("ferrotune-transcode-cache-test-{unique}"));
         tokio::fs::create_dir_all(&root).await.unwrap();
 
-        write_test_cache_entry(&root, "old", 4, 1).await;
-        write_test_cache_entry(&root, "new", 4, 2).await;
+        let old = "a".repeat(64);
+        let new = "b".repeat(64);
+        write_test_cache_entry(&root, &old, 4, 1).await;
+        write_test_cache_entry(&root, &new, 4, 2).await;
 
         let cache = TranscodeCache::new(root.clone(), 4);
-        cache.cleanup_if_needed("new").await.unwrap();
+        tokio::task::spawn_blocking(move || cache.manage(None, Some(4)))
+            .await
+            .unwrap()
+            .unwrap();
 
-        assert!(!root.join("old.ogg").exists());
-        assert!(root.join("new.ogg").exists());
+        assert!(!root.join(format!("{old}.ogg")).exists());
+        assert!(root.join(format!("{new}.ogg")).exists());
 
         let _ = tokio::fs::remove_dir_all(root).await;
     }
