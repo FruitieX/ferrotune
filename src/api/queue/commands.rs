@@ -123,6 +123,7 @@ pub async fn start_queue(
         total_count,
         window_start,
         window_end - window_start,
+        request.include_autoplay.unwrap_or_default(),
         inline_size,
     )
     .await?;

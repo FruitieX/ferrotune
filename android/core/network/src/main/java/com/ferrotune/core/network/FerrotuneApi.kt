@@ -189,9 +189,6 @@ interface FerrotuneApi {
         @Body gzippedBundle: RequestBody,
     )
 
-    @GET("api/queue/autoplay")
-    suspend fun autoplayPreview(@QueryMap params: Map<String, String>): List<SongResponse>
-
     @GET("api/queue/tools")
     suspend fun queueTools(@QueryMap params: Map<String, String>): QueueToolsResponse
 

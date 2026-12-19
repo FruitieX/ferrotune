@@ -90,6 +90,7 @@ interface PlaybackStarter {
     )
 
     val state: StateFlow<PlaybackState>
+    val endlessAutoplay: kotlinx.coroutines.flow.Flow<Boolean>
 
     /** Web "Apply search terms to queues" (default on); see [PlaybackSettingsRepository.applySearchTermsToQueue]. */
     suspend fun appliesSearchTermsToQueue(): Boolean

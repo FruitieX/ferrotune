@@ -6,6 +6,10 @@ import type { QueueSourceRequest } from "./QueueSourceRequest";
  */
 export type StartQueueRequest = { 
 /**
+ * Include recommendations if this window reaches the end of the queue.
+ */
+includeAutoplay?: boolean, 
+/**
  * Playback session ID (required for multi-session support)
  */
 sessionId: string | null, 

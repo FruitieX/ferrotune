@@ -17,6 +17,7 @@ class QueuePagingSource(
     private val apiProvider: FerrotuneApiProvider,
     private val sessionId: String,
     private val pageSize: Int = QUEUE_PAGE_SIZE,
+    private val includeAutoplay: Boolean = false,
     private val onSnapshot: (QueueSnapshot) -> Unit = {},
 ) : PagingSource<Int, QueueEntry>() {
 
@@ -34,6 +35,7 @@ class QueuePagingSource(
                 api.queue(
                     QueueParams(
                         sessionId = sessionId,
+                        includeAutoplay = includeAutoplay.takeIf { it },
                         offset = offset,
                         limit = limit,
                         inlineImages = "small",

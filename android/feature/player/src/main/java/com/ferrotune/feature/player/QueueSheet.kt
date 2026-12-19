@@ -180,6 +180,7 @@ fun QueuePanelHost(
     viewModel: QueueSheetViewModel = hiltViewModel(),
     playerViewModel: PlayerViewModel = hiltViewModel(),
 ) {
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.reload() }
     if (state.isOpen) {
         QueuePanel(onDismiss = state::close, viewModel = viewModel, playerViewModel = playerViewModel)
     }
@@ -298,7 +299,6 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
     val actions = remember(appActions) { appActions.closingBeforeNavigation(onDismiss) }
 
     LaunchedEffect(Unit) { slide.open() }
-    LaunchedEffect(Unit) { viewModel.reload() }
     LaunchedEffect(Unit) { viewModel.pageRefreshes.collect { entries.refresh() } }
     LaunchedEffect(state.sessionId, entries.itemCount) { reorder.cancel() }
     // A settled move leaves the preview up until the reloaded rows show it;
@@ -364,7 +364,6 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
             reorder.cancel()
         }
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.reload() }
     BackHandler { close() }
 
     // Expanding the songs before the playing track shows the last few of them.
@@ -463,7 +462,7 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
                             }
                             if (!unavailable && player.endlessAutoplay && state.repeatMode == "off") {
                                 item(key = "offline-autoplay") {
-                                    AutoplayPreview(viewModel, null, local, autoplayExpanded,
+                                    OfflineAutoplayPreview(viewModel, local, available, autoplayExpanded,
                                         { autoplayExpanded = !autoplayExpanded }, playerViewModel::playAutoplay)
                                 }
                             }
@@ -639,14 +638,15 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
                                 entryRange(segmentStart, entries.itemCount)
                                 if (player.endlessAutoplay && state.repeatMode == "off") {
                                     item(key = "autoplay", contentType = "autoplay") {
-                                        val tail = (maxOf(0, entries.itemCount - 20) until entries.itemCount)
-                                            .map { entries.peek(it)?.entryId }
-                                        androidx.compose.runtime.key(state.sessionId, entries.itemCount, state.isShuffled, tail) {
-                                            AutoplayPreview(
-                                                viewModel, state.sessionId, null, autoplayExpanded,
-                                                { autoplayExpanded = !autoplayExpanded }, playerViewModel::playAutoplay,
-                                            )
+                                        val last = entries[entries.itemCount - 1]
+                                        val suggestions = last?.autoplay?.map { song ->
+                                            AutoplaySong(song.id, song.title, song.artist, song.coverArtData, song.duration * 1000L)
                                         }
+                                        AutoplayPreview(
+                                            suggestions, autoplayExpanded, { autoplayExpanded = !autoplayExpanded },
+                                            playerViewModel::playAutoplay, last != null && suggestions == null,
+                                            entries::refresh,
+                                        )
                                     }
                                 } else if (layout.entryRows == 0 || layout.firstShown + layout.entryRows <= state.currentIndex + 1) {
                                     item(key = "nothing-next", contentType = "nothing-next") {

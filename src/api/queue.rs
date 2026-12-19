@@ -58,6 +58,10 @@ pub use window::*;
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../client/src/lib/api/generated/")]
 pub struct StartQueueRequest {
+    /// Include recommendations if this window reaches the end of the queue.
+    #[serde(default)]
+    #[ts(optional)]
+    pub include_autoplay: Option<bool>,
     /// Playback session ID (required for multi-session support)
     pub session_id: Option<String>,
     /// Type of source (library, album, artist, playlist, genre, favorites, etc.)
@@ -158,6 +162,10 @@ pub struct QueueWindow {
     pub offset: usize,
     /// Songs in this window
     pub songs: Vec<QueueSongEntry>,
+    /// Suggestions follow the final page without occupying editable positions.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub autoplay: Option<Vec<SongResponse>>,
 }
 
 /// A song entry in the queue with its position info
@@ -272,6 +280,9 @@ impl QueueSourceInfo {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QueuePaginationParams {
+    /// Include recommendations if this window reaches the end of the queue.
+    #[serde(default)]
+    pub include_autoplay: Option<bool>,
     /// Playback session ID
     pub session_id: Option<String>,
     /// Offset into the queue (0-based)
@@ -289,6 +300,9 @@ pub struct QueuePaginationParams {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CurrentWindowParams {
+    /// Include recommendations if this window reaches the end of the queue.
+    #[serde(default)]
+    pub include_autoplay: Option<bool>,
     /// Playback session ID
     pub session_id: Option<String>,
     /// Number of songs to fetch before and after current position

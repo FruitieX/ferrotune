@@ -143,9 +143,10 @@ playlist: jsonpath "$.playlistId"
 POST {{base_url}}/api/queue/start
 Authorization: Basic {{auth_basic}}
 Content-Type: application/json
-{"sessionId":"{{session}}","clientId":"radio","sourceType":"playlist","sourceId":"{{playlist}}"}
+{"sessionId":"{{session}}","clientId":"radio","sourceType":"playlist","sourceId":"{{playlist}}","includeAutoplay":true}
 HTTP 200
 [Captures]
+initialPick: jsonpath "$.window.autoplay[0].id"
 live: jsonpath "$.source.instanceId"
 
 GET {{base_url}}/api/queue/autoplay?sessionId={{session}}
@@ -155,6 +156,7 @@ HTTP 200
 suggestion: jsonpath "$[0].id"
 following: jsonpath "$[1].id"
 [Asserts]
+jsonpath "$[0].id" == "{{initialPick}}"
 jsonpath "$[0].id" != "{{song}}"
 
 GET {{base_url}}/api/queue?sessionId={{session}}
@@ -181,11 +183,26 @@ jsonpath "$.totalCount" == 2
 jsonpath "$.currentIndex" == 1
 jsonpath "$.upNextCount" == 0
 
-GET {{base_url}}/api/queue/autoplay?sessionId={{session}}
+# Only the final page carries suggestions, outside the count and positions.
+GET {{base_url}}/api/queue?sessionId={{session}}&includeAutoplay=true&offset=0&limit=1
 Authorization: Basic {{auth_basic}}
 HTTP 200
 [Asserts]
-jsonpath "$[0].id" == "{{following}}"
+jsonpath "$.window.autoplay" not exists
+
+GET {{base_url}}/api/queue?sessionId={{session}}&includeAutoplay=true&offset=1&limit=1
+Authorization: Basic {{auth_basic}}
+HTTP 200
+[Asserts]
+jsonpath "$.window.autoplay[0].id" == "{{following}}"
+jsonpath "$.window.songs" count == 1
+jsonpath "$.totalCount" == 2
+
+GET {{base_url}}/api/queue/current-window?sessionId={{session}}&includeAutoplay=true
+Authorization: Basic {{auth_basic}}
+HTTP 200
+[Asserts]
+jsonpath "$.window.autoplay[0].id" == "{{following}}"
 
 GET {{base_url}}/api/playlists/{{playlist}}/songs
 Authorization: Basic {{auth_basic}}

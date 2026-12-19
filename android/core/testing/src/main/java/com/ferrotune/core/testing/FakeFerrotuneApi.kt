@@ -216,7 +216,6 @@ open class FakeFerrotuneApi(
         uploadedDiagnostics += sessionId to requestId
     }
 
-    override suspend fun autoplayPreview(params: Map<String, String>): List<SongResponse> = error("unused")
     override suspend fun queueTools(params: Map<String, String>): QueueToolsResponse = error("unused")
 
     override suspend fun saveQueuePlaylist(request: Map<String, String>): ImportPlaylistResponse = error("unused")

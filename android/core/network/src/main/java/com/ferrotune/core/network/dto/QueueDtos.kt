@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class QueueParams(
+    val includeAutoplay: Boolean? = null,
     val sessionId: String? = null,
     val offset: Int? = null,
     val limit: Int? = null,

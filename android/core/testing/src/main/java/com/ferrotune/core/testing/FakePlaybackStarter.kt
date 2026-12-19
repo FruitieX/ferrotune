@@ -17,6 +17,7 @@ data class AlbumStart(
 )
 
 class FakePlaybackStarter(private val failure: String? = null) : PlaybackStarter {
+    override val endlessAutoplay = MutableStateFlow(false)
     override val queueUndo = QueueUndoActions()
     val undone = mutableListOf<QueueUndo>()
     override suspend fun undoQueue(edit: QueueUndo) { undone += edit }

@@ -1,6 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
-import { getClient } from "@/lib/api/client";
-import { effectiveSessionIdAtom } from "@/lib/store/session";
 import { Link } from "react-router-dom";
 import {
   useState,
@@ -96,35 +93,19 @@ function QueueItemPlaceholder() {
 
 /** Only mounted as the end of the virtual list comes into range. */
 function AutoplayPreview({
-  tail,
+  retry,
   expanded,
   toggle,
 }: {
-  tail: string[];
+  retry?: () => void;
   expanded: boolean;
   toggle: () => void;
 }) {
   const play = useSetAtom(playAutoplayAtom);
-  const session = useAtomValue(effectiveSessionIdAtom);
+  const data = useAtomValue(queueWindowAtom)?.autoplay;
   const state = useAtomValue(serverQueueStateAtom);
   const enabled = useAtomValue(endlessAutoplayAtom);
-  const active = enabled && !!session && state?.repeatMode === "off";
-  const { data, isError, isPending, refetch } = useQuery({
-    queryKey: [
-      "autoplay-preview",
-      session,
-      state?.source.instanceId,
-      state?.totalCount,
-      state?.isShuffled,
-      tail,
-    ],
-    queryFn: () => getClient()!.autoplayPreview(session!),
-    enabled: active && expanded,
-    retry: false,
-    staleTime: 30000,
-    gcTime: 60000,
-  });
-  if (!active) return null;
+  if (!enabled || state?.repeatMode !== "off") return null;
   return (
     <section aria-label="Endless autoplay" className="px-2 pb-3">
       <button
@@ -137,13 +118,13 @@ function AutoplayPreview({
         Endless autoplay
       </button>
       {expanded &&
-        (isError ? (
-          <button className="px-3 py-2 text-sm" onClick={() => void refetch()}>
+        (!data && retry ? (
+          <button type="button" className="px-3 py-2 text-sm" onClick={retry}>
             Suggestions unavailable · Retry
           </button>
         ) : !data?.length ? (
           <p className="px-3 py-2 text-xs text-muted-foreground">
-            {isPending ? "Finding suggestions…" : "No more suggestions"}
+            {!data ? "Finding suggestions…" : "No more suggestions"}
           </p>
         ) : (
           <ol className="space-y-1">
@@ -555,6 +536,14 @@ export const VirtualizedQueueDisplay = forwardRef<
 
   // Memoize the songs array reference for stable dependencies
   const songs = queueWindow?.songs;
+  const autoplay = useAtomValue(endlessAutoplayAtom);
+  // A queue loaded before opt-in may have its final rows but no suggestions.
+  const [failedTail, setFailedTail] = useState<string | null>(null);
+  const needsTail =
+    !failedTail &&
+    autoplay &&
+    queueState?.repeatMode === "off" &&
+    !queueWindow?.autoplay;
 
   // Create a map of loaded songs by position for O(1) lookup
   // Store in a ref so it can be accessed in effects without being a dependency
@@ -853,7 +842,10 @@ export const VirtualizedQueueDisplay = forwardRef<
 
       for (let i = checkStart; i <= checkEnd; i++) {
         const position = queuePosition(i, gap, hidden);
-        if (!currentSongsByPosition.has(position)) {
+        if (
+          !currentSongsByPosition.has(position) ||
+          (position === totalCount - 1 && needsTail)
+        ) {
           fetchStart = position;
           break;
         }
@@ -876,7 +868,8 @@ export const VirtualizedQueueDisplay = forwardRef<
           adjustedStart + batchSize - 1,
         );
 
-        const rangeKey = `${adjustedStart}-${adjustedEnd}`;
+        const rangeKey =
+          (needsTail ? "autoplay:" : "") + `${adjustedStart}-${adjustedEnd}`;
         if (!fetchedRangesRef.current.has(rangeKey)) {
           debugLog("fetching range", { adjustedStart, adjustedEnd });
           fetchedRangesRef.current.add(rangeKey);
@@ -887,11 +880,19 @@ export const VirtualizedQueueDisplay = forwardRef<
           fetchAbortControllerRef.current = abortController;
 
           try {
-            await fetchQueueRange({
+            const page = await fetchQueueRange({
               offset: adjustedStart,
               limit: adjustedEnd - adjustedStart + 1,
               signal: abortController.signal,
             });
+            if (
+              needsTail &&
+              adjustedEnd === totalCount - 1 &&
+              !page?.autoplay &&
+              !abortController.signal.aborted
+            ) {
+              setFailedTail(rangeKey);
+            }
           } catch (error) {
             // If aborted, remove from fetched ranges so it can be retried
             if (error instanceof DOMException && error.name === "AbortError") {
@@ -924,6 +925,7 @@ export const VirtualizedQueueDisplay = forwardRef<
     totalCount,
     fetchQueueRange,
     songs,
+    needsTail,
     suspendWork,
     visibleCount,
     virtualItems.length,
@@ -1150,12 +1152,16 @@ export const VirtualizedQueueDisplay = forwardRef<
         </div>
         {virtualItems.at(-1)?.index === visibleCount - 1 && (
           <AutoplayPreview
+            retry={
+              failedTail
+                ? () => {
+                    fetchedRangesRef.current.delete(failedTail);
+                    setFailedTail(null);
+                  }
+                : undefined
+            }
             expanded={autoplayExpanded}
             toggle={() => setAutoplayExpanded((v) => !v)}
-            tail={Array.from(
-              { length: Math.min(20, totalCount) },
-              (_, i) => songsByPosition.get(totalCount - 1 - i)?.song.id ?? "",
-            )}
           />
         )}
       </div>

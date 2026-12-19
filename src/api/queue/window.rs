@@ -390,6 +390,64 @@ pub(super) async fn build_queue_window(
     user_id: i64,
     session_id: &str,
     queue: &PlayQueue,
+    mut live: Option<&mut LiveList>,
+    layout: &UpNextLayout,
+    source_total: usize,
+    offset: usize,
+    limit: usize,
+    include_autoplay: bool,
+    inline_size: Option<crate::thumbnails::ThumbnailSize>,
+) -> FerrotuneApiResult<QueueWindow> {
+    let mut window = build_entries_window(
+        database,
+        state,
+        user_id,
+        session_id,
+        queue,
+        live.as_deref_mut(),
+        layout,
+        source_total,
+        offset,
+        limit,
+        inline_size,
+    )
+    .await?;
+    let total = layout.total(source_total);
+    if include_autoplay
+        && queue.repeat_mode == "off"
+        && total < MAX_QUEUE_SIZE
+        && offset < total
+        && offset.saturating_add(limit) >= total
+    {
+        // Recommendations are optional. A failed ranking must never break playback.
+        match autoplay::window_suggestions(
+            state,
+            user_id,
+            session_id,
+            queue,
+            live,
+            layout,
+            source_total,
+            &window,
+            inline_size,
+        )
+        .await
+        {
+            Ok(songs) => window.autoplay = Some(songs),
+            Err(error) => tracing::warn!(%error, "Could not load queue suggestions"),
+        }
+    }
+    Ok(window)
+}
+
+/// Build a window of the queue as clients see it (source list + up next).
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn build_entries_window(
+    database: &crate::db::Database,
+    state: &AppState,
+    user_id: i64,
+    session_id: &str,
+    queue: &PlayQueue,
     live: Option<&mut LiveList>,
     layout: &UpNextLayout,
     source_total: usize,
@@ -401,6 +459,7 @@ pub(super) async fn build_queue_window(
     let end = (offset + limit).min(total);
     if offset >= end {
         return Ok(QueueWindow {
+            autoplay: None,
             offset,
             songs: vec![],
         });
@@ -506,6 +565,7 @@ pub(super) async fn build_window_from_items(
 ) -> FerrotuneApiResult<QueueWindow> {
     if items.is_empty() {
         return Ok(QueueWindow {
+            autoplay: None,
             offset,
             songs: vec![],
         });
@@ -557,7 +617,11 @@ pub(super) async fn build_window_from_items(
         })
         .collect();
 
-    Ok(QueueWindow { offset, songs })
+    Ok(QueueWindow {
+        offset,
+        songs,
+        autoplay: None,
+    })
 }
 
 /// GET /api/queue - Get the current queue with pagination
@@ -583,6 +647,7 @@ pub async fn get_queue(
                     repeat_mode: "off".to_string(),
                     source: QueueSourceInfo::empty(),
                     window: QueueWindow {
+                        autoplay: None,
                         offset: 0,
                         songs: vec![],
                     },
@@ -615,6 +680,7 @@ pub async fn get_queue(
         source_total,
         offset,
         limit,
+        params.include_autoplay.unwrap_or_default(),
         inline_size,
     )
     .await?;
@@ -656,6 +722,7 @@ pub async fn get_current_window(
                     repeat_mode: "off".to_string(),
                     source: QueueSourceInfo::empty(),
                     window: QueueWindow {
+                        autoplay: None,
                         offset: 0,
                         songs: vec![],
                     },
@@ -690,6 +757,7 @@ pub async fn get_current_window(
         source_total,
         start,
         end - start,
+        params.include_autoplay.unwrap_or_default(),
         inline_size,
     )
     .await?;

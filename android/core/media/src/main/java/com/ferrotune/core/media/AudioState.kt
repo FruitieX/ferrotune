@@ -48,6 +48,8 @@ enum class PlaybackStatus {
  * Data class representing the full playback state.
  */
 data class PlaybackState(
+    val queueInstanceId: String? = null,
+    val queueRevision: Int = 0,
     val status: PlaybackStatus = PlaybackStatus.IDLE,
     val positionMs: Long = 0,
     val durationMs: Long = 0,

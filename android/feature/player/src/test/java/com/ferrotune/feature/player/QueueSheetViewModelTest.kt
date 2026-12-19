@@ -21,6 +21,7 @@ import com.ferrotune.feature.player.data.testSong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
@@ -30,6 +31,8 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -78,13 +81,41 @@ class QueueSheetViewModelTest {
     }
 
     @Test
-    fun autoplayPreviewUsesOnlyTheActiveQueueSource() = runBlocking {
-        val api = FakeQueueApi()
-        val model = viewModel(api)
-        assertTrue(model.autoplayPreview("stale", emptyList()).isEmpty())
-        assertNull(api.previewSession)
-        assertEquals("Song next", model.autoplayPreview("session", null).single().title)
-        assertEquals("session", api.previewSession)
+    fun reopeningReusesPagesUntilTheQueueOrAutoplayChanges() = runBlocking {
+        val playback = starter()
+        val model = viewModel(starter = playback)
+        val initial = model.entries.first()
+        playback.state.value = playback.state.value.copy(positionMs = 1000)
+        assertSame(initial, model.entries.first())
+        playback.endlessAutoplay.value = true
+        val enabled = model.entries.first()
+        assertNotSame(initial, enabled)
+        assertSame(enabled, model.entries.first())
+        playback.state.value = playback.state.value.copy(queueRevision = 1)
+        val edited = model.entries.first()
+        assertNotSame(enabled, edited)
+        playback.state.value = playback.state.value.copy(queueInstanceId = "replacement")
+        assertNotSame(edited, model.entries.first())
+    }
+
+    @Test
+    fun suggestionsTravelWithTheLastRowWithoutAddingQueuePositions() = runBlocking {
+        val api = FakeQueueApi().apply {
+            queueHandler = {
+                val response = testQueueResponse()
+                response.copy(window = response.window.copy(autoplay = listOf(testSong("next"))))
+            }
+        }
+        val source = QueueRepository(FakeApiProvider(api)).queuePages("session", includeAutoplay = true)
+        val page = source.load(
+            PagingSource.LoadParams.Refresh(key = 0, loadSize = 50, placeholdersEnabled = true),
+        ) as PagingSource.LoadResult.Page
+        assertEquals("true", api.queueParams?.get("includeAutoplay"))
+        assertEquals(3, page.data.size)
+        assertNull(page.data.first().autoplay)
+        assertEquals("Song next", page.data.last().autoplay?.single()?.title)
+        assertNull(page.nextKey)
+        assertTrue(viewModel(api).offlineSuggestions(emptyList(), emptySet()).isEmpty())
     }
 
     @Test

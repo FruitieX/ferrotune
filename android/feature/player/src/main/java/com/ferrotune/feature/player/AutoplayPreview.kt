@@ -20,22 +20,33 @@ internal data class AutoplaySong(val id: String, val title: String, val artist: 
 
 /** A lazy footer, separate from the editable positions and drag targets. */
 @Composable
-internal fun AutoplayPreview(
+internal fun OfflineAutoplayPreview(
     viewModel: QueueSheetViewModel,
-    session: String?,
-    local: List<TrackInfo>?,
+    local: List<TrackInfo>,
+    downloads: Set<String>,
     expanded: Boolean,
     onToggle: () -> Unit,
     onPlay: (List<String>) -> Unit,
 ) {
     var retry by remember { mutableIntStateOf(0) }
-    val result by produceState<Result<List<AutoplaySong>>?>(null, session, local, retry) {
+    val result by produceState<Result<List<AutoplaySong>>?>(null, local, downloads, retry) {
         value = null
-        value = runCatching { viewModel.autoplayPreview(session, local) }
+        value = runCatching { viewModel.offlineSuggestions(local, downloads) }
             .onFailure { if (it is CancellationException) throw it }
     }
+    AutoplayPreview(result?.getOrNull(), expanded, onToggle, onPlay, result?.isFailure == true) { retry++ }
+}
+
+@Composable
+internal fun AutoplayPreview(
+    songs: List<AutoplaySong>?,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onPlay: (List<String>) -> Unit,
+    failed: Boolean,
+    retry: () -> Unit,
+) {
     Column(Modifier.fillMaxWidth()) {
-        val songs = result?.getOrNull()
         QueueSectionToggle(
             label = "Endless autoplay",
             detail = songs?.let { formatCount(it.size, "song") }.orEmpty(),
@@ -45,8 +56,8 @@ internal fun AutoplayPreview(
         )
         if (!expanded) return@Column
         when {
-            result == null -> Text("Finding suggestions…")
-            songs == null -> TextButton(onClick = { retry++ }) { Text("Suggestions unavailable · Retry") }
+            failed -> TextButton(onClick = retry) { Text("Suggestions unavailable · Retry") }
+            songs == null -> Text("Finding suggestions…")
             songs.isEmpty() -> Text("No more suggestions", style = MaterialTheme.typography.bodySmall)
             else -> songs.forEachIndexed { index, song ->
                 val play = { onPlay(songs.take(index + 1).map { it.id }) }

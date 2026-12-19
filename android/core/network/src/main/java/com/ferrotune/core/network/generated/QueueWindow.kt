@@ -10,4 +10,5 @@ import kotlinx.serialization.Serializable
 data class QueueWindow(
     val offset: Long,
     val songs: List<QueueSongEntry>,
+    val autoplay: List<SongResponse>? = null,
 )

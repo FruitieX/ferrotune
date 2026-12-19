@@ -3744,6 +3744,8 @@ class PlaybackService : MediaSessionService() {
     fun getState(): PlaybackState {
         val exoIndex = if (player.mediaItemCount > 0) player.currentMediaItemIndex else -1
         return PlaybackState(
+            queueInstanceId = queueInstanceId,
+            queueRevision = invalidateVersion,
             status = mapPlaybackState(player.playbackState, player.playWhenReady),
             positionMs = getAbsolutePlaybackPositionMs(),
             durationMs = currentTrack?.durationMs?.takeIf { it > 0 }

@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonElement
 
 @Serializable
 data class StartQueueRequest(
+    val includeAutoplay: Boolean? = null,
     val sessionId: String? = null,
     val sourceType: String,
     val sourceId: String? = null,

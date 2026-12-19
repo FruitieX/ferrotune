@@ -65,6 +65,9 @@ private data class QueueGeneration(
     val isShuffled: Boolean,
     val sourceId: String?,
     val refreshes: Int,
+    val instanceId: String?,
+    val revision: Int,
+    val autoplay: Boolean,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -131,8 +134,13 @@ class QueueSheetViewModel @Inject constructor(
     val entries: Flow<PagingData<QueueEntry>> = combine(
         playbackStarter.state,
         refreshes,
-    ) { state, refresh ->
-        QueueGeneration(state.sessionId.takeIf { state.offlineQueue == null }, state.queueLength, state.isShuffled, state.sourceId, refresh)
+        playbackStarter.endlessAutoplay,
+    ) { state, refresh, enabled ->
+        QueueGeneration(
+            state.sessionId.takeIf { state.offlineQueue == null }, state.queueLength,
+            state.isShuffled, state.sourceId, refresh, state.queueInstanceId, state.queueRevision,
+            enabled && state.repeatMode == "off",
+        )
     }
         .distinctUntilChanged()
         .flatMapLatest { generation ->
@@ -148,28 +156,30 @@ class QueueSheetViewModel @Inject constructor(
                         jumpThreshold = QUEUE_PAGE_SIZE * 3,
                     ),
                     initialKey = alignedQueueKey(playbackStarter.state.value.queueIndex - 5),
-                ) { queueRepository.queuePages(session) }.flow
+                ) { queueRepository.queuePages(session, generation.autoplay) }.flow
             }
         }
         .cachedIn(viewModelScope)
 
-    /** Reloads the queue pages (opening the sheet, returning to the app). */
+    /** Reloads the queue pages (explicit edits or returning to the app). */
     fun reload() {
         refreshes.value++
     }
 
-    internal suspend fun autoplayPreview(session: String?, local: List<TrackInfo>?): List<AutoplaySong> {
-        if (local != null) {
-            val exclude = local.mapTo(mutableSetOf()) { it.id }
-            return offline.autoplayCandidates(exclude)?.window?.songs.orEmpty().take(10).map {
-                val song = it.song
-                AutoplaySong(song.id, song.title, song.artist, song.coverArtData, song.duration * 1000L)
-            }
+    // The local queue has no server pages. Reuse its picks across sheet
+    // openings until the order or the set of playable downloads changes.
+    private data class LocalPicks(val queue: List<String>, val downloads: Set<String>, val songs: List<AutoplaySong>)
+    private var localPicks: LocalPicks? = null
+
+    internal suspend fun offlineSuggestions(local: List<TrackInfo>, downloads: Set<String>): List<AutoplaySong> {
+        val ids = local.map { it.id }
+        localPicks?.takeIf { it.queue == ids && it.downloads == downloads }?.let { return it.songs }
+        val picks = offline.autoplayCandidates(ids.toSet())?.window?.songs.orEmpty().take(10).map {
+            val song = it.song
+            AutoplaySong(song.id, song.title, song.artist, song.coverArtData, song.duration * 1000L)
         }
-        if (session == null) return emptyList()
-        return queueRepository.autoplayPreview(session).map {
-            AutoplaySong(it.id, it.title, it.artist, it.coverArtData, it.duration * 1000L)
-        }
+        localPicks = LocalPicks(ids, downloads, picks)
+        return picks
     }
 
     suspend fun tools(session: String, query: String = "", offset: Int = 0) =

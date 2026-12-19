@@ -49,7 +49,9 @@ Artist spacing requests 0–10 intervening songs. When no eligible artist remain
 
 Daily mixes use `dailyRadio` with `sourceId` set to `discover`, `blend` or `familiar`. Familiarity defaults to 10, 50 and 90 respectively. The server picks an anchor using the account, mix and UTC day, preferring favorites, likes and tracks with more plays than skips. The anchor can be recent without appearing in the result. A new preview reflects changes to the library or listening history.
 
-With the account preference `endless-autoplay` enabled, the playback owner can call `POST /api/queue/autoplay` at natural queue end. It sends `sessionId`, `clientId`, `instanceId`, `currentIndex` and `songId`. The server checks ownership, preference, repeat mode, queue identity, cursor and pending Up Next entries before inserting up to ten recommendations. It excludes the last twenty queue entries. A zero `addedCount` ends playback. Clients skip the request for explicit Next presses and when a sleep timer stops playback.
+Clients with `endless-autoplay` enabled request `includeAutoplay: true` on queue start or `includeAutoplay=true` on paged and current-window reads. Only windows reaching the end of a nonrepeating queue carry `window.autoplay`. Those suggestions have no editable positions and do not affect counts or duration. The server uses the last five tracks as seeds, excludes the last twenty and keeps eligible suggestions in order. The standalone preview GET remains for older clients.
+
+On Next or natural completion at the end, the owner calls `POST /api/queue/autoplay` with `sessionId`, `clientId`, `instanceId`, `currentIndex` and `songId` to advance one track. Selecting a suggestion adds `through`, the ordered IDs through that song. After validating ownership, preference, repeat mode, queue identity, cursor and selection, the server moves intervening rows into history and advances the cursor in one transaction. A zero `addedCount` leaves the queue unchanged.
 
 ## Rediscover on Home
 

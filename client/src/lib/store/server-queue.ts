@@ -192,25 +192,27 @@ function queueStateFromResponse(
 
 const currentWindowRequests = new Map<string, Promise<GetQueueResponse>>();
 
-function getCurrentWindowRequestKey(sessionId: string): string {
-  return `session:${sessionId}`;
-}
-
-function getQueueCurrentWindowCoalesced(
+// Passive reads can share an in-flight window. After a mutation always
+// request a fresh snapshot, including the tail when it is in range.
+function readCurrentWindow(
+  get: Getter,
   client: FerrotuneClient,
-  sessionId: string,
+  sessionId: string | undefined,
+  { coalesce = false } = {},
 ): Promise<GetQueueResponse> {
-  const key = getCurrentWindowRequestKey(sessionId);
+  const includeAutoplay = get(endlessAutoplayAtom);
+  const read = () =>
+    client.getQueueCurrentWindow(20, "small", sessionId, includeAutoplay);
+  if (!coalesce) return read();
+  const key = JSON.stringify([sessionId, includeAutoplay]);
   const existingRequest = currentWindowRequests.get(key);
   if (existingRequest) return existingRequest;
 
-  const request = client
-    .getQueueCurrentWindow(20, "small", sessionId)
-    .finally(() => {
-      if (currentWindowRequests.get(key) === request) {
-        currentWindowRequests.delete(key);
-      }
-    });
+  const request = read().finally(() => {
+    if (currentWindowRequests.get(key) === request) {
+      currentWindowRequests.delete(key);
+    }
+  });
 
   currentWindowRequests.set(key, request);
   return request;
@@ -481,6 +483,7 @@ export const startQueueAtom = atom(
       }
 
       const response = await client.startQueue({
+        includeAutoplay: get(endlessAutoplayAtom),
         sourceType: params.sourceType,
         sourceId: params.sourceId,
         sourceName: params.sourceName,
@@ -549,7 +552,9 @@ export const fetchQueueAtom = atom(null, async (get, set) => {
   const stateBefore = get(serverQueueStateAtom);
 
   try {
-    const response = await getQueueCurrentWindowCoalesced(client, sessionId);
+    const response = await readCurrentWindow(get, client, sessionId, {
+      coalesce: true,
+    });
 
     if (get(effectiveSessionIdAtom) !== sessionId) {
       console.debug(
@@ -619,7 +624,9 @@ export const fetchQueueAndRestoreAtom = atom(null, async (get, set) => {
   if (!sessionId) return;
 
   try {
-    const response = await getQueueCurrentWindowCoalesced(client, sessionId);
+    const response = await readCurrentWindow(get, client, sessionId, {
+      coalesce: true,
+    });
 
     if (get(effectiveSessionIdAtom) !== sessionId) {
       return;
@@ -655,7 +662,9 @@ export const fetchQueueSilentAtom = atom(null, async (get, set) => {
   const stateBefore = get(serverQueueStateAtom);
 
   try {
-    const response = await getQueueCurrentWindowCoalesced(client, sessionId);
+    const response = await readCurrentWindow(get, client, sessionId, {
+      coalesce: true,
+    });
 
     if (get(effectiveSessionIdAtom) !== sessionId) {
       console.debug(
@@ -704,7 +713,9 @@ export const fetchQueueAndPlayAtom = atom(
     if (!sessionId) return; // Session not initialized yet
 
     try {
-      const response = await getQueueCurrentWindowCoalesced(client, sessionId);
+      const response = await readCurrentWindow(get, client, sessionId, {
+        coalesce: true,
+      });
 
       if (get(effectiveSessionIdAtom) !== sessionId) {
         return;
@@ -763,7 +774,9 @@ export const fetchQueueRangeAtom = atom(
     const sessionId = get(effectiveSessionIdAtom) ?? undefined;
 
     try {
+      const state = get(serverQueueStateAtom);
       const response = await client.getServerQueue({
+        includeAutoplay: get(endlessAutoplayAtom),
         ...params,
         inlineImages: "small",
         signal: params.signal,
@@ -774,6 +787,15 @@ export const fetchQueueRangeAtom = atom(
         return null;
       }
 
+      const current = get(serverQueueStateAtom);
+      if (
+        !current ||
+        current.source.instanceId !== response.source.instanceId ||
+        current.totalCount !== response.totalCount ||
+        current.isShuffled !== response.isShuffled ||
+        current.source.instanceId !== state?.source.instanceId
+      )
+        return null;
       // Merge the new window into existing state
       const currentWindow = get(queueWindowAtom);
       if (currentWindow) {
@@ -786,7 +808,11 @@ export const fetchQueueRangeAtom = atom(
         const mergedSongs = [...existingSongs, ...response.window.songs].sort(
           (a, b) => a.position - b.position,
         );
-        set(queueWindowAtom, { ...currentWindow, songs: mergedSongs });
+        set(queueWindowAtom, {
+          ...currentWindow,
+          autoplay: response.window.autoplay ?? currentWindow.autoplay,
+          songs: mergedSongs,
+        });
       } else {
         set(queueWindowAtom, response.window);
       }
@@ -868,11 +894,7 @@ export const goToNextAtom = atom(null, async (get, set) => {
       shouldReshuffle ||
       !window?.songs.some((s) => s.position === newIndex)
     ) {
-      const queueResponse = await client.getQueueCurrentWindow(
-        20,
-        "small",
-        sessionId,
-      );
+      const queueResponse = await readCurrentWindow(get, client, sessionId);
       if (!isCurrentSession(get, sessionId)) {
         return;
       }
@@ -934,7 +956,7 @@ export const playAutoplayAtom = atom(
         if (through) toast.error("Suggestions changed. Choose a track again.");
         return false;
       }
-      const response = await client.getQueueCurrentWindow(20, "small", session);
+      const response = await readCurrentWindow(get, client, session);
       const current = get(serverQueueStateAtom);
       if (
         !current ||
@@ -1024,11 +1046,7 @@ export const goToPreviousAtom = atom(null, async (get, set) => {
     if (window) {
       const needsFetch = !window.songs.some((s) => s.position === prevIndex);
       if (needsFetch) {
-        const response = await client.getQueueCurrentWindow(
-          20,
-          "small",
-          sessionId,
-        );
+        const response = await readCurrentWindow(get, client, sessionId);
         if (!isCurrentSession(get, sessionId)) {
           return;
         }
@@ -1113,11 +1131,7 @@ export const playAtIndexAtom = atom(null, async (get, set, index: number) => {
     const newIndex = positionResponse.newIndex ?? index;
 
     try {
-      const response = await client.getQueueCurrentWindow(
-        20,
-        "small",
-        sessionId,
-      );
+      const response = await readCurrentWindow(get, client, sessionId);
       if (!isCurrentSession(get, sessionId)) {
         return;
       }
@@ -1164,11 +1178,7 @@ export const toggleShuffleAtom = atom(null, async (get, set) => {
     }
 
     // Fetch new window since order has changed
-    const queueResponse = await client.getQueueCurrentWindow(
-      20,
-      "small",
-      sessionId,
-    );
+    const queueResponse = await readCurrentWindow(get, client, sessionId);
     if (!isCurrentSession(get, sessionId)) {
       return;
     }
@@ -1255,6 +1265,7 @@ export const addToQueueAtom = atom(
         set(isRestoringQueueAtom, false); // User action - enable auto-play
         const usesSourceSet = (params.sources?.length ?? 0) > 0;
         const response = await client.startQueue({
+          includeAutoplay: get(endlessAutoplayAtom),
           sourceType: usesSourceSet ? "other" : (params.sourceType ?? "other"),
           sourceId: usesSourceSet ? undefined : params.sourceId,
           sourceName: params.sourceName,
@@ -1307,11 +1318,7 @@ export const addToQueueAtom = atom(
       }
 
       // Refresh window
-      const queueResponse = await client.getQueueCurrentWindow(
-        20,
-        "small",
-        sessionId,
-      );
+      const queueResponse = await readCurrentWindow(get, client, sessionId);
 
       if (!isCurrentSession(get, sessionId)) {
         return { success: false, addedCount: 0 };
@@ -1417,11 +1424,7 @@ export const removeFromQueueAtom = atom(
       }
 
       // Refresh window from server for authoritative data
-      const queueResponse = await client.getQueueCurrentWindow(
-        20,
-        "small",
-        sessionId,
-      );
+      const queueResponse = await readCurrentWindow(get, client, sessionId);
       if (!isCurrentSession(get, sessionId)) {
         return;
       }
@@ -1430,11 +1433,7 @@ export const removeFromQueueAtom = atom(
     } catch (error) {
       console.error("Failed to remove from queue:", error);
       try {
-        const queueResponse = await client.getQueueCurrentWindow(
-          20,
-          "small",
-          sessionId,
-        );
+        const queueResponse = await readCurrentWindow(get, client, sessionId);
         if (!isCurrentSession(get, sessionId)) {
           return;
         }
@@ -1530,11 +1529,7 @@ export const moveInQueueAtom = atom(
       }
 
       // Refresh window and metadata together; the refetch is authoritative.
-      const queueResponse = await client.getQueueCurrentWindow(
-        20,
-        "small",
-        sessionId,
-      );
+      const queueResponse = await readCurrentWindow(get, client, sessionId);
       if (!isCurrentSession(get, sessionId)) {
         return;
       }
@@ -1547,11 +1542,7 @@ export const moveInQueueAtom = atom(
       console.error("Failed to move in queue:", error);
       // A rejected move must roll the optimistic row/currentIndex back.
       try {
-        const queueResponse = await client.getQueueCurrentWindow(
-          20,
-          "small",
-          sessionId,
-        );
+        const queueResponse = await readCurrentWindow(get, client, sessionId);
         if (!isCurrentSession(get, sessionId)) {
           return;
         }
@@ -1625,11 +1616,7 @@ export const clearUpNextAtom = atom(null, async (get, set, message: string) => {
       });
     }
 
-    const queueResponse = await client.getQueueCurrentWindow(
-      20,
-      "small",
-      sessionId,
-    );
+    const queueResponse = await readCurrentWindow(get, client, sessionId);
     if (!isCurrentSession(get, sessionId)) {
       return;
     }
@@ -1683,6 +1670,7 @@ export const previewSongAtom = atom(null, async (get, set, song: Song) => {
 
   try {
     const response = await client.startQueue({
+      includeAutoplay: get(endlessAutoplayAtom),
       sourceType: "other",
       sourceName: `Preview: ${song.title}`,
       songIds: [song.id],

@@ -1,5 +1,4 @@
 import type {
-  Song,
   StartQueueResponse,
   GetQueueResponse,
   QueueSuccessResponse,
@@ -46,6 +45,7 @@ export const queue = defineDomain({
    * For search results or custom queues, provide songIds explicitly.
    */
   async startQueue(params: {
+    includeAutoplay?: boolean;
     sourceType: string;
     sourceId?: string;
     sourceName?: string;
@@ -80,6 +80,7 @@ export const queue = defineDomain({
    */
   async getServerQueue(
     params: {
+      includeAutoplay?: boolean;
       offset?: number;
       limit?: number;
       inlineImages?: "small" | "medium";
@@ -88,6 +89,7 @@ export const queue = defineDomain({
     } = {},
   ): Promise<GetQueueResponse> {
     const query = new URLSearchParams();
+    if (params.includeAutoplay) query.set("includeAutoplay", "true");
     if (params.offset !== undefined) query.set("offset", String(params.offset));
     if (params.limit !== undefined) query.set("limit", String(params.limit));
     if (params.inlineImages !== undefined)
@@ -107,8 +109,10 @@ export const queue = defineDomain({
     radius: number = 20,
     inlineImages?: "small" | "medium",
     sessionId?: string,
+    includeAutoplay = false,
   ): Promise<GetQueueResponse> {
     const params = new URLSearchParams();
+    if (includeAutoplay) params.set("includeAutoplay", "true");
     params.set("radius", String(radius));
     if (inlineImages !== undefined) params.set("inlineImages", inlineImages);
     if (sessionId !== undefined) params.set("sessionId", sessionId);
@@ -225,12 +229,6 @@ export const queue = defineDomain({
       method: "POST",
       body: JSON.stringify({ mode, sessionId }),
     });
-  },
-
-  async autoplayPreview(sessionId: string) {
-    return this.request<Song[]>(
-      buildEndpoint("/api/queue/autoplay", { sessionId }),
-    );
   },
 
   async queueTools(

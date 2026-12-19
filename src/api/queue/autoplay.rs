@@ -36,6 +36,7 @@ pub(in crate::api) struct AutoplayPlan {
     total: usize,
     tail: Vec<String>,
     remaining: Vec<String>,
+    ranked_at: Option<std::time::Instant>,
 }
 
 #[derive(PartialEq)]
@@ -63,7 +64,7 @@ async fn autoplay_context(
     if queue.repeat_mode != "off" || total == 0 || total >= MAX_QUEUE_SIZE {
         return Ok(None);
     }
-    let window = build_queue_window(
+    let window = build_entries_window(
         db,
         state,
         user,
@@ -85,7 +86,7 @@ async fn autoplay_context(
             .find(|row| row.position == current)
             .map(|row| row.song.id.clone())
     } else {
-        build_queue_window(
+        build_entries_window(
             db,
             state,
             user,
@@ -124,8 +125,9 @@ impl AutoplayContext {
         state: &AppState,
         user: i64,
         session: &str,
+        preview: bool,
     ) -> FerrotuneApiResult<Vec<Song>> {
-        let pending = state
+        let (pending, fresh) = state
             .session_manager
             .sessions
             .read()
@@ -135,8 +137,20 @@ impl AutoplayContext {
             .filter(|plan| {
                 plan.instance == self.instance && plan.total == self.total && plan.tail == self.tail
             })
-            .map(|plan| plan.remaining.clone())
+            .map(|plan| {
+                (
+                    plan.remaining.clone(),
+                    plan.ranked_at.is_some_and(|at| at.elapsed().as_secs() < 60),
+                )
+            })
             .unwrap_or_default();
+        // Rehydrate IDs with current library access. Playback always rechecks
+        // eligibility, even if the same page was displayed moments ago.
+        if preview && fresh {
+            return Ok(
+                repo::browse::get_songs_by_ids_for_user(&state.database, &pending, user).await?,
+            );
+        }
         let mut picks = crate::api::radio::autoplay_songs(
             &state.database,
             user,
@@ -146,8 +160,99 @@ impl AutoplayContext {
         )
         .await?;
         picks.truncate(MAX_QUEUE_SIZE - self.total);
+        if preview {
+            state.session_manager.get_or_create_sender(session).await;
+            if let Some(entry) = state
+                .session_manager
+                .sessions
+                .write()
+                .await
+                .get_mut(session)
+            {
+                entry.autoplay = Some(AutoplayPlan {
+                    instance: self.instance.clone(),
+                    total: self.total,
+                    tail: self.tail.clone(),
+                    remaining: picks.iter().map(|song| song.id.clone()).collect(),
+                    ranked_at: Some(std::time::Instant::now()),
+                });
+            }
+        }
         Ok(picks)
     }
+}
+
+/// Reuse the resolved page. Only a short last page needs extra rows for seeds.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn window_suggestions(
+    state: &AppState,
+    user: i64,
+    session: &str,
+    queue: &PlayQueue,
+    live: Option<&mut LiveList>,
+    layout: &UpNextLayout,
+    source_total: usize,
+    window: &QueueWindow,
+    inline_size: Option<crate::thumbnails::ThumbnailSize>,
+) -> FerrotuneApiResult<Vec<SongResponse>> {
+    let total = layout.total(source_total);
+    let start = total.saturating_sub(20);
+    let mut tail = Vec::new();
+    if window.offset > start {
+        let prefix = build_entries_window(
+            &state.database,
+            state,
+            user,
+            session,
+            queue,
+            live,
+            layout,
+            source_total,
+            start,
+            window.offset - start,
+            None,
+        )
+        .await?;
+        tail.extend(prefix.songs.into_iter().map(|row| row.song.id));
+    }
+    tail.extend(
+        window
+            .songs
+            .iter()
+            .filter(|row| row.position >= start)
+            .map(|row| row.song.id.clone()),
+    );
+    let context = AutoplayContext {
+        instance: queue.instance_id.clone(),
+        total,
+        current: queue.current_index,
+        playing: None,
+        tail,
+    };
+    preview_songs(state, user, session, &context, inline_size).await
+}
+
+async fn preview_songs(
+    state: &AppState,
+    user: i64,
+    session: &str,
+    context: &AutoplayContext,
+    inline_size: Option<crate::thumbnails::ThumbnailSize>,
+) -> FerrotuneApiResult<Vec<SongResponse>> {
+    let picks = context.picks(state, user, session, true).await?;
+    let items = picks
+        .into_iter()
+        .enumerate()
+        .map(|(i, song)| (i, song.id.clone(), None, "source", song))
+        .collect::<Vec<_>>();
+    Ok(
+        build_window_from_items(&state.database, user, &items, 0, inline_size)
+            .await?
+            .songs
+            .into_iter()
+            .map(|entry| entry.song)
+            .collect(),
+    )
 }
 
 /// Read-only suggestions. They have no queue positions or editable entry IDs.
@@ -157,24 +262,20 @@ pub async fn autoplay_preview(
     Query(params): Query<SessionParams>,
 ) -> FerrotuneApiResult<impl axum::response::IntoResponse> {
     let session = require_session_id(params.session_id.as_deref())?;
-    let mut songs = vec![];
-    if let Some(context) = autoplay_context(&state, user.user_id, session).await? {
-        let picks = context.picks(&state, user.user_id, session).await?;
-        let items: Vec<_> = picks
-            .into_iter()
-            .enumerate()
-            .map(|(i, song)| (i, song.id.clone(), None, "source", song))
-            .collect();
-        let window = build_window_from_items(
-            &state.database,
-            user.user_id,
-            &items,
-            0,
-            Some(crate::thumbnails::ThumbnailSize::Small),
-        )
-        .await?;
-        songs = window.songs.into_iter().map(|entry| entry.song).collect();
-    }
+    // Compatibility for clients predating inline queue suggestions.
+    let songs = match autoplay_context(&state, user.user_id, session).await? {
+        Some(context) => {
+            preview_songs(
+                &state,
+                user.user_id,
+                session,
+                &context,
+                Some(crate::thumbnails::ThumbnailSize::Small),
+            )
+            .await?
+        }
+        None => vec![],
+    };
     Ok((
         [(axum::http::header::CACHE_CONTROL, "private, no-store")],
         Json(songs),
@@ -214,7 +315,9 @@ pub async fn autoplay(
     {
         return Ok(unchanged());
     }
-    let picks = context.picks(&state, user.user_id, session_id).await?;
+    let picks = context
+        .picks(&state, user.user_id, session_id, false)
+        .await?;
     let count = request.through.len().max(1);
     if picks.len() < count
         || !request
@@ -304,6 +407,7 @@ pub async fn autoplay(
             instance: context.instance,
             total: new_index + 1,
             tail,
+            ranked_at: None,
             remaining: picks.into_iter().skip(count).map(|s| s.id).collect(),
         });
     }

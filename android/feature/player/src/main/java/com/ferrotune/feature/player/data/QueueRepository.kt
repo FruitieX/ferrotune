@@ -24,6 +24,8 @@ data class QueueEntry(
     /** `source` or `upNext` (server `QueueSongEntry.origin`). */
     val origin: String,
     val song: SongResponse,
+    /** Only the last row carries the non-editable tail of its page. */
+    val autoplay: List<SongResponse>? = null,
 )
 
 data class QueueSnapshot(
@@ -58,14 +60,11 @@ class QueueRepository @Inject constructor(
     val historyStart: StateFlow<Int> = _historyStart.asStateFlow()
 
     /** Paged view of the whole queue for the queue sheet. */
-    fun queuePages(sessionId: String): QueuePagingSource =
-        QueuePagingSource(apiProvider, sessionId) { snapshot ->
+    fun queuePages(sessionId: String, includeAutoplay: Boolean = false): QueuePagingSource =
+        QueuePagingSource(apiProvider, sessionId, includeAutoplay = includeAutoplay) { snapshot ->
             _upNextCount.value = snapshot.upNextCount
             _historyStart.value = snapshot.historyStart
         }
-
-    suspend fun autoplayPreview(sessionId: String): List<SongResponse> =
-        apiProvider.requireApi().autoplayPreview(mapOf("sessionId" to sessionId))
 
     suspend fun tools(sessionId: String, query: String, offset: Int): QueueToolsResponse =
         apiProvider.requireApi().queueTools(
@@ -124,6 +123,7 @@ fun GetQueueResponse.toSnapshot(): QueueSnapshot = QueueSnapshot(
     entries = window.songs.map { entry ->
         QueueEntry(
             position = entry.position,
+            autoplay = window.autoplay?.takeIf { entry.position == totalCount - 1 },
             entryId = entry.entryId,
             origin = entry.origin,
             song = FerrotuneJson.decodeFromJsonElement<SongResponse>(entry.song),

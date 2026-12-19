@@ -165,19 +165,64 @@ test("queue options and playback settings share endless autoplay", async ({
   await expect(toggle).not.toBeChecked();
 });
 
+test("retry uses the regular queue page if suggestions are unavailable", async ({
+  authenticatedPage: page,
+}) => {
+  await playFirstSong(page);
+  await waitForPlayerReady(page);
+  await pausePlayback(page);
+  const panel = await openQueuePanel(page);
+  await page.route(
+    /\/api\/queue\?.*includeAutoplay=true/,
+    async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      delete json.window.autoplay;
+      await route.fulfill({ response, json });
+    },
+    { times: 1 },
+  );
+  await panel.getByRole("button", { name: "Queue options" }).click();
+  await page
+    .getByRole("menuitemcheckbox", { name: "Endless autoplay" })
+    .click();
+  const preview = panel.getByRole("region", { name: "Endless autoplay" });
+  await preview.getByRole("button", { name: /Retry/ }).click();
+  await expect(preview.getByRole("listitem").first()).toBeVisible();
+});
+
 test("ten autoplay songs collapse independently of the queue", async ({
   authenticatedPage: page,
 }) => {
   await setServerPreference(page, "endless-autoplay", true);
-  await page.route("**/api/queue/autoplay?*", (route) =>
-    route.fulfill({
-      json: Array.from({ length: 10 }, (_, i) => ({
-        id: "pick-" + i,
-        title: "Suggestion " + i,
-        artist: "Sam",
-        duration: 120,
-      })),
-    }),
+  const reads: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (
+      request.method() === "GET" &&
+      [
+        "/api/queue",
+        "/api/queue/current-window",
+        "/api/queue/autoplay",
+      ].includes(path)
+    )
+      reads.push(path);
+  });
+  await page.route(
+    /\/api\/queue\/(start|current-window)(\?|$)/,
+    async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      if (json.window?.autoplay) {
+        json.window.autoplay = Array.from({ length: 10 }, (_, i) => ({
+          id: "pick-" + i,
+          title: "Suggestion " + i,
+          artist: "Sam",
+          duration: 120,
+        }));
+      }
+      await route.fulfill({ response, json });
+    },
   );
   await page.reload();
   await playFirstSong(page);
@@ -186,6 +231,13 @@ test("ten autoplay songs collapse independently of the queue", async ({
   const panel = await openQueuePanel(page);
   const preview = panel.getByRole("region", { name: "Endless autoplay" });
   await expect(preview.getByRole("listitem")).toHaveCount(10);
+  const before = reads.slice();
+  await panel.getByRole("button", { name: "Close queue" }).click();
+  await expect(panel).not.toBeVisible();
+  await openQueuePanel(page);
+  await expect(preview.getByRole("listitem")).toHaveCount(10);
+  expect(reads).toEqual(before);
+  expect(reads).not.toContain("/api/queue/autoplay");
   const fold = preview.getByRole("button", { name: "Endless autoplay" });
   await fold.click();
   await expect(preview.getByRole("listitem")).toHaveCount(0);
