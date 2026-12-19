@@ -653,7 +653,13 @@ fn collection_song_filter(filter: Option<&str>) -> Option<Condition> {
                     ))))
                     .like(pattern.clone()),
                 )
-                .add(Expr::expr(Func::lower(Expr::col(entity::songs::Column::Genre))).like(pattern))
+                .add(
+                    Expr::expr(Func::lower(Expr::col((
+                        entity::songs::Entity,
+                        entity::songs::Column::Genre,
+                    ))))
+                    .like(pattern),
+                )
         })
 }
 

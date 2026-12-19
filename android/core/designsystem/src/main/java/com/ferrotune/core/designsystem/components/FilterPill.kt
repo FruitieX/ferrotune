@@ -2,6 +2,8 @@ package com.ferrotune.core.designsystem.components
 
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.LaunchedEffect
@@ -57,10 +59,13 @@ fun FilterPill(
     var focused by remember { mutableStateOf(false) }
     val density = LocalDensity.current
     val keyboardHeight = WindowInsets.ime.getBottom(density)
-    // Keep room for results beneath the field as the keyboard opens.
-    LaunchedEffect(focused, keyboardHeight) {
+    // Ask for the visible space below the toolbar, leaving its play buttons
+    // clear of the status bar. Short lists scroll only as far as they can.
+    val available = LocalWindowInfo.current.containerSize.height - keyboardHeight -
+        WindowInsets.statusBars.getTop(density) - with(density) { 32.dp.roundToPx() }
+    LaunchedEffect(focused, keyboardHeight, available) {
         if (focused && keyboardHeight > 0) {
-            requester.bringIntoView(Rect(0f, 0f, 1f, with(density) { 196.dp.toPx() }))
+            requester.bringIntoView(Rect(0f, 0f, 1f, available.coerceAtLeast(1).toFloat()))
         }
     }
     Row(

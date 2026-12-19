@@ -5,11 +5,10 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.recalculateWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
@@ -265,13 +264,10 @@ private fun FerrotuneAppContent(
             if (!state.isOnline) {
                 OfflineBanner { navController.navigate(Routes.DOWNLOADS) { launchSingleTop = true } }
             }
-            // The banner covers the status bar, so screens below it must not pad for it again.
+            // Only the part of the keyboard overlapping this viewport needs padding.
+            // The bottom nav, mini player and optional offline banner are outside it.
             Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .then(
-                        if (state.isOnline) Modifier else Modifier.consumeWindowInsets(WindowInsets.statusBars),
-                    ),
+                modifier = Modifier.weight(1f).fillMaxSize().recalculateWindowInsets(),
             ) {
             NavHost(
                 navController = navController,

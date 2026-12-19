@@ -155,7 +155,7 @@ fun PinnedActionBar(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.background.copy(alpha = 0.92f))
+                .background(MaterialTheme.colorScheme.background)
                 .statusBarsPadding(),
         ) {
             content()

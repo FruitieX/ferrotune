@@ -67,6 +67,29 @@ jsonpath "$.album.id" == "{{album_id}}"
 jsonpath "$.album.name" exists
 jsonpath "$.album.songCount" isInteger
 
+# Filtering joined song/album rows must narrow both the page and its total.
+GET {{base_url}}/api/search?query=First%20Song&songCount=1
+Authorization: Basic {{auth_basic}}
+HTTP 200
+[Captures]
+first_album: jsonpath "$.searchResult.song[0].albumId"
+first_song: jsonpath "$.searchResult.song[0].id"
+
+GET {{base_url}}/api/albums/{{first_album}}/songs?sort=trackNumber&filter=fIrSt
+Authorization: Basic {{auth_basic}}
+HTTP 200
+[Asserts]
+jsonpath "$.total" == 1
+jsonpath "$.songs" count == 1
+jsonpath "$.songs[0].id" == "{{first_song}}"
+
+GET {{base_url}}/api/artists/{{artist_id}}/songs?filter=unmatched-song-title
+Authorization: Basic {{auth_basic}}
+HTTP 200
+[Asserts]
+jsonpath "$.total" == 0
+jsonpath "$.songs" count == 0
+
 # Get nonexistent album
 GET {{base_url}}/api/albums/nonexistent-id
 Authorization: Basic {{auth_basic}}
