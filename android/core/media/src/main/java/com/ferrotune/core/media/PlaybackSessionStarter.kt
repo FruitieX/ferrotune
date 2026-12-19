@@ -45,6 +45,10 @@ data class QueueStartSpec(
     val keepPlaying: Boolean = false,
 )
 
+/** Choosing a track keeps shuffle. Play all and Shuffle explicitly select the order. */
+internal fun QueueStartSpec.withPlaybackOrder(shuffled: Boolean): QueueStartSpec =
+    if (shuffled && startSongId != null && !shuffle) copy(shuffle = true) else this
+
 /**
  * Starts server-side playback sessions for the signed-in account and hands
  * the resulting session to [PlaybackRepository].
@@ -77,14 +81,15 @@ class PlaybackSessionStarter @Inject constructor(
 
     override suspend fun startQueue(spec: QueueStartSpec) {
         explicitStarts++
+        val ordered = spec.withPlaybackOrder(state.value.isShuffled)
         // Before the network round trips: the user may lock the phone while
         // the queue loads, and Android only grants the foreground now. Not
         // while casting: the receiver plays the new queue, not the phone.
         if (!castRoute.isCasting.value) runCatching { repository.holdForegroundForPendingPlayback() }
         if (!connectivity.isOnline.value && !castRoute.isCasting.value) {
-            if (sessionMutex.withLock { startOfflineQueue(spec) }) return
+            if (sessionMutex.withLock { startOfflineQueue(ordered) }) return
         }
-        val queued = if (appliesSearchTermsToQueue()) spec else spec.withoutSearchTerm()
+        val queued = if (appliesSearchTermsToQueue()) ordered else ordered.withoutSearchTerm()
         sessionMutex.withLock { startQueueLocked(queued) }
     }
 

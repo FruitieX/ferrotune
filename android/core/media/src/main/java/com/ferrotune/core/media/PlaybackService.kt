@@ -1956,23 +1956,23 @@ class PlaybackService : MediaSessionService() {
             ownership.claim(apiClient.getClientId(), SystemClock.elapsedRealtime())
             handler.removeCallbacks(inactivityTimeoutRunnable)
         }
-        offlineOrder = OfflineOrder(response, downloads)
+        val initial = OfflineOrder(response, downloads).also { offlineOrder = it }.initial()
         clearPendingNetworkRetry("startOfflinePlayback")
 
         if (playWhenReady) {
             audioFocus.clearAudioOutputLossPause("startOfflinePlayback(playWhenReady=true)")
         }
 
-        queueSourceType = sourceType ?: response.sourceType
-        queueSourceName = response.sourceName
-        queueSourceId = sourceId ?: response.sourceId
-        queueInstanceId = response.instanceId
-        serverTotalCount = response.totalCount
-        serverQueueIndex = response.currentIndex
-        this.isShuffled = response.isShuffled
-        this.repeatMode = response.repeatMode
+        queueSourceType = sourceType ?: initial.sourceType
+        queueSourceName = initial.sourceName
+        queueSourceId = sourceId ?: initial.sourceId
+        queueInstanceId = initial.instanceId
+        serverTotalCount = initial.totalCount
+        serverQueueIndex = initial.currentIndex
+        this.isShuffled = initial.isShuffled
+        this.repeatMode = initial.repeatMode
         player.shuffleModeEnabled = false
-        player.repeatMode = exoRepeatMode(response.repeatMode)
+        player.repeatMode = exoRepeatMode(initial.repeatMode)
         prefetch.reset()
         resetScrobbleState()
 
@@ -1982,8 +1982,8 @@ class PlaybackService : MediaSessionService() {
         handler.post {
             if (!isQueueLoadGenerationCurrent(generation, "startOfflinePlayback")) return@post
             handleQueueWindowResponse(
-                response,
-                response.currentIndex,
+                initial,
+                initial.currentIndex,
                 startPositionMs,
                 playWhenReady,
                 playbackIntentGenerationAtStart,

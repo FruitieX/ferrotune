@@ -90,6 +90,12 @@ class DownloadsViewModelTest {
         val queue = starter.offlineQueues.single()
         assertEquals(listOf("album-1-1", "album-1-2"), queue.window.songs.map { it.song.id })
         assertEquals(1, queue.currentIndex)
+        starter.state.value = starter.state.value.copy(isShuffled = true)
+        viewModel.play("album-1-2")
+        assertEquals(true, starter.offlineQueues.last().isShuffled)
+        assertEquals(1, starter.offlineQueues.last().currentIndex)
+        viewModel.play()
+        assertEquals(false, starter.offlineQueues.last().isShuffled)
     }
 
     @Test

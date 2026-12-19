@@ -27,6 +27,7 @@ fun materializeOfflineQueue(
     sourceType: String,
     sourceId: String?,
     startSongId: String?,
+    shuffle: Boolean = false,
 ): GetQueueResponse {
     val startIndex = startSongId
         ?.let { id -> songs.indexOfFirst { it.songId == id } }
@@ -36,9 +37,11 @@ fun materializeOfflineQueue(
         sourceType = sourceType,
         sourceId = sourceId,
         totalCount = songs.size,
-        currentIndex = startIndex,
+        // Preserve source order for unshuffle. OfflineOrder anchors the
+        // chosen occurrence (or a random one for Shuffle) at the front.
+        currentIndex = if (shuffle && startSongId == null && songs.isNotEmpty()) songs.indices.random() else startIndex,
         positionMs = 0,
-        isShuffled = false,
+        isShuffled = shuffle,
         repeatMode = "off",
         window = QueueWindow(
             offset = 0,
@@ -122,10 +125,10 @@ class RoomOfflineQueueSource internal constructor(
             if (candidates.isNotEmpty() || songIds != null) return null
             val single = repository.playable(songs.filter { it.songId == startSongId })
             if (single.isEmpty()) return null
-            return materializeOfflineQueue(single, "downloads", null, startSongId)
+            return materializeOfflineQueue(single, "downloads", null, startSongId, shuffle)
         }
         if (ready.isEmpty()) return null
-        return materializeOfflineQueue(if (shuffle) ready.shuffled() else ready, sourceType, sourceId, startSongId)
+        return materializeOfflineQueue(ready, sourceType, sourceId, startSongId, shuffle)
     }
 }
 

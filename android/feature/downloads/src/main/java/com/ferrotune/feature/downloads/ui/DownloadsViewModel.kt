@@ -79,10 +79,11 @@ class DownloadsViewModel @Inject constructor(
                 else repository.containerSongs(selected.containerId)
             val songs = rows.matching(query)
             startQueue(
-                if (shuffle) songs.shuffled() else songs,
+                songs,
                 selected?.type ?: "downloads",
                 selected?.containerId?.substringAfter(':'),
                 songId,
+                shuffle || (songId != null && playbackStarter.state.value.isShuffled),
             )
         }
     }
@@ -92,10 +93,11 @@ class DownloadsViewModel @Inject constructor(
         launchPlayback {
             val songs = repository.containerSongs(container.containerId)
             startQueue(
-                if (shuffle) songs.shuffled() else songs,
+                songs,
                 container.type,
                 container.containerId.substringAfter(':'),
                 null,
+                shuffle,
             )
         }
     }
@@ -147,6 +149,7 @@ class DownloadsViewModel @Inject constructor(
         sourceType: String,
         sourceId: String?,
         startSongId: String?,
+        shuffle: Boolean,
     ) {
         val ready = repository.playable(songs)
         if (ready.isEmpty() || (startSongId != null && ready.none { it.songId == startSongId })) {
@@ -154,7 +157,7 @@ class DownloadsViewModel @Inject constructor(
             return
         }
         playbackStarter.startOfflineQueue(
-            materializeOfflineQueue(ready, sourceType, sourceId, startSongId),
+            materializeOfflineQueue(ready, sourceType, sourceId, startSongId, shuffle),
             playWhenReady = true,
         )
     }

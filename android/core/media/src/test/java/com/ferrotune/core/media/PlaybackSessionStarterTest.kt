@@ -16,6 +16,18 @@ import org.junit.Test
 class PlaybackSessionStarterTest {
 
     @Test
+    fun selectedSongKeepsShuffleWhilePlayAllAndShuffleChooseTheOrder() {
+        val row = QueueStartSpec("library", startIndex = 8, startSongId = "selected")
+        val request = buildStartQueueRequest(row.withPlaybackOrder(true), "session", "client")
+        assertTrue(request.shuffle)
+        assertEquals("selected", request.startSongId)
+        assertEquals(8L, request.startIndex)
+        assertFalse(row.withPlaybackOrder(false).shuffle)
+        assertFalse(QueueStartSpec("album").withPlaybackOrder(true).shuffle)
+        assertTrue(QueueStartSpec("playlist", shuffle = true).withPlaybackOrder(false).shuffle)
+    }
+
+    @Test
     fun `search queue request carries filters sort and start song`() {
         val spec = QueueStartSpec(
             sourceType = "library",

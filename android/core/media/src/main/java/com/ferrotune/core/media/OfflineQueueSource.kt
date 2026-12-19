@@ -28,6 +28,9 @@ internal class OfflineOrder(
 ) {
     private var order = original.window.songs.indices.toList()
 
+    fun initial(): GetQueueResponse = if (original.isShuffled && order.isNotEmpty())
+        reorder(true, original.currentIndex, original.repeatMode) else original
+
     fun songIds(): Set<String> = original.window.songs.mapTo(mutableSetOf()) { it.song.id }
 
     fun extend(available: GetQueueResponse, shuffled: Boolean, through: List<String> = emptyList()): GetQueueResponse? {

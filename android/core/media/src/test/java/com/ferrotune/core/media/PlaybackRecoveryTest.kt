@@ -93,8 +93,9 @@ class PlaybackRecoveryTest {
             QueueWindowEntry("entry-$index", index, QueueSong(id, id, "", "", null, null, 10, null, null))
         }
         val order = OfflineOrder(GetQueueResponse(totalCount = 3, currentIndex = 2, positionMs = 0,
-            isShuffled = false, repeatMode = "off", window = QueueWindow(0, entries)))
-        val shuffled = order.reorder(true, 2, "all")
+            isShuffled = true, repeatMode = "all", window = QueueWindow(0, entries)))
+        val shuffled = order.initial()
+        assertTrue(shuffled.isShuffled)
         assertEquals("entry-2", shuffled.window.songs.first().entryId)
         assertEquals(0, shuffled.currentIndex)
         val restored = order.reorder(false, 0, "all")
