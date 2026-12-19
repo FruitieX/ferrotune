@@ -20,7 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
+import com.ferrotune.core.designsystem.components.FerrotuneSnackbarHost
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarResult
 import kotlinx.coroutines.flow.collectLatest
@@ -218,10 +218,10 @@ private fun FerrotuneAppContent(
         }
     }
 
-    val undoHost = remember { SnackbarHostState() }
     LaunchedEffect(viewModel, state.activeAccount?.id) {
         viewModel.queueUndo.collectLatest { edit ->
-            val result = undoHost.showSnackbar(
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val result = snackbarHostState.showSnackbar(
                 message = edit.message,
                 actionLabel = "Undo",
                 duration = SnackbarDuration.Long,
@@ -484,12 +484,6 @@ private fun FerrotuneAppContent(
                     ReviewScreen(onBack = { navController.popBackStack() })
                 }
             }
-            SnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 8.dp),
-            )
             }
             if (showChrome) {
                 PlaybackOwnerStrip()
@@ -514,10 +508,19 @@ private fun FerrotuneAppContent(
             onOpenChange = { nowPlayingOpen = it },
         )
         QueuePanelHost(state = queuePanel)
-        SnackbarHost(
-            hostState = undoHost,
+        val overlayOpen = queuePanel.isOpen || nowPlayingOpen
+        FerrotuneSnackbarHost(
+            hostState = snackbarHostState,
             modifier = Modifier.align(Alignment.BottomCenter)
-                .padding(bottom = if (queuePanel.isOpen || nowPlayingOpen) 48.dp else 164.dp),
+                .padding(
+                    start = 12.dp,
+                    end = if (overlayOpen) 12.dp else 60.dp, // Keep the feedback button clear.
+                    bottom = when {
+                        overlayOpen -> 48.dp
+                        showChrome -> 164.dp
+                        else -> 32.dp
+                    },
+                ),
         )
         // Above the bottom navigation and mini player, clear of the mini
         // player's waveform scrubber, where it stays out of the way.
