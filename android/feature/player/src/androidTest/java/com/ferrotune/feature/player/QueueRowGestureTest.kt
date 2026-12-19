@@ -6,9 +6,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
@@ -33,9 +35,10 @@ class QueueRowGestureTest {
     private var movedSlots = 0
     private var movedFrom = -1L
     private var removes = 0
+    private val removing = mutableStateOf(false)
     private val position = mutableLongStateOf(0)
 
-    private fun showRow() {
+    private fun showRow(acceptRemoval: Boolean = true) {
         compose.activityRule.scenario.onActivity { activity ->
             activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
@@ -55,7 +58,11 @@ class QueueRowGestureTest {
                         onPlay = { plays++ },
                         onLongPress = { menus++ },
                         onMove = { movedSlots = it; movedFrom = rowPosition },
-                        onRemove = { removes++ },
+                        onRemove = {
+                            removes++
+                            removing.value = acceptRemoval
+                        },
+                        removing = removing.value,
                     )
                 }
             }
@@ -130,11 +137,24 @@ class QueueRowGestureTest {
     @Test fun swipeLeftRemovesTheRow() {
         showRow()
         compose.onNodeWithText("Test song").performTouchInput { swipeLeft() }
-        compose.waitUntil(timeoutMillis = 2_000) { removes == 1 }
+        // The server can still be working. No page refresh or timeout is needed.
+        compose.waitForIdle()
+        assertEquals(1, removes)
+        compose.onNodeWithText("Test song").assertDoesNotExist()
+        compose.runOnIdle { removing.value = false }
+        compose.onNodeWithTag(PLAY_ZONE_TAG).performClick()
         compose.runOnIdle {
-            assertEquals(0, plays)
+            assertEquals(1, plays)
             assertEquals(0, menus)
         }
+    }
+
+    @Test fun immediatelyRejectedSwipeReturnsToItsSlot() {
+        showRow(acceptRemoval = false)
+        compose.onNodeWithText("Test song").performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+        assertEquals(1, removes)
+        compose.onNodeWithTag(PLAY_ZONE_TAG).assertIsDisplayed()
     }
 
     @Test fun shortOrRightSwipesKeepTheRow() {

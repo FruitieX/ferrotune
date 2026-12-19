@@ -8,7 +8,14 @@ import com.ferrotune.core.designsystem.components.reorderAutoScrollSpeed
 import androidx.activity.compose.BackHandler
 import androidx.paging.LoadState
 import androidx.compose.material.icons.filled.DownloadDone
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.mutableStateMapOf
+import kotlinx.coroutines.Job
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -269,6 +276,18 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
     val available by viewModel.available.collectAsStateWithLifecycle()
     val player by playerViewModel.uiState.collectAsStateWithLifecycle()
     val entries = viewModel.entries.collectAsLazyPagingItems()
+    // Leave paging indices untouched until the authoritative page replaces
+    // them. Stable entry IDs distinguish multiple copies of the same song.
+    val removing = remember(state.sessionId) { mutableStateMapOf<String, Int>() }
+    LaunchedEffect(entries.itemSnapshotList) {
+        removing.entries.removeAll { (id, index) ->
+            index !in 0 until entries.itemCount || entries.peek(index)?.entryId != id
+        }
+    }
+    fun removeRow(entry: QueueEntry) {
+        if (removing.put(entry.entryId, entry.position.toInt()) != null) return
+        viewModel.remove(entry) { removing.remove(entry.entryId) }
+    }
     val listState = rememberLazyListState()
     val reorder = remember { ListReorderState<QueueEntry>() }
     val scope = rememberCoroutineScope()
@@ -551,7 +570,8 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
                                             viewModel.moveTo(entry, entry.position + slots)
                                         }
                                     },
-                                    onRemove = if (isCurrent) null else ({ viewModel.remove(entry) }),
+                                    removing = entry.entryId in removing,
+                                    onRemove = if (isCurrent) null else ({ removeRow(entry) }),
                                 )
                             }
                         }
@@ -706,7 +726,7 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
                             moveEntry = entry
                         },
                         MediaAction("Remove from queue", Icons.Filled.Delete, destructive = true) {
-                            viewModel.remove(entry)
+                            removeRow(entry)
                         },
                     )
                 }
@@ -1022,6 +1042,7 @@ internal fun QueueRow(
     onMove: (Int) -> Unit,
     /** Swiping the row left removes it; null disables the swipe. */
     onRemove: (() -> Unit)? = null,
+    removing: Boolean = false,
     reorderState: ListReorderState<QueueEntry>? = null,
     preview: ReorderPreview? = reorderState?.preview,
     queueSize: Int = Int.MAX_VALUE,
@@ -1053,7 +1074,11 @@ internal fun QueueRow(
     val move by rememberUpdatedState(onMove)
     val remove by rememberUpdatedState(onRemove ?: {})
     // Swipe-to-remove offset (px, ≤ 0).
-    val swipe = remember(entry.entryId) { Animatable(0f) }
+    val swipe = remember(entry.entryId) { mutableFloatStateOf(0f) }
+    val swiping by remember(swipe) { derivedStateOf { swipe.floatValue < 0f } }
+    LaunchedEffect(removing) {
+        if (!removing) swipe.floatValue = 0f
+    }
     // Keep the held row composed while edge scrolling carries its slot off screen,
     // or the drag gesture would be cancelled.
     val pinnable = LocalPinnableContainer.current
@@ -1070,7 +1095,10 @@ internal fun QueueRow(
         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
         onPlay()
     }
-    Column(
+    AnimatedVisibility(
+        visible = !removing,
+        enter = fadeIn(tween(110)),
+        exit = shrinkVertically(tween(160), shrinkTowards = Alignment.Top) + fadeOut(tween(110)),
         modifier = modifier
             .fillMaxWidth()
             .zIndex(if (dragging) 1f else 0f)
@@ -1088,9 +1116,9 @@ internal fun QueueRow(
                 .fillMaxWidth()
                 .height(QueueRowHeight)
                 .onGloballyPositioned { rowCoordinates = it }
-                .then(if (onRemove != null && !floating) Modifier.swipeToRemove(swipe) { remove() } else Modifier),
+                .then(if (onRemove != null && !floating && !removing) Modifier.swipeToRemove(swipe) { remove() } else Modifier),
         ) {
-        if (swipe.value < 0f) {
+        if (swiping) {
             Box(
                 modifier = Modifier
                     .matchParentSize()
@@ -1119,7 +1147,7 @@ internal fun QueueRow(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    translationX = swipe.value
+                    translationX = swipe.floatValue
                     shadowElevation = if (floating) 8.dp.toPx() else 0f
                 }
                 .drawBehind {
@@ -1136,7 +1164,7 @@ internal fun QueueRow(
                         floating -> colors.surfaceContainerHigh
                         isCurrent -> colors.primary.copy(alpha = 0.1f)
                         inUpNext -> upNextTint
-                        swipe.value < 0f -> colors.background
+                        swiping -> colors.background
                         else -> Color.Transparent
                     },
                     rowShape,
@@ -1247,7 +1275,7 @@ internal fun QueueRow(
                     .padding(12.dp),
             )
         }
-    }
+        }
     }
 }
 
@@ -1289,18 +1317,20 @@ private fun MoveToPositionDialog(
 
 /**
  * Swipe left to remove: past 40% of the width, or with a fast flick, the row
- * slides out and [onRemove] runs; otherwise it springs back. A rightward drag
+ * collapses while [onRemove] runs, otherwise it springs back. A rightward drag
  * is left unconsumed so the panel's swipe-to-close still works over rows.
  */
-private fun Modifier.swipeToRemove(offset: Animatable<Float, *>, onRemove: () -> Unit): Modifier =
+private fun Modifier.swipeToRemove(offset: MutableFloatState, onRemove: () -> Unit): Modifier =
     pointerInput(offset) {
         val flingPx = 1_200.dp.toPx()
         coroutineScope {
+            var settle: Job? = null
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 var claimed = false
                 val start = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
-                    if (over < 0f || offset.value < 0f) {
+                    if (over < 0f || offset.floatValue < 0f) {
+                        settle?.cancel()
                         change.consume()
                         claimed = true
                     }
@@ -1311,23 +1341,21 @@ private fun Modifier.swipeToRemove(offset: Animatable<Float, *>, onRemove: () ->
                 velocity.addPosition(start.uptimeMillis, start.position)
                 val completed = horizontalDrag(start.id) { change ->
                     velocity.addPosition(change.uptimeMillis, change.position)
-                    val next = (offset.value + change.positionChange().x).coerceIn(-width, 0f)
-                    launch { offset.snapTo(next) }
+                    val next = (offset.floatValue + change.positionChange().x).coerceIn(-width, 0f)
+                    offset.floatValue = next
                     change.consume()
                 }
                 val flung = velocity.calculateVelocity().x < -flingPx
-                launch {
-                    if (completed && (offset.value < -width * 0.4f || flung)) {
-                        offset.animateTo(-width, tween(160))
-                        onRemove()
-                        // Still here after a while: the removal failed.
-                        delay(4_000)
-                        offset.snapTo(0f)
-                    } else {
-                        offset.animateTo(0f, spring())
+                if (completed && (offset.floatValue < -width * 0.4f || flung)) {
+                    onRemove()
+                }
+                // A collapsing row disposes this gesture and cancels the spring.
+                // If removal failed before the next frame, still reset the offset.
+                settle = launch {
+                    animate(offset.floatValue, 0f, animationSpec = spring()) { value, _ ->
+                        offset.floatValue = value.coerceAtMost(0f)
                     }
                 }
             }
         }
     }
-

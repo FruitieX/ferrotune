@@ -178,12 +178,20 @@ pub(super) fn shuffle_json(indices: &[usize]) -> FerrotuneApiResult<String> {
         .map_err(|e| FerrotuneApiError(Error::Internal(format!("Failed to serialize JSON: {e}"))))
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoveParams {
+    session_id: Option<String>,
+    /// Reject a stale positional delete if another edit shifted this row.
+    entry_id: Option<String>,
+}
+
 /// DELETE /api/queue/{position} - Remove a song from the queue
 pub async fn remove_from_queue(
     user: FerrotuneAuthenticatedUser,
     State(state): State<Arc<AppState>>,
     Path(position): Path<usize>,
-    Query(params): Query<SessionParams>,
+    Query(params): Query<RemoveParams>,
 ) -> FerrotuneApiResult<Json<QueueSuccessResponse>> {
     let session_id = require_session_id(params.session_id.as_deref())?;
     let mut edit = state
@@ -202,6 +210,43 @@ pub async fn remove_from_queue(
     let item = layout
         .display_item_at(position, source_total, current_source_index)
         .ok_or_else(|| Error::NotFound("Position not found in queue".to_string()))?;
+
+    if let Some(expected) = params.entry_id.as_deref() {
+        let actual = match item {
+            QueueDisplayItem::UpNext(index) => layout.row(index).map(|row| row.entry_id.clone()),
+            QueueDisplayItem::Source(index) => {
+                if let Some(list) = live.as_mut() {
+                    list.range(&state.database, &queue, user.user_id, index, 1)
+                        .await?
+                        .first()
+                        .map(|entry| format!("live-{}", entry.key))
+                } else {
+                    let stored = if queue.is_shuffled {
+                        queue_shuffle_indices(&queue, source_total)
+                            .get(index)
+                            .copied()
+                            .ok_or_else(|| Error::NotFound("Position not found in queue".into()))?
+                    } else {
+                        index
+                    };
+                    repo::queue::get_queue_entries_at_positions_by_session(
+                        &state.database,
+                        session_id,
+                        &[stored],
+                    )
+                    .await?
+                    .into_iter()
+                    .next()
+                    .map(|entry| entry.entry_id)
+                }
+            }
+        };
+        if actual.as_deref() != Some(expected) {
+            return Err(FerrotuneApiError(Error::InvalidRequest(
+                "Queue changed before removal".into(),
+            )));
+        }
+    }
 
     let mut new_source_total = source_total;
     let mut new_source_index = current_source_index;

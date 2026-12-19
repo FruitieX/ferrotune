@@ -173,6 +173,15 @@ class QueueSheetViewModelTest {
     }
 
     @Test
+    fun rejectedRemovalRestoresTheRowWithoutWaitingForATimer() {
+        val api = FakeQueueApi().apply { rejectRemoval = true }
+        val model = viewModel(api)
+        var restored = false
+        model.remove(entry(2)) { restored = true }
+        assertTrue(restored)
+    }
+
+    @Test
     fun `remove, clear, and move go through the API for the session`() {
         val api = FakeQueueApi()
         val starter = starter()

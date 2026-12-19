@@ -29,7 +29,18 @@ Content-Type: application/json
 {"sessionId":"{{session}}","songIds":["{{c}}"],"position":"next"}
 HTTP 200
 
-DELETE {{base_url}}/api/queue/2?sessionId={{session}}
+GET {{base_url}}/api/queue?sessionId={{session}}
+Authorization: Basic {{auth_basic}}
+HTTP 200
+[Captures]
+targetEntry: jsonpath "$.window.songs[2].entryId"
+
+# A stale swipe must not remove the Up Next song now at that position.
+DELETE {{base_url}}/api/queue/1?sessionId={{session}}&entryId={{targetEntry}}
+Authorization: Basic {{auth_basic}}
+HTTP 400
+
+DELETE {{base_url}}/api/queue/2?sessionId={{session}}&entryId={{targetEntry}}
 Authorization: Basic {{auth_basic}}
 HTTP 200
 [Captures]
@@ -238,3 +249,27 @@ jsonpath "$.isShuffled" == true
 jsonpath "$.source.instanceId" == "{{instance}}"
 jsonpath "$.window.songs[0].song.id" == "{{first}}"
 jsonpath "$.window.songs[1].song.id" == "{{second}}"
+
+# A swipe from a shuffled live list checks the display key before materialization.
+GET {{base_url}}/api/queue?sessionId={{session}}
+Authorization: Basic {{auth_basic}}
+HTTP 200
+[Captures]
+liveEntry: jsonpath "$.window.songs[1].entryId"
+
+DELETE {{base_url}}/api/queue/1?sessionId={{session}}&entryId={{liveEntry}}
+Authorization: Basic {{auth_basic}}
+HTTP 200
+
+GET {{base_url}}/api/queue?sessionId={{session}}
+Authorization: Basic {{auth_basic}}
+HTTP 200
+[Captures]
+storedEntry: jsonpath "$.window.songs[1].entryId"
+[Asserts]
+jsonpath "$.window.songs[0].song.id" == "{{first}}"
+jsonpath "$.window.songs[*].song.id" not contains "{{second}}"
+
+DELETE {{base_url}}/api/queue/1?sessionId={{session}}&entryId={{storedEntry}}
+Authorization: Basic {{auth_basic}}
+HTTP 200

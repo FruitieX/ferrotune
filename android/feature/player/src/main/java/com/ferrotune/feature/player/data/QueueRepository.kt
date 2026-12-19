@@ -76,11 +76,11 @@ class QueueRepository @Inject constructor(
             mapOf("sessionId" to sessionId, "name" to name.trim(), "scope" to scope),
         ).matchedCount
 
-    suspend fun removeEntry(sessionId: String, position: Long): String? =
+    suspend fun removeEntry(sessionId: String, position: Long, entryId: String): String? =
         apiProvider.requireApi().removeFromQueue(
             position,
-            SessionParams(sessionId = sessionId).toQueryMap(),
-        ).undoToken
+            mapOf("sessionId" to sessionId, "entryId" to entryId),
+        ).also { check(it.success) { "Queue changed" } }.undoToken
 
     suspend fun clear(sessionId: String): String? =
         apiProvider.requireApi().clearQueue(SessionParams(sessionId = sessionId).toQueryMap()).undoToken

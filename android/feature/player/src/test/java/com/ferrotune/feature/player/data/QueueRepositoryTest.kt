@@ -76,13 +76,14 @@ class QueueRepositoryTest {
         val api = FakeQueueApi()
         val repository = QueueRepository(FakeApiProvider(api))
 
-        repository.removeEntry("session-1", 4)
+        repository.removeEntry("session-1", 4, "entry-4")
         repository.clear("session-1")
         repository.moveEntry("session-1", 4, 2)
         repository.setShuffled("session-1", true)
         repository.setRepeatMode("session-1", "all")
 
         assertEquals(4L, api.removedPosition)
+        assertEquals("entry-4", api.removeParams?.get("entryId"))
         assertEquals("session-1", api.removeParams?.get("sessionId"))
         assertTrue(api.cleared)
         assertEquals(MoveInQueueRequest("session-1", 4, 2), api.moveRequest)

@@ -24,6 +24,7 @@ internal class FakeQueueApi : FakeFerrotuneApi() {
 
     var queueParams: Map<String, String>? = null
     var queueHandler: (suspend (Map<String, String>) -> GetQueueResponse)? = null
+    var rejectRemoval = false
     var removedPosition: Long? = null
     var removeParams: Map<String, String>? = null
     var cleared = false
@@ -42,6 +43,7 @@ internal class FakeQueueApi : FakeFerrotuneApi() {
         position: Long,
         params: Map<String, String>,
     ): QueueSuccessResponse {
+        check(!rejectRemoval) { "Queue changed" }
         removedPosition = position
         removeParams = params
         return QueueSuccessResponse(success = true, undoToken = "remove-token")

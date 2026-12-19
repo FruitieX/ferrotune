@@ -217,8 +217,10 @@ class QueueSheetViewModel @Inject constructor(
         }
     }
 
-    fun remove(entry: QueueEntry) {
-        mutate("Couldn't remove from queue", success = "Removed from queue") { session -> queueRepository.removeEntry(session, entry.position) }
+    fun remove(entry: QueueEntry, rollback: () -> Unit = {}) {
+        mutate("Couldn't remove from queue", success = "Removed from queue", rollback = rollback) { session ->
+            queueRepository.removeEntry(session, entry.position, entry.entryId)
+        }
     }
 
     fun clear() {
@@ -254,9 +256,10 @@ class QueueSheetViewModel @Inject constructor(
         failure: String,
         success: String? = null,
         refreshInPlace: Boolean = false,
+        rollback: () -> Unit = {},
         block: suspend (String) -> String?,
     ) {
-        val session = uiState.value.sessionId ?: playbackStarter.state.value.sessionId ?: return
+        val session = uiState.value.sessionId ?: playbackStarter.state.value.sessionId ?: return rollback()
         viewModelScope.launch {
             runCatching { block(session) }
                 .onSuccess { token ->
@@ -270,7 +273,10 @@ class QueueSheetViewModel @Inject constructor(
                     // after a move must play the new next track.
                     runCatching { playbackStarter.refreshQueue() }
                 }
-                .onFailure { messages.failure(failure, it) }
+                .onFailure {
+                    rollback()
+                    messages.failure(failure, it)
+                }
         }
     }
 }
