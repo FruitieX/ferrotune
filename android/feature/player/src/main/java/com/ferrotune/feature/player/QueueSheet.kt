@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -383,7 +384,9 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
             reorder.cancel()
         }
     }
-    BackHandler { close() }
+    val searchSession = state.sessionId?.takeIf { entries.itemCount > 0 }
+    var search by remember(searchSession) { mutableStateOf<String?>(null) }
+    BackHandler { if (search != null) search = null else close() }
 
     // Expanding the songs before the playing track shows the last few of them.
     LaunchedEffect(historyExpanded) {
@@ -413,9 +416,26 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
                     modifier = Modifier
                         .fillMaxSize()
                         .statusBarsPadding()
-                        .navigationBarsPadding(),
+                        .navigationBarsPadding()
+                        .imePadding(),
                 ) {
-                    QueueHeader(
+                    val query = search
+                    if (query != null && searchSession != null) {
+                        QueueSearchBar(query, onChange = { search = it }, onClose = { search = null })
+                        if (query.isNotBlank()) {
+                            androidx.compose.runtime.key(searchSession, query.trim(), entries.itemCount, state.sourceId, state.isShuffled, state.upNextCount) {
+                                QueueSearchResults(
+                                    query = query.trim(),
+                                    load = { text, offset -> viewModel.tools(searchSession, text, offset) },
+                                    onPlay = { position ->
+                                        viewModel.jumpTo(position)
+                                        search = null
+                                    },
+                                )
+                            }
+                            return@Column
+                        }
+                    } else QueueHeader(
                         dropLabel = preview?.takeUnless { it.settled }?.let {
                             queueDropLabel(it.from, it.target, state.currentIndex, state.upNextCount)
                         },
@@ -423,7 +443,7 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
                         tools = {
                             state.sessionId?.takeIf { entries.itemCount > 0 }?.let { session ->
                                 androidx.compose.runtime.key(session) {
-                                    QueueToolsBar(session, entries.itemCount, state, viewModel, playerViewModel)
+                                    QueueToolsBar(session, entries.itemCount, state, viewModel, playerViewModel) { search = "" }
                                 }
                             }
                         },

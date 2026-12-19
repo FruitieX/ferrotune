@@ -6,9 +6,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.paging.LoadState
+import androidx.paging.Pager
+import androidx.paging.PagingConfig
+import androidx.paging.compose.collectAsLazyPagingItems
+import com.ferrotune.core.designsystem.components.FilterPill
+import com.ferrotune.core.network.generated.QueueMatch
+import com.ferrotune.core.network.paging.OffsetPagingSource
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -31,8 +40,8 @@ internal fun QueueToolsBar(
     state: QueueSheetUiState,
     viewModel: QueueSheetViewModel,
     player: PlayerViewModel,
+    onSearch: () -> Unit,
 ) {
-    var search by remember { mutableStateOf(false) }
     var totals by remember { mutableStateOf<QueueToolsResponse?>(null) }
     LaunchedEffect(session, count, state.currentIndex, state.upNextCount, state.track?.id, state.isShuffled) {
         totals = null
@@ -51,12 +60,7 @@ internal fun QueueToolsBar(
         Column(Modifier.weight(1f)) {
             totals?.let { QueueTime(it, player, state.repeatMode == "off") }
         }
-        IconButton(onClick = { search = true }) { Icon(Icons.Default.Search, "Search queue") }
-    }
-    if (search) {
-        key(count, state.sourceId, state.isShuffled) {
-            SearchQueue(session, viewModel) { search = false }
-        }
+        IconButton(onClick = onSearch) { Icon(Icons.Default.Search, "Search queue") }
     }
 }
 
@@ -78,75 +82,68 @@ private fun QueueTime(totals: QueueToolsResponse, player: PlayerViewModel, showF
 }
 
 @Composable
-private fun SearchQueue(session: String, viewModel: QueueSheetViewModel, close: () -> Unit) {
-    var text by remember { mutableStateOf("") }
-    var offset by remember { mutableIntStateOf(0) }
-    var results by remember(text, offset) { mutableStateOf<QueueToolsResponse?>(null) }
-    var failed by remember(text, offset) { mutableStateOf(false) }
-    var retry by remember { mutableIntStateOf(0) }
-    LaunchedEffect(session, text, offset, retry) {
-        if (text.isBlank()) return@LaunchedEffect
-        failed = false
-        delay(250)
-        try {
-            results = viewModel.tools(session, text.trim(), offset)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            failed = true
-        }
+internal fun QueueSearchBar(query: String, onChange: (String) -> Unit, onClose: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    Row(
+        Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Close queue search") }
+        FilterPill(query, onChange, Modifier.weight(1f).focusRequester(focus), "Title, artist or album")
     }
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text("Search queue") },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it; offset = 0 },
-                    label = { Text("Title, artist or album") },
-                    singleLine = true,
-                )
-                when {
-                    failed -> TextButton(onClick = { retry++ }) { Text("Search failed. Retry") }
-                    text.isNotBlank() && results == null -> Text("Searching…")
-                }
-                results?.let { page ->
-                    if (page.matchCount == 0L) Text("No matching tracks")
-                    key(offset) {
-                        LazyColumn(Modifier.heightIn(max = 280.dp)) {
-                            items(page.matches, key = { it.position }) { match ->
-                                Row(
-                                    Modifier.fillMaxWidth().clickable {
-                                        viewModel.jumpTo(match.position.toInt())
-                                        close()
-                                    }.padding(vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(Icons.Default.PlayArrow, "Play")
-                                    Text("${match.position + 1}", Modifier.padding(horizontal = 8.dp))
-                                    Column {
-                                        Text(match.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(listOfNotNull(match.artist, match.album).joinToString(" · "),
-                                            style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    val end = offset + page.matches.size
-                    if (offset > 0 || end < page.matchCount) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(enabled = offset > 0, onClick = { offset = (offset - 25).coerceAtLeast(0) }) { Text("Previous") }
-                            Text("$end of ${page.matchCount}")
-                            TextButton(enabled = end < page.matchCount, onClick = { offset = end }) { Text("Next") }
-                        }
-                    }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+}
+
+@Composable
+internal fun QueueSearchResults(
+    query: String,
+    load: suspend (String, Int) -> QueueToolsResponse,
+    onPlay: (Int) -> Unit,
+) {
+    val pager = remember(query) {
+        Pager(PagingConfig(pageSize = 25, enablePlaceholders = false)) {
+            object : OffsetPagingSource<QueueMatch>() {
+                override val pageSize = 25 // /queue/tools returns at most 25 matches.
+                override suspend fun loadPage(offset: Int, count: Int): PageResult<QueueMatch> {
+                    if (offset == 0) delay(250)
+                    val page = load(query, offset)
+                    return PageResult(page.matches, page.matchCount)
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = close) { Text("Close") } },
-    )
+        }
+    }
+    val matches = pager.flow.collectAsLazyPagingItems()
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp)) {
+        items(matches.itemCount) { index ->
+            val match = matches[index] ?: return@items
+            Row(
+                Modifier.fillMaxWidth().clickable { onPlay(match.position.toInt()) }.padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Default.PlayArrow, "Play")
+                Text("${match.position + 1}", Modifier.padding(horizontal = 8.dp))
+                Column {
+                    Text(match.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        listOfNotNull(match.artist, match.album).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        item {
+            when {
+                matches.loadState.refresh is LoadState.Error || matches.loadState.append is LoadState.Error ->
+                    TextButton(onClick = matches::retry) { Text("Search failed. Retry") }
+                matches.loadState.refresh is LoadState.Loading || matches.loadState.append is LoadState.Loading ->
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                matches.itemCount == 0 -> Text("No matching tracks", Modifier.padding(vertical = 12.dp))
+            }
+        }
+    }
 }
 
 @Composable
