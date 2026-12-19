@@ -26,6 +26,10 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lyrics
+import androidx.compose.material.icons.filled.Timer
+import com.ferrotune.core.designsystem.components.MediaActionRow
+import com.ferrotune.core.designsystem.components.MediaActionSeparator
+import com.ferrotune.core.media.SleepTimer
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Pause
@@ -40,7 +44,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -106,6 +109,16 @@ fun NowPlayingScreen(
     val track = state.track
     var showLyrics by remember { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
+    var showTimer by remember { mutableStateOf(false) }
+    if (showTimer) {
+        SleepTimerDialog(
+            timer = viewModel.sleepTimer.collectAsStateWithLifecycle().value,
+            remotePlayback = state.remotePlayback,
+            hasAlbum = track?.albumId != null,
+            onChoose = viewModel::setSleepTimer,
+            onDismiss = { showTimer = false },
+        )
+    }
     if (showInfo) {
         PlaybackInfoDialog(viewModel, track?.id, state.remotePlayback || state.cast.isConnected) { showInfo = false }
     }
@@ -132,7 +145,6 @@ fun NowPlayingScreen(
                         sourceType = state.sourceType,
                         castDevice = state.cast.deviceName.takeIf { state.cast.isConnected },
                         onClose = onBack,
-                        onInfo = { showInfo = true },
                         onMore = { track?.let { songMenu.open(it.toMenuTarget()) } },
                     )
                     if (showLyrics && track != null) {
@@ -204,14 +216,6 @@ fun NowPlayingScreen(
                             CastRouteButton()
                         }
                         Spacer(Modifier.weight(1f))
-                        IconToggleButton(
-                            checked = showLyrics,
-                            onCheckedChange = { showLyrics = it },
-                            enabled = track != null,
-                        ) {
-                            Icon(Icons.Filled.Lyrics, contentDescription = "Lyrics")
-                        }
-                        SleepTimerButton(viewModel, state)
                         // Web shadcn `outline` button: foreground text on an `--input` border and fill.
                         val input = MaterialTheme.colorScheme.outlineVariant
                         OutlinedButton(
@@ -235,10 +239,36 @@ fun NowPlayingScreen(
             }
         }
 
-        SongMenuSheet(state = songMenu)
+        SongMenuSheet(
+            state = songMenu,
+            headerContent = {
+                NowPlayingMenuItems(
+                    lyricsVisible = showLyrics,
+                    timer = viewModel.sleepTimer.collectAsStateWithLifecycle().value,
+                    onLyrics = { showLyrics = !showLyrics },
+                    onTimer = { showTimer = true },
+                    onInfo = { showInfo = true },
+                )
+            },
+        )
     }
 }
 
+@Composable
+internal fun NowPlayingMenuItems(
+    lyricsVisible: Boolean,
+    timer: SleepTimer?,
+    onLyrics: () -> Unit,
+    onTimer: () -> Unit,
+    onInfo: () -> Unit,
+) {
+    MediaActionRow(Icons.Filled.Lyrics, if (lyricsVisible) "Hide lyrics" else "Lyrics", onLyrics)
+    MediaActionRow(Icons.Filled.Timer, "Sleep timer", onTimer) {
+        if (timer != null) Text(sleepTimerLabel(timer), style = MaterialTheme.typography.bodySmall)
+    }
+    MediaActionRow(Icons.Filled.Info, "Playback information", onInfo)
+    MediaActionSeparator()
+}
 
 internal fun TrackInfo.toMenuTarget() = SongMenuTarget(
     id = id,
@@ -284,7 +314,6 @@ private fun Header(
     sourceType: String?,
     castDevice: String?,
     onClose: () -> Unit,
-    onInfo: () -> Unit,
     onMore: () -> Unit,
 ) {
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -314,9 +343,6 @@ private fun Header(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-        }
-        IconButton(onClick = onInfo) {
-            Icon(Icons.Filled.Info, contentDescription = "Playback information")
         }
         IconButton(onClick = onMore) {
             Icon(Icons.Filled.MoreHoriz, contentDescription = "More options")

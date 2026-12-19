@@ -261,6 +261,7 @@ fun SongMenuSheet(
     state: SongMenuState,
     onPlay: ((SongMenuTarget) -> Unit)? = null,
     onStartSelection: ((SongMenuTarget) -> Unit)? = null,
+    headerContent: (@Composable () -> Unit)? = null,
     extraActions: (SongMenuTarget) -> List<MediaAction> = { emptyList() },
     viewModel: SongActionsViewModel = hiltViewModel(),
 ) {
@@ -276,6 +277,7 @@ fun SongMenuSheet(
         subtitle = listOfNotNull(target.artist, target.album).joinToString(" • "),
         coverModel = target.coverModel,
         seed = target.album ?: target.title,
+        headerContent = headerContent,
         actions = buildList {
             add(
                 MediaAction(label = "Play", icon = Icons.Filled.PlayArrow) {
