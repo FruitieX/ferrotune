@@ -17,9 +17,8 @@ import {
 } from "./seeking-control";
 import {
   activeIndex,
-  getTrackReplayGain,
+  applyTrackGain,
   resumeAudioContext,
-  setReplayGain,
   getActiveAudio,
   getInactiveAudio,
   invalidatePreBuffer,
@@ -284,29 +283,11 @@ export function loadTrackWeb(
 
   // Save previous track ID before overwriting
   const previousLoadedTrackId = currentLoadedTrackId;
-  setCurrentLoadedTrackId(currentSong.id);
-
   // Invalidate any pre-buffer since we're loading a new track explicitly
   invalidatePreBuffer();
 
   // Resume AudioContext if suspended (required after user interaction)
   resumeAudioContext();
-
-  // Apply client-side ReplayGain on the active element
-  if (replayGainMode !== "disabled") {
-    const trackGain = getTrackReplayGain(currentSong, replayGainMode);
-    const totalGain = trackGain + replayGainOffset;
-    console.debug(
-      `[Audio] Applying ReplayGain: track=${trackGain.toFixed(2)} dB, offset=${replayGainOffset.toFixed(2)} dB, total=${totalGain.toFixed(2)} dB`,
-    );
-    setReplayGain(totalGain, activeIndex);
-  } else {
-    const activeNode = getGainNode(activeIndex);
-    if (activeNode) {
-      console.debug("[Audio] ReplayGain disabled, setting gain to unity");
-      activeNode.gain.value = 1;
-    }
-  }
 
   // Ensure inactive element gain is 0
   const inactiveIdx = activeIndex === 0 ? 1 : 0;
@@ -325,11 +306,29 @@ export function loadTrackWeb(
     : 0;
   const wasPlaying = isTranscodingSettingsChange && !audio.paused;
 
-  // Stop current playback
+  // A GainNode belongs to the audio element, so changing it before replacing
+  // the source would apply the incoming gain to the outgoing song.
   audio.pause();
-
-  // Reset stream time offset (no seeking when loading fresh track)
   setCurrentStreamTimeOffset(0);
+  let initialUrl = streamUrl;
+  if (
+    resumePositionSec > 0 &&
+    transcodingEnabled &&
+    (isRestoringQueue || !isTranscodingSettingsChange || savedPosition <= 0)
+  ) {
+    const offsetUrl = client.getStreamUrl(currentSong.id, {
+      maxBitRate: transcodingBitrate,
+      format: "opus",
+      timeOffset: resumePositionSec,
+    });
+    if (offsetUrl) {
+      initialUrl = offsetUrl;
+      setCurrentStreamTimeOffset(resumePositionSec);
+    }
+  }
+  audio.src = initialUrl;
+  setCurrentLoadedTrackId(currentSong.id);
+  applyTrackGain(currentSong, replayGainMode, replayGainOffset);
 
   if (isRestoringQueue) {
     // During restore: load the track but don't play, set to paused state
@@ -339,28 +338,15 @@ export function loadTrackWeb(
     setters.setBuffered(0);
     setters.setDuration(currentSong.duration || 0);
 
-    if (resumePositionSec > 0 && transcodingEnabled) {
-      setCurrentStreamTimeOffset(resumePositionSec);
-      const offsetUrl = getClient()?.getStreamUrl(currentSong.id, {
-        maxBitRate: transcodingBitrate,
-        format: "opus",
-        timeOffset: resumePositionSec,
-      });
-      audio.src = offsetUrl ?? streamUrl;
-      audio.load();
-    } else if (resumePositionSec > 0) {
-      audio.src = streamUrl;
+    if (resumePositionSec > 0 && !transcodingEnabled) {
       const handleCanPlayForRestore = () => {
         audio.removeEventListener("canplay", handleCanPlayForRestore);
         if (!loadStillCurrent()) return;
         audio.currentTime = resumePositionSec;
       };
       audio.addEventListener("canplay", handleCanPlayForRestore);
-      audio.load();
-    } else {
-      audio.src = streamUrl;
-      audio.load();
     }
+    audio.load();
   } else if (isTranscodingSettingsChange && savedPosition > 0) {
     console.debug(
       `[Audio] Transcoding settings changed, resuming from ${savedPosition.toFixed(1)}s`,
@@ -402,12 +388,10 @@ export function loadTrackWeb(
       }
       setIsLoadingNewTrack(false);
     };
-    audio.src = streamUrl;
     audio.addEventListener("canplay", handleCanPlayForSeek);
     audio.load();
   } else {
     // Normal playback: load and play
-    audio.src = streamUrl;
     setIsLoadingNewTrack(true);
     setters.setPlaybackState("loading");
     setters.setHasScrobbled(false);
@@ -431,19 +415,6 @@ export function loadTrackWeb(
         .catch((err) =>
           console.warn("[Session] Failed to broadcast track change:", err),
         );
-    }
-
-    // If resuming mid-track with transcoding, use timeOffset
-    if (resumePositionSec > 0 && transcodingEnabled) {
-      setCurrentStreamTimeOffset(resumePositionSec);
-      const offsetUrl = getClient()?.getStreamUrl(currentSong.id, {
-        maxBitRate: transcodingBitrate,
-        format: "opus",
-        timeOffset: resumePositionSec,
-      });
-      if (offsetUrl) {
-        audio.src = offsetUrl;
-      }
     }
 
     resumeAudioContext().then((contextRunning) => {

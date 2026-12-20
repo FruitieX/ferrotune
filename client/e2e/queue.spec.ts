@@ -586,6 +586,78 @@ test.describe.serial("Queue Management", () => {
     await expect(page.locator("footer")).toContainText("Second Song");
   });
 
+  test("ReplayGain follows the loaded audio source during a queue jump", async ({
+    authenticatedPage: page,
+  }) => {
+    await page.addInitScript(() => {
+      // Observe Web Audio writes directly, including transient writes that
+      // disappear by the time the player footer updates.
+      const writes: { id: string | null; playing: boolean }[] = [];
+      Object.assign(window, { gainWrites: writes });
+      const sources = new WeakMap<AudioParam, HTMLMediaElement>();
+      const connect = AudioNode.prototype.connect;
+      AudioNode.prototype.connect = function (
+        this: AudioNode,
+        ...args: unknown[]
+      ) {
+        if (
+          this instanceof MediaElementAudioSourceNode &&
+          args[0] instanceof GainNode
+        )
+          sources.set(args[0].gain, this.mediaElement);
+        return Reflect.apply(connect, this, args);
+      } as typeof connect;
+      const value = Object.getOwnPropertyDescriptor(
+        AudioParam.prototype,
+        "value",
+      )!;
+      Object.defineProperty(AudioParam.prototype, "value", {
+        ...value,
+        set(this: AudioParam, gain: number) {
+          const audio = sources.get(this);
+          if (audio && Math.abs(gain - Math.pow(10, -12 / 20)) < 0.00001) {
+            writes.push({
+              id: audio.src ? new URL(audio.src).searchParams.get("id") : null,
+              playing: !audio.paused,
+            });
+          }
+          value.set!.call(this, gain);
+        },
+      });
+    });
+    let target = "";
+    await page.route(/\/api\/queue\/position\?/, async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      const queue = json.queue;
+      if (queue) {
+        const song =
+          queue.window.songs[queue.currentIndex - queue.window.offset].song;
+        song.computedReplayGainTrackGain = -12;
+        target = song.id;
+      }
+      await route.fulfill({ response, json });
+    });
+    await page.reload();
+    await playFirstSong(page);
+    await waitForPlayerReady(page);
+    const panel = await openQueuePanel(page);
+    const third = panel
+      .getByTestId("queue-item")
+      .filter({ hasText: "Third Song" })
+      .first();
+    await third.hover();
+    await third.getByRole("button", { name: "Play Third Song" }).click();
+    await expect(page.locator("footer")).toContainText("Third Song");
+    expect(target).not.toBe("");
+    const writes = await page.evaluate(
+      () =>
+        (window as Window & typeof globalThis & { gainWrites: unknown[] })
+          .gainWrites,
+    );
+    expect(writes).toEqual([{ id: target, playing: false }]);
+  });
+
   test("queue item play button changes current track", async ({
     authenticatedPage: page,
   }) => {

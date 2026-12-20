@@ -158,9 +158,23 @@ export function setReplayGain(gainDb: number, elementIndex?: 0 | 1): void {
   const linearGain = dbToLinear(gainDb);
   // Clamp to prevent extreme values (max +12dB boost)
   const clampedGain = Math.min(linearGain, dbToLinear(12));
+  // AudioParam stores a float32. Queue metadata refreshes and the settings
+  // effect often request the gain that was just set by the track loader.
+  if (node.gain.value === Math.fround(clampedGain)) return;
   node.gain.value = clampedGain;
   console.debug(
     `[Audio] ReplayGain set on element ${idx}: ${gainDb.toFixed(2)} dB -> linear gain ${clampedGain.toFixed(4)}`,
+  );
+}
+
+export function applyTrackGain(
+  song: Parameters<typeof getTrackReplayGain>[0],
+  mode: ReplayGainMode,
+  offset: number,
+) {
+  setReplayGain(
+    mode === "disabled" ? 0 : getTrackReplayGain(song, mode) + offset,
+    activeIndex,
   );
 }
 

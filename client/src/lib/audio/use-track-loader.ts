@@ -32,12 +32,8 @@ import {
 } from "@/lib/store/session";
 import { getClient } from "@/lib/api/client";
 import { loadTrackWeb } from "@/lib/audio/track-loader";
-import {
-  activeIndex,
-  getTrackReplayGain,
-  setReplayGain,
-  getGainNode,
-} from "@/lib/audio/web-audio";
+import { applyTrackGain } from "@/lib/audio/web-audio";
+import { currentLoadedTrackId } from "@/lib/audio/engine-state";
 import type {
   EngineStateSnapshot,
   EngineSetters,
@@ -126,25 +122,15 @@ export function useTrackLoader({
     setDuration,
   ]);
 
-  // Separate effect for ReplayGain settings - updates gain immediately without reloading track
+  // The queue may already point at the next song before playback switches.
+  // Never apply that song's metadata to the still-playing element.
   useEffect(() => {
-    if (!currentSong) return;
-
-    if (!getGainNode(activeIndex)) return;
-
-    if (replayGainMode !== "disabled") {
-      const trackGain = getTrackReplayGain(currentSong, replayGainMode);
-      const totalGain = trackGain + replayGainOffset;
-      console.debug(
-        `[Audio] ReplayGain settings changed: track=${trackGain.toFixed(2)} dB, offset=${replayGainOffset.toFixed(2)} dB, total=${totalGain.toFixed(2)} dB`,
-      );
-      setReplayGain(totalGain, activeIndex);
-    } else {
-      const node = getGainNode(activeIndex);
-      if (node) {
-        console.debug("[Audio] ReplayGain disabled, setting gain to unity");
-        node.gain.value = 1;
-      }
-    }
-  }, [replayGainMode, replayGainOffset, currentSong]);
+    if (
+      isRemoteControlling ||
+      !currentSong ||
+      currentSong.id !== currentLoadedTrackId
+    )
+      return;
+    applyTrackGain(currentSong, replayGainMode, replayGainOffset);
+  }, [replayGainMode, replayGainOffset, currentSong, isRemoteControlling]);
 }
