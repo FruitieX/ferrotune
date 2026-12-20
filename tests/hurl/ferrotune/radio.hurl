@@ -50,6 +50,22 @@ HTTP 200
 [Captures]
 session: jsonpath "$.id"
 
+# Android opens the queue after starting an album without requesting a preview.
+POST {{base_url}}/api/queue/start
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{"sessionId":"{{session}}","clientId":"radio","sourceType":"album","sourceId":"{{album}}"}
+HTTP 200
+[Asserts]
+jsonpath "$.window.autoplay" not exists
+
+GET {{base_url}}/api/queue?sessionId={{session}}&includeAutoplay=true&offset=0&limit=100&inlineImages=small
+Authorization: Basic {{auth_basic}}
+HTTP 200
+[Asserts]
+jsonpath "$.window.autoplay[0].id" exists
+jsonpath "$.window.autoplay[0].albumId" != "{{album}}"
+
 POST {{base_url}}/api/queue/start
 Authorization: Basic {{auth_basic}}
 Content-Type: application/json

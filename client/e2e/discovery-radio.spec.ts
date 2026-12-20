@@ -255,6 +255,18 @@ test("jumping into autoplay plays the chosen suggestion and keeps the remaining 
 }) => {
   await setServerPreference(page, "endless-autoplay", true);
   await page.reload();
+  // Some suggestions last just one second. Slow playback for this order
+  // assertion so the next natural transition can't consume another row.
+  await page.evaluate(() => {
+    document.addEventListener(
+      "play",
+      (event) => {
+        if (event.target instanceof HTMLAudioElement)
+          event.target.playbackRate = 0.1;
+      },
+      true,
+    );
+  });
   await playFirstSong(page);
   await waitForPlayerReady(page);
   await pausePlayback(page);

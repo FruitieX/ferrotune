@@ -4323,6 +4323,7 @@ fn test_postgres_playlist_start_queue_handler_works() {
             },
             State(state.clone()),
             Json(StartQueueRequest {
+                include_autoplay: Some(true),
                 session_id: Some(session.id.clone()),
                 source_type: "playlist".to_string(),
                 source_id: Some(playlist_id.clone()),
@@ -4345,6 +4346,7 @@ fn test_postgres_playlist_start_queue_handler_works() {
         .expect("postgres start_queue playlist handler should succeed")
         .0;
 
+        assert!(response.window.autoplay.is_some());
         assert_eq!(response.total_count, 2);
         assert_eq!(response.current_index, 1);
         let window_song_ids: Vec<String> = response
@@ -4494,6 +4496,7 @@ fn test_postgres_smart_playlist_start_queue_handler_works() {
             },
             State(state),
             Json(StartQueueRequest {
+                include_autoplay: None,
                 session_id: Some(session.id.clone()),
                 source_type: "smartPlaylist".to_string(),
                 source_id: Some(smart_playlist_id.clone()),
@@ -5090,6 +5093,7 @@ fn test_postgres_continue_listening_start_queue_handler_works() {
             },
             State(state),
             Json(StartQueueRequest {
+                include_autoplay: None,
                 session_id: Some(session.id.clone()),
                 source_type: "continueListening".to_string(),
                 source_id: None,
@@ -5206,6 +5210,7 @@ fn test_postgres_most_played_recently_start_queue_uses_tracks() {
             },
             State(state.clone()),
             Json(StartQueueRequest {
+                include_autoplay: None,
                 session_id: Some(session.id.clone()),
                 source_type: "mostPlayedRecently".to_string(),
                 source_id: None,
@@ -5248,6 +5253,7 @@ fn test_postgres_most_played_recently_start_queue_uses_tracks() {
             },
             State(state),
             Json(StartQueueRequest {
+                include_autoplay: None,
                 session_id: Some(session.id.clone()),
                 source_type: "forgottenFavorites".to_string(),
                 source_id: None,
