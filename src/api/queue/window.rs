@@ -17,12 +17,17 @@ impl LiveList {
         user_id: i64,
     ) -> FerrotuneApiResult<Self> {
         let source = LiveSource::for_queue(queue, user_id)?;
-        let total = source.count(database, user_id).await?;
-        Ok(Self {
+        let mut list = Self {
             source,
-            total,
+            total: 0,
             ordered: None,
-        })
+        };
+        if queue.is_shuffled {
+            list.ordered(database, queue, user_id).await?;
+        } else {
+            list.total = list.source.count(database, user_id).await?;
+        }
+        Ok(list)
     }
 
     /// The whole list in play order.
@@ -33,15 +38,14 @@ impl LiveList {
         user_id: i64,
     ) -> FerrotuneApiResult<&[LiveEntry]> {
         if self.ordered.is_none() {
-            let entries = self.source.entries(database, user_id, 0, None).await?;
             let entries = if queue.is_shuffled {
                 shuffle_order(
-                    entries,
+                    self.source.shuffle_entries(database, user_id).await?,
                     queue.shuffle_seed.unwrap_or_default(),
                     queue.shuffle_anchor_key.as_deref(),
                 )
             } else {
-                entries
+                self.source.entries(database, user_id, 0, None).await?
             };
             self.total = entries.len();
             self.ordered = Some(entries);

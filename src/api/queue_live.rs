@@ -219,6 +219,22 @@ impl LiveSource {
         })
     }
 
+    pub(crate) async fn shuffle_entries(
+        &self,
+        database: &Database,
+        user_id: i64,
+    ) -> Result<Vec<LiveEntry>> {
+        if let Self::Songs { query, params } = self {
+            if let Some(ids) =
+                crate::api::common::search::unordered_library_ids(database, user_id, query, params)
+                    .await?
+            {
+                return Ok(ids.into_iter().map(LiveEntry::song).collect());
+            }
+        }
+        self.entries(database, user_id, 0, None).await
+    }
+
     /// `limit` songs from `offset` in source order, or all from `offset`.
     pub(crate) async fn entries(
         &self,

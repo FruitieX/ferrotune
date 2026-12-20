@@ -1,5 +1,6 @@
 package com.ferrotune.core.media
 
+import com.ferrotune.core.network.generated.StartQueueResponse
 import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
@@ -469,9 +470,10 @@ class FerrotuneApiClient {
     /**
      * POST /api/queue/shuffle
      */
-    fun toggleShuffle(enabled: Boolean): QueueSuccessResponse {
+    fun toggleShuffle(enabled: Boolean, positionMs: Long): QueueSuccessResponse {
         val json = JSONObject().apply {
             put("enabled", enabled)
+            put("positionMs", positionMs)
             getConfig().sessionId?.let { put("sessionId", it) }
         }
         val url = buildApiUrl("/api/queue/shuffle")
@@ -758,6 +760,28 @@ class FerrotuneApiClient {
                 songs = songs,
             ),
             version = json.optLong("version", 0),
+        )
+    }
+
+    /** Reuse the initial page returned by queue/start, with the same decoder as later pages. */
+    internal fun initialWindow(start: StartQueueResponse): GetQueueResponse? {
+        if (start.window.songs.none { it.position == start.currentIndex }) return null
+        return GetQueueResponse(
+            instanceId = start.source.instanceId,
+            sourceType = start.source.type,
+            sourceId = start.source.id,
+            sourceName = start.source.name,
+            totalCount = start.totalCount.toInt(),
+            currentIndex = start.currentIndex.toInt(),
+            positionMs = 0,
+            isShuffled = start.isShuffled,
+            repeatMode = start.repeatMode,
+            window = QueueWindow(
+                start.window.offset.toInt(),
+                start.window.songs.map { entry ->
+                    QueueWindowEntry(entry.entryId, entry.position.toInt(), parseSong(JSONObject(entry.song.toString())))
+                },
+            ),
         )
     }
 

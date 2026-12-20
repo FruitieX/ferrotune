@@ -1,5 +1,6 @@
 package com.ferrotune.core.media
 
+import com.ferrotune.core.network.generated.StartQueueResponse
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.app.NotificationChannel
@@ -1801,6 +1802,7 @@ class PlaybackService : MediaSessionService() {
         sourceType: String? = null,
         sourceId: String? = null,
         sourceName: String? = null,
+        initialQueue: StartQueueResponse? = null,
     ) {
         Log.d(TAG, "startPlayback(total=$totalCount, index=$currentIndex, " +
             "shuffled=$isShuffled, repeat=$repeatMode, play=$playWhenReady, sessionId=$sessionId, " +
@@ -1860,7 +1862,8 @@ class PlaybackService : MediaSessionService() {
         // Fetch initial window and start playback
         apiExecutor.execute {
             try {
-                val response = apiClient.getQueueWindow(QUEUE_WINDOW_RADIUS)
+                val response = initialQueue?.let(apiClient::initialWindow)
+                    ?: apiClient.getQueueWindow(QUEUE_WINDOW_RADIUS)
                 handler.post {
                     if (!isQueueLoadGenerationCurrent(generation, "startPlayback")) return@post
                     val effectiveStartPositionMs = if (response.currentIndex == currentIndex) {
@@ -2503,10 +2506,9 @@ class PlaybackService : MediaSessionService() {
         val generation = nextQueueLoadGeneration("toggle shuffle")
         apiExecutor.execute {
             try {
-                val shuffleResponse = apiClient.toggleShuffle(enabled)
+                val shuffleResponse = apiClient.toggleShuffle(enabled, currentPositionMs)
                 val newIndex = shuffleResponse.newIndex ?: serverQueueIndex
                 // Fetch the reordered queue window
-                apiClient.updatePosition(newIndex, currentPositionMs)
                 val queueResponse = apiClient.getQueueWindow(QUEUE_WINDOW_RADIUS)
                 handler.post {
                     if (!isQueueLoadGenerationCurrent(generation, "toggle shuffle")) {

@@ -195,6 +195,7 @@ class PlaybackSessionStarter @Inject constructor(
             sourceType = spec.sourceType,
             sourceId = spec.sourceId,
             sourceName = spec.sourceName,
+            initialQueue = queue,
             // While casting, the receiver owns the session and loads the new
             // queue (QueueChanged on its stream); the phone only shows it.
             playWhenReady = !castRoute.isCasting.value,

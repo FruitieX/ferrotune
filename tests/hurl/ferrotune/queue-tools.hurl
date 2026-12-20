@@ -154,3 +154,58 @@ HTTP 200
 jsonpath "$.entries[0].song.id" == "{{one}}"
 jsonpath "$.entries[1].song.id" == "{{two}}"
 jsonpath "$.entries[2].song.id" == "{{three}}"
+
+# Direct full-library shuffle and later windows share one seeded order.
+POST {{base_url}}/api/queue/start
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{"sessionId":"{{session}}","sourceType":"library","shuffle":true,"clientId":"queue-tools"}
+HTTP 200
+[Captures]
+anchor: jsonpath "$.window.songs[0].song.id"
+second: jsonpath "$.window.songs[1].song.id"
+[Asserts]
+jsonpath "$.totalCount" == {{count}}
+
+GET {{base_url}}/api/queue/current-window?radius=5&sessionId={{session}}
+Authorization: Basic {{auth_basic}}
+HTTP 200
+[Asserts]
+jsonpath "$.window.songs[0].song.id" == "{{anchor}}"
+jsonpath "$.window.songs[1].song.id" == "{{second}}"
+
+POST {{base_url}}/api/queue/shuffle
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{"sessionId":"{{session}}","enabled":false}
+HTTP 200
+
+POST {{base_url}}/api/queue/shuffle
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{"sessionId":"{{session}}","enabled":true,"positionMs":1234}
+HTTP 200
+
+GET {{base_url}}/api/queue/current-window?radius=5&sessionId={{session}}
+Authorization: Basic {{auth_basic}}
+HTTP 200
+[Asserts]
+jsonpath "$.currentIndex" == 0
+jsonpath "$.window.songs[0].song.id" == "{{anchor}}"
+jsonpath "$.totalCount" == {{count}}
+jsonpath "$.positionMs" == 1234
+
+# A live shuffle must keep applying visibility changes on every page.
+PUT {{base_url}}/api/songs/{{second}}/disabled
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{"disabled":true}
+HTTP 200
+
+GET {{base_url}}/api/queue/current-window?radius=5&sessionId={{session}}
+Authorization: Basic {{auth_basic}}
+HTTP 200
+[Asserts]
+jsonpath "$.totalCount" < {{count}}
+jsonpath "$.window.songs[0].song.id" == "{{anchor}}"
+jsonpath "$.window.songs[*].song.id" not contains "{{second}}"

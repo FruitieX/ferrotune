@@ -263,7 +263,17 @@ async fn start_live_queue(
             return Ok(None);
         }
     }
-    let total = source.count(database, user_id).await?;
+    let random_start =
+        request.shuffle && request.start_song_id.is_none() && request.start_index == 0;
+    let entries = if random_start {
+        Some(source.shuffle_entries(database, user_id).await?)
+    } else {
+        None
+    };
+    let total = match &entries {
+        Some(entries) => entries.len(),
+        None => source.count(database, user_id).await?,
+    };
     if source.is_text_search() && total < FUZZY_SUPPLEMENT_LIMIT {
         return Ok(None);
     }
@@ -273,54 +283,50 @@ async fn start_live_queue(
         )));
     }
 
-    // The client's index counts the rows it showed, which may include
-    // disabled songs; the start song's id settles which row was meant (the
-    // nearest one when a playlist repeats it).
-    let requested = request.start_index.min(total - 1);
-    let at_requested = source
-        .entries(database, user_id, requested, Some(1))
-        .await?
-        .into_iter()
-        .next();
-    let (start_index, start_entry) = match (&request.start_song_id, at_requested) {
-        (Some(song_id), Some(entry)) if &entry.song_id == song_id => (requested, entry),
-        (Some(song_id), at_requested) => {
-            let all = source.entries(database, user_id, 0, None).await?;
-            match all
-                .iter()
-                .enumerate()
-                .filter(|(_, entry)| &entry.song_id == song_id)
-                .min_by_key(|(index, _)| index.abs_diff(requested))
-            {
-                Some((index, entry)) => (index, entry.clone()),
-                None => match at_requested {
-                    Some(entry) => (requested, entry),
-                    None => return Ok(None),
-                },
-            }
-        }
-        (None, Some(entry)) => (requested, entry),
-        (None, None) => return Ok(None),
-    };
-
-    let (current_index, current_entry, shuffle) = if request.shuffle {
-        // Shuffle without a chosen song starts anywhere.
-        let anchor = if request.start_song_id.is_none() && request.start_index == 0 {
+    let shuffle = request.shuffle.then(|| rand::random::<u64>() as i64);
+    let (current_index, current_entry, ordered) =
+        if let (Some(entries), Some(seed)) = (entries, shuffle) {
             use rand::RngExt;
-            let index = rand::rng().random_range(0..total);
-            source
-                .entries(database, user_id, index, Some(1))
+            let anchor = entries[rand::rng().random_range(0..total)].clone();
+            let ordered = shuffle_order(entries, seed, Some(&anchor.key));
+            (0, anchor, Some(ordered))
+        } else {
+            // The client's index counts the rows it showed, which may include
+            // disabled songs; the start song's id settles which row was meant (the
+            // nearest one when a playlist repeats it).
+            let requested = request.start_index.min(total - 1);
+            let at_requested = source
+                .entries(database, user_id, requested, Some(1))
                 .await?
                 .into_iter()
-                .next()
-                .unwrap_or(start_entry)
-        } else {
-            start_entry
+                .next();
+            let (start_index, start_entry) = match (&request.start_song_id, at_requested) {
+                (Some(song_id), Some(entry)) if &entry.song_id == song_id => (requested, entry),
+                (Some(song_id), at_requested) => {
+                    let all = source.entries(database, user_id, 0, None).await?;
+                    match all
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, entry)| &entry.song_id == song_id)
+                        .min_by_key(|(index, _)| index.abs_diff(requested))
+                    {
+                        Some((index, entry)) => (index, entry.clone()),
+                        None => match at_requested {
+                            Some(entry) => (requested, entry),
+                            None => return Ok(None),
+                        },
+                    }
+                }
+                (None, Some(entry)) => (requested, entry),
+                (None, None) => return Ok(None),
+            };
+
+            (
+                if request.shuffle { 0 } else { start_index },
+                start_entry,
+                None,
+            )
         };
-        (0, anchor, Some(rand::random::<u64>() as i64))
-    } else {
-        (start_index, start_entry, None)
-    };
 
     settings
         .store(
@@ -342,7 +348,7 @@ async fn start_live_queue(
         live: Some(LiveList {
             source,
             total,
-            ordered: None,
+            ordered,
         }),
     }))
 }
@@ -807,17 +813,21 @@ pub async fn toggle_shuffle(
         source_total: total_count,
         live,
     } = require_queue(&state.database, user.user_id, session_id).await?;
+    let position_ms = request.position_ms.unwrap_or(queue.position_ms).max(0);
     let current_index = queue.current_index as usize;
 
     if let Some(mut live) = live {
         let database = &state.database;
-        let current = live
-            .at(database, &queue, user.user_id, current_index)
-            .await?;
-        let current_key = current
-            .as_ref()
-            .map(|entry| entry.key.clone())
-            .or_else(|| queue.current_entry_key.clone());
+        // A cursor mismatch in resolve_queue loads the whole order. Otherwise
+        // the cursor key has already been checked against the source row.
+        let current_key = if live.ordered.is_none() && queue.current_entry_key.is_some() {
+            queue.current_entry_key.clone()
+        } else {
+            live.at(database, &queue, user.user_id, current_index)
+                .await?
+                .map(|entry| entry.key)
+                .or_else(|| queue.current_entry_key.clone())
+        };
         let (shuffle, new_index) = if request.enabled {
             // The playing entry starts the new shuffle.
             let shuffle = repo::queue::LiveShuffle {
@@ -826,7 +836,7 @@ pub async fn toggle_shuffle(
                 anchor_key: current_key.as_deref(),
                 current_index: 0,
                 current_entry_key: current_key.as_deref(),
-                position_ms: queue.position_ms,
+                position_ms,
             };
             (shuffle, 0)
         } else {
@@ -841,7 +851,7 @@ pub async fn toggle_shuffle(
                 anchor_key: None,
                 current_index: index as i64,
                 current_entry_key: current_key.as_deref(),
-                position_ms: queue.position_ms,
+                position_ms,
             };
             (shuffle, index)
         };
@@ -904,7 +914,7 @@ pub async fn toggle_shuffle(
             Some(seed),
             Some(&indices_json),
             0, // Current song is at position 0 in shuffled order
-            queue.position_ms,
+            position_ms,
             Some(queue.version),
         )
         .await?;
@@ -952,7 +962,7 @@ pub async fn toggle_shuffle(
             None,
             None,
             original_index as i64,
-            queue.position_ms,
+            position_ms,
             Some(queue.version),
         )
         .await?;

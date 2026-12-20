@@ -367,6 +367,8 @@ pub struct ShuffleRequest {
     pub session_id: Option<String>,
     /// Whether to enable shuffle
     pub enabled: bool,
+    /// The player's latest seek position, saved atomically with the new order.
+    pub position_ms: Option<i64>,
 }
 
 /// Request to update current position

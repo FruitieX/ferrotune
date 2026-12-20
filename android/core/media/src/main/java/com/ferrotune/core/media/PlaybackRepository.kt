@@ -1,5 +1,6 @@
 package com.ferrotune.core.media
 
+import com.ferrotune.core.network.generated.StartQueueResponse
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -105,6 +106,7 @@ class PlaybackRepository @Inject constructor(
         sourceId: String? = null,
         sourceName: String? = null,
         playWhenReady: Boolean = true,
+        initialQueue: StartQueueResponse? = null,
     ) {
         awaitService().startPlayback(
             totalCount = totalCount,
@@ -117,6 +119,7 @@ class PlaybackRepository @Inject constructor(
             sourceType = sourceType,
             sourceId = sourceId,
             sourceName = sourceName,
+            initialQueue = initialQueue,
         )
     }
 

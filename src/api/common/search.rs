@@ -854,6 +854,7 @@ pub fn get_artist_order_clause(
 
 /// Build WHERE clause conditions for song filters
 pub struct SongFilterConditions {
+    has_user_filters: bool,
     pub conditions: Vec<String>,
     pub has_rating_filter: bool,
     pub has_starred_filter: bool,
@@ -862,8 +863,7 @@ pub struct SongFilterConditions {
 }
 
 pub fn build_song_filter_conditions(params: &SearchParams, user_id: i64) -> SongFilterConditions {
-    // Always exclude songs marked for deletion (in recycle bin)
-    let mut conditions = vec!["s.marked_for_deletion_at IS NULL".to_string()];
+    let mut conditions = Vec::new();
     let has_rating_filter = params.min_rating.is_some() || params.max_rating.is_some();
     let has_starred_filter =
         params.starred_only.unwrap_or(false) || is_starred_sort(params.song_sort.as_ref());
@@ -978,7 +978,10 @@ pub fn build_song_filter_conditions(params: &SearchParams, user_id: i64) -> Song
         conditions.push(format!("s.music_folder_id = {}", music_folder_id));
     }
 
+    let has_user_filters = !conditions.is_empty();
+    conditions.push("s.marked_for_deletion_at IS NULL".to_string());
     SongFilterConditions {
+        has_user_filters,
         conditions,
         has_rating_filter,
         has_starred_filter,
@@ -1191,6 +1194,39 @@ impl LiveSongSearch {
 #[derive(sea_orm::FromQueryResult)]
 struct SongIdRow {
     id: String,
+}
+
+/// Shuffle supplies its own order. A whole-library shuffle only needs visible IDs,
+/// so avoid loading audio metadata and aggregating listening history for every song.
+pub(crate) async fn unordered_library_ids(
+    database: &Database,
+    user_id: i64,
+    query: &str,
+    params: &SearchParams,
+) -> crate::error::Result<Option<Vec<String>>> {
+    if !matches!(query, "" | "*") {
+        return Ok(None);
+    }
+    let filters = build_song_filter_conditions(params, user_id);
+    if filters.has_user_filters {
+        return Ok(None);
+    }
+    let pg = is_postgres(database);
+    let mut sql = String::from(
+        "SELECT s.id FROM songs s
+        INNER JOIN artists ar ON s.artist_id = ar.id
+        INNER JOIN music_folders mf ON s.music_folder_id = mf.id
+        INNER JOIN user_library_access ula ON ula.music_folder_id = mf.id
+        WHERE mf.enabled AND s.marked_for_deletion_at IS NULL AND ula.user_id = ",
+    );
+    let mut binds = Vec::new();
+    push_bind(&mut sql, &mut binds, user_id, pg);
+    sql.push_str(
+        " AND NOT EXISTS (SELECT 1 FROM disabled_songs ds
+        WHERE ds.song_id = s.id AND ds.user_id = ula.user_id)",
+    );
+    let rows = query_all_for_backend::<SongIdRow>(database, &sql, binds).await?;
+    Ok(Some(rows.into_iter().map(|row| row.id).collect()))
 }
 
 /// Song ids of a live song-search queue, `limit` from `offset` (all when
