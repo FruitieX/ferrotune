@@ -481,6 +481,9 @@ test.describe("Home continue listening", () => {
   test("forgotten favorites setting is saved to the server", async ({
     authenticatedPage: page,
   }) => {
+    await setServerPreference(page, "home-sections-v1", [
+      { id: "forgotten-favorites", kind: "forgottenFavorites", enabled: true },
+    ]);
     await page.goto("/settings");
     const settings = page.getByTestId("forgotten-favorites-settings");
     await expect(settings).toBeVisible();

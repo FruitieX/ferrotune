@@ -92,6 +92,7 @@ import com.ferrotune.core.model.Account
 import com.ferrotune.core.network.generated.AlbumResponse
 import com.ferrotune.core.network.generated.ContinueListeningEntry
 import com.ferrotune.core.network.generated.SongResponse
+import com.ferrotune.feature.home.data.HomeTileKind
 import com.ferrotune.feature.home.data.HomeSectionKind
 import com.ferrotune.feature.home.data.HomeSectionConfig
 import androidx.compose.material.icons.filled.Explore
@@ -146,7 +147,14 @@ fun HomeScreen(
                 icon = Icons.Outlined.CloudOff,
                 description = "Home will load again when you're back online. Downloaded music is still available.",
                 action = {
-                    Button(onClick = onOpenDownloads) { Text("Open downloads") }
+                    Column {
+                        state.visibleTiles.firstOrNull {
+                            (it.action as? HomeTileAction.Quick)?.tile?.kind == HomeTileKind.DOWNLOADS
+                        }?.let { tile ->
+                            Button(onClick = { viewModel.onTileAction(tile.action) }) { Text("Shuffle downloads") }
+                        }
+                        Button(onClick = onOpenDownloads) { Text("Open downloads") }
+                    }
                 },
             )
 
@@ -638,14 +646,14 @@ internal fun ContinueListeningCard(
     )
 }
 
-private data class DailyMix(
+internal data class DailyMix(
     val id: String,
     val title: String,
     val subtitle: String,
     val icon: androidx.compose.ui.graphics.vector.ImageVector,
 )
 
-private val dailyMixes = listOf(
+internal val dailyMixes = listOf(
     DailyMix("discover", "Fresh finds", "Mostly new to you", Icons.Filled.Explore),
     DailyMix("blend", "Daily blend", "A little of both", Icons.Filled.GraphicEq),
     DailyMix("familiar", "In rotation", "More familiar songs", Icons.Filled.Favorite),

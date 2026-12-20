@@ -10,6 +10,14 @@ import com.ferrotune.feature.home.data.HomeTileKind
 /** Display strings for the Home layout editors, matching the web settings UI. */
 
 fun homeTileKindLabel(kind: HomeTileKind): String = when (kind) {
+    HomeTileKind.RANDOM_ALBUM -> "Random album"
+    HomeTileKind.NEVER_PLAYED -> "Never played"
+    HomeTileKind.REDISCOVER -> "Rediscover"
+    HomeTileKind.DAILY_MIX -> "Daily mix"
+    HomeTileKind.SURPRISE_ME -> "Surprise me"
+    HomeTileKind.SAVED_SEARCH -> "Saved search"
+    HomeTileKind.DOWNLOADS -> "Downloaded music"
+    HomeTileKind.RANDOM_GENRE -> "Random genre"
     HomeTileKind.LIBRARY -> "Entire Library"
     HomeTileKind.FAVORITES -> "Favorites"
     HomeTileKind.HISTORY -> "Recently Played"
@@ -24,6 +32,14 @@ fun homeTileKindLabel(kind: HomeTileKind): String = when (kind) {
 }
 
 fun homeTileKindDescription(kind: HomeTileKind): String = when (kind) {
+    HomeTileKind.RANDOM_ALBUM -> "Play an album in track order"
+    HomeTileKind.NEVER_PLAYED -> "Shuffle songs with no plays"
+    HomeTileKind.REDISCOVER -> "Shuffle songs last played at least a year ago"
+    HomeTileKind.DAILY_MIX -> "Play a personalized mix"
+    HomeTileKind.SURPRISE_ME -> "Start radio from a random favorite"
+    HomeTileKind.SAVED_SEARCH -> "Play a saved song search or filter"
+    HomeTileKind.DOWNLOADS -> "Shuffle downloads on this device"
+    HomeTileKind.RANDOM_GENRE -> "Shuffle songs from a random genre"
     HomeTileKind.LIBRARY -> "All songs, regardless of library filters"
     HomeTileKind.FAVORITES -> "Favorite songs, albums, and artists"
     HomeTileKind.HISTORY -> "Listening history"

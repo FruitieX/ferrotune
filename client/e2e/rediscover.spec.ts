@@ -9,12 +9,12 @@ test("Rediscover opens Never played and queues the displayed order", async ({
   await setServerPreference(page, "home-sections-v1", [
     { id: "never-played", kind: "neverPlayed", enabled: true },
   ]);
-  await page.goto("/");
-  const heading = page.getByRole("heading", { name: "Never played" });
-  await expect(heading).toBeVisible();
   const response = page.waitForResponse((r) =>
     r.url().endsWith("/api/home/rediscover?sections=neverPlayed"),
   );
+  await page.goto("/");
+  const heading = page.getByRole("heading", { name: "Never played" });
+  await expect(heading).toBeVisible();
   await heading.getByRole("link").click();
   await expect(
     page.getByRole("heading", { level: 1, name: "Never played" }),
@@ -44,6 +44,7 @@ test("Rediscover respects disabled Home sections", async ({
   await resetState(page, server);
   await setServerPreference(page, "home-sections-v1", [
     { id: "never-played", kind: "neverPlayed", enabled: false },
+    { id: "on-this-day", kind: "onThisDay", enabled: true },
   ]);
   const filtered = page.waitForResponse(
     (r) =>
@@ -62,6 +63,10 @@ test("an earlier anniversary surfaces the track and its forgotten album", async 
   server,
 }) => {
   await resetState(page, server);
+  await setServerPreference(page, "home-sections-v1", [
+    { id: "on-this-day", kind: "onThisDay", enabled: true },
+    { id: "forgotten-albums", kind: "forgottenAlbums", enabled: true },
+  ]);
   const { sessionToken } = await loginForSession(server.url, server);
   const headers = { Authorization: "Bearer " + sessionToken };
   const search = await page.request.get(

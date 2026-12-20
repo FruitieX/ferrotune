@@ -1,6 +1,6 @@
 package com.ferrotune.feature.home.ui
 
-import com.ferrotune.core.designsystem.components.FerrotuneSwitch
+import com.ferrotune.core.actions.LibraryBookmarksViewModel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -182,7 +182,9 @@ fun HomeLayoutSettingsScreen(
                                 onClick = {
                                     val tile = createHomeTile(newTileKind)
                                     viewModel.addTile(tile)
-                                    editingTile = tile
+                                    if (supportedHomeTileActions(newTileKind).size != 1 || newTileKind == HomeTileKind.DAILY_MIX) {
+                                        editingTile = tile
+                                    }
                                 },
                             ) {
                                 Icon(Icons.Filled.Add, contentDescription = null)
@@ -196,21 +198,20 @@ fun HomeLayoutSettingsScreen(
                             title = "Home Sections",
                             description = "Reorder Home rows and choose which ones are shown",
                         ) {
-                            state.sections.forEachIndexed { index, section ->
+                            val active = state.sections.filter { it.enabled }
+                            val playlist = remember { createPlaylistHomeSection() }
+                            val available = state.sections.filterNot { it.enabled } + playlist
+                            var choice by remember(available) { mutableStateOf(available.first()) }
+                            active.forEachIndexed { index, section ->
                                 val label = homeSectionLabel(section)
                                 LayoutItemRow(
                                     icon = homeSectionIcon(section),
                                     label = label,
                                     description = homeSectionDescription(section),
                                 ) {
-                                    FerrotuneSwitch(
-                                        checked = section.enabled,
-                                        onCheckedChange = { viewModel.setSectionEnabled(section.id, it) },
-                                    )
-                                    CompactIconButton(
+                                    if (homeSectionHasSettings(section.kind)) CompactIconButton(
                                         Icons.Filled.Edit,
                                         "Edit $label",
-                                        enabled = homeSectionHasSettings(section.kind),
                                         onClick = { editingSection = section },
                                     )
                                     CompactIconButton(
@@ -222,35 +223,41 @@ fun HomeLayoutSettingsScreen(
                                     CompactIconButton(
                                         Icons.Filled.ArrowDownward,
                                         "Move $label down",
-                                        enabled = index < state.sections.lastIndex,
+                                        enabled = index < active.lastIndex,
                                         onClick = { viewModel.moveSection(section.id, 1) },
                                     )
-                                    if (section.kind == HomeSectionKind.PLAYLIST_SONGS) {
-                                        CompactIconButton(
-                                            Icons.Filled.Delete,
-                                            "Remove $label",
-                                            onClick = { viewModel.removeSection(section.id) },
-                                        )
-                                    }
+                                    CompactIconButton(
+                                        Icons.Filled.Delete,
+                                        "Remove $label",
+                                        onClick = { viewModel.removeSection(section.id) },
+                                    )
                                 }
                             }
-                            Button(
-                                onClick = {
-                                    val section = createPlaylistHomeSection()
-                                    viewModel.addSection(section)
-                                    editingSection = section
-                                },
-                            ) {
+                            SettingsDropdown(
+                                label = "New section",
+                                options = available,
+                                selected = choice,
+                                optionLabel = ::homeSectionLabel,
+                                onSelect = { choice = it },
+                            )
+                            Button(onClick = {
+                                val section = if (choice == playlist) createPlaylistHomeSection() else choice.copy(enabled = true)
+                                viewModel.addSection(section)
+                                if (homeSectionHasSettings(section.kind)) editingSection = section
+                            }) {
                                 Icon(Icons.Filled.Add, contentDescription = null)
-                                Text("Add Playlist Section", modifier = Modifier.padding(start = 8.dp))
+                                Text("Add Section", modifier = Modifier.padding(start = 8.dp))
                             }
                         }
                     }
-                    item(key = "forgotten-favorites") {
-                        ForgottenFavoritesCard(
-                            settings = state.forgottenFavorites,
-                            onSave = viewModel::setForgottenFavorites,
-                        )
+                    if (state.sections.any { it.enabled && it.kind == HomeSectionKind.FORGOTTEN_FAVORITES } ||
+                        state.tiles.any { it.kind == HomeTileKind.FORGOTTEN_FAVORITES }) {
+                        item(key = "forgotten-favorites") {
+                            ForgottenFavoritesCard(
+                                settings = state.forgottenFavorites,
+                                onSave = viewModel::setForgottenFavorites,
+                            )
+                        }
                     }
                 }
             }
@@ -358,18 +365,39 @@ private fun HomeTileEditDialog(
                             playlistId = null,
                             playlistName = null,
                             playlistType = null,
+                            savedView = null,
+                            mixId = null,
                             accountKey = null,
                             accountLabel = null,
                         )
                     },
                 )
-                if (draft.kind != HomeTileKind.ACCOUNT_SWITCH) {
+                if (supportedHomeTileActions(draft.kind).size > 1) {
                     SettingsDropdown(
                         label = "Action",
                         options = supportedHomeTileActions(draft.kind),
                         selected = draft.effectiveAction,
                         optionLabel = ::homeTileActionLabel,
                         onSelect = { action -> draft = draft.copy(action = action) },
+                    )
+                }
+                if (draft.kind == HomeTileKind.DAILY_MIX) {
+                    SettingsDropdown(
+                        label = "Mix", options = dailyMixes.map { it.id }, selected = draft.mixId ?: "blend",
+                        optionLabel = ::dailyMixName, onSelect = { draft = draft.copy(mixId = it) },
+                    )
+                }
+                if (draft.kind == HomeTileKind.SAVED_SEARCH) {
+                    val bookmarks: LibraryBookmarksViewModel = hiltViewModel()
+                    val views by bookmarks.views.collectAsStateWithLifecycle()
+                    SettingsDropdown(
+                        label = "Saved search or song filter",
+                        options = views.filter { it.scope == "songs" || it.scope == "search" },
+                        selected = draft.savedView,
+                        optionLabel = { "${it.name} (${it.scope})" },
+                        placeholder = "Choose a search",
+                        emptyLabel = "Save a search or song filter first",
+                        onSelect = { draft = draft.copy(savedView = it) },
                     )
                 }
                 if (draft.kind == HomeTileKind.PLAYLIST) {

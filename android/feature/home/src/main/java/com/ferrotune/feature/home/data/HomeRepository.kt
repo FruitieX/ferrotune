@@ -1,5 +1,7 @@
 package com.ferrotune.feature.home.data
 
+import com.ferrotune.core.network.generated.SourceSongsRequest
+import com.ferrotune.core.network.generated.QueueSourceRequest
 import com.ferrotune.core.network.ViewSortConfig
 import com.ferrotune.core.network.FerrotuneApiProvider
 import com.ferrotune.core.network.dto.PeriodReviewQuery
@@ -24,6 +26,19 @@ import javax.inject.Singleton
 class HomeRepository @Inject constructor(
     private val apiProvider: FerrotuneApiProvider,
 ) {
+    suspend fun randomAlbum() = apiProvider.requireApi().albums(
+        mapOf("type" to "random", "size" to "1"),
+    ).album.firstOrNull()
+
+    suspend fun randomGenre() = apiProvider.requireApi().genres().genres.genre
+        .filter { it.songCount > 0 && it.value.isNotBlank() }.randomOrNull()?.value
+
+    suspend fun randomFavorite() = apiProvider.requireApi().sourceSongIds(
+        SourceSongsRequest(
+            listOf(QueueSourceRequest("favorites")),
+        ),
+    ).ids.randomOrNull()
+
     suspend fun rediscover(kinds: List<HomeSectionKind>) =
         apiProvider.requireApi().rediscover(kinds.joinToString(",") { it.apiValue })
 

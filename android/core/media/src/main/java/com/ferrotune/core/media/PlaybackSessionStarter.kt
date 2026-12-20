@@ -86,6 +86,11 @@ class PlaybackSessionStarter @Inject constructor(
         // the queue loads, and Android only grants the foreground now. Not
         // while casting: the receiver plays the new queue, not the phone.
         if (!castRoute.isCasting.value) runCatching { repository.holdForegroundForPendingPlayback() }
+        if (ordered.sourceType == "downloads") {
+            check(!castRoute.isCasting.value) { "Disconnect Cast to play downloads" }
+            check(sessionMutex.withLock { startOfflineQueue(ordered) }) { "No playable downloads on this device" }
+            return
+        }
         if (!connectivity.isOnline.value && !castRoute.isCasting.value) {
             if (sessionMutex.withLock { startOfflineQueue(ordered) }) return
         }

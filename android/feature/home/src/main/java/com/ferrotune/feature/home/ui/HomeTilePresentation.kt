@@ -5,6 +5,10 @@ import com.ferrotune.core.network.ViewSortConfig
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.DownloadForOffline
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.GraphicEq
@@ -82,6 +86,7 @@ fun queueSourceLinkTarget(
 }
 
 sealed interface HomeTileAction {
+    data class Quick(val tile: HomeTileConfig) : HomeTileAction
     data class Link(val target: HomeLinkTarget) : HomeTileAction
     data class Queue(val spec: QueueStartSpec) : HomeTileAction
     data class SwitchAccount(val accountKey: String?) : HomeTileAction
@@ -102,6 +107,14 @@ private const val EMERALD_500 = 0xFF10B981
 
 /** Web home tile icon colors by tile kind. */
 fun homeTileIconColor(kind: HomeTileKind): Long = when (kind) {
+    HomeTileKind.RANDOM_ALBUM,
+    HomeTileKind.NEVER_PLAYED,
+    HomeTileKind.REDISCOVER,
+    HomeTileKind.DAILY_MIX,
+    HomeTileKind.SURPRISE_ME,
+    HomeTileKind.SAVED_SEARCH,
+    HomeTileKind.DOWNLOADS,
+    HomeTileKind.RANDOM_GENRE -> EMERALD_500
     HomeTileKind.LIBRARY -> 0xFF6366F1
     HomeTileKind.FAVORITES -> 0xFFEF4444
     HomeTileKind.HISTORY -> 0xFF0EA5E9
@@ -196,7 +209,7 @@ private fun baseDefinition(kind: HomeTileKind): BaseTileDefinition? = when (kind
         sectionKind = HomeSectionKind.SIMILAR_TRACKS,
     )
 
-    HomeTileKind.PLAYLIST, HomeTileKind.ACCOUNT_SWITCH -> null
+    else -> null
 }
 
 /** Mirrors the web client's per-tile presentation and queue source mapping. */
@@ -205,6 +218,31 @@ fun homeTilePresentation(
     sections: List<HomeSectionConfig> = emptyList(),
 ): HomeTilePresentation =
     basePresentation(tile, sections).copy(iconColor = homeTileIconColor(tile.kind))
+
+private fun quickTile(tile: HomeTileConfig): HomeTilePresentation {
+    val icon = when (tile.kind) {
+        HomeTileKind.RANDOM_ALBUM -> Icons.Filled.Album
+        HomeTileKind.NEVER_PLAYED -> Icons.Filled.MusicNote
+        HomeTileKind.REDISCOVER -> Icons.Filled.History
+        HomeTileKind.DAILY_MIX -> Icons.Filled.GraphicEq
+        HomeTileKind.SURPRISE_ME -> Icons.Filled.AutoAwesome
+        HomeTileKind.SAVED_SEARCH -> Icons.Filled.Search
+        HomeTileKind.DOWNLOADS -> Icons.Filled.DownloadForOffline
+        HomeTileKind.RANDOM_GENRE -> Icons.Filled.Shuffle
+        else -> error("Unknown quick tile")
+    }
+    val subtitle = when (tile.kind) {
+        HomeTileKind.DAILY_MIX -> dailyMixName(tile.mixId)
+        HomeTileKind.SAVED_SEARCH -> tile.savedView?.let {
+            subtitle(tile.effectiveAction ?: HomeTileActionMode.PLAY, it.name)
+        } ?: "Choose a saved search"
+        else -> homeTileKindDescription(tile.kind)
+    }
+    return HomeTilePresentation(
+        tile.id, homeTileKindLabel(tile.kind), subtitle, icon, HomeTileAction.Quick(tile),
+        isIncomplete = tile.kind == HomeTileKind.SAVED_SEARCH && tile.savedView == null,
+    )
+}
 
 private fun basePresentation(
     tile: HomeTileConfig,
@@ -273,7 +311,7 @@ private fun basePresentation(
         )
     }
 
-    val definition = requireNotNull(baseDefinition(tile.kind))
+    val definition = baseDefinition(tile.kind) ?: return quickTile(tile)
     val section = definition.sectionKind?.let { kind ->
         sections.firstOrNull { it.kind == kind } ?: defaultHomeSection(kind)
     }

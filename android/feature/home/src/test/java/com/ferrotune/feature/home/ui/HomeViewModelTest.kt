@@ -1,5 +1,12 @@
 package com.ferrotune.feature.home.ui
 
+import com.ferrotune.core.network.SavedLibraryView
+import com.ferrotune.feature.home.data.createHomeTile
+import com.ferrotune.feature.home.data.parseHomeTiles
+import com.ferrotune.feature.home.data.HomeTileActionMode
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import com.ferrotune.core.actions.UserMessage
 import com.ferrotune.core.actions.UserMessages
 import com.ferrotune.core.network.AccountSwitchResult
@@ -332,6 +339,28 @@ class HomeViewModelTest {
     }
 
     @Test
+    fun `quick tiles persist criteria and resolve their playback sources on tap`() = runTest {
+        val repo = HomeRepository(FakeApiProvider(FakeHomeApi()))
+        val view = SavedLibraryView("songs", "Jazz", "", JsonObject(mapOf("genre" to JsonPrimitive("Jazz"))))
+        val tiles = listOf(
+            createHomeTile(HomeTileKind.SAVED_SEARCH, HomeTileActionMode.SHUFFLE).copy(savedView = view),
+            createHomeTile(HomeTileKind.DAILY_MIX).copy(mixId = "familiar"),
+        )
+        assertEquals(tiles, parseHomeTiles(encodeHomeTiles(tiles)))
+        val saved = repo.quickQueue(tiles.first())
+        assertTrue(saved.shuffle)
+        assertEquals(view.filters["genre"], saved.filters["genre"])
+        assertEquals(JsonPrimitive("*"), saved.filters["query"])
+        assertEquals("familiar", repo.quickQueue(tiles.last()).sourceId)
+        assertEquals("album-random", repo.quickQueue(createHomeTile(HomeTileKind.RANDOM_ALBUM)).sourceId)
+        assertEquals(JsonPrimitive(0), repo.quickQueue(createHomeTile(HomeTileKind.NEVER_PLAYED)).filters["maxPlayCount"])
+        assertNotNull(repo.quickQueue(createHomeTile(HomeTileKind.REDISCOVER)).filters["lastPlayedBefore"])
+        val downloads = repo.quickQueue(createHomeTile(HomeTileKind.DOWNLOADS))
+        assertTrue(downloads.shuffle)
+        assertEquals("downloads", downloads.sourceType)
+    }
+
+    @Test
     fun `load populates tiles, sections, and server url`() {
         val api = FakeHomeApi()
 
@@ -447,7 +476,7 @@ class HomeViewModelTest {
     fun `rediscover batches enabled sections and links the queue back to its shelf`() {
         val calls = mutableListOf<String>()
         val api = object : FakeHomeApi(
-            sections = listOf(HomeSectionConfig("deep-cuts", HomeSectionKind.DEEP_CUTS, enabled = false)),
+            sections = DEFAULT_HOME_SECTIONS.map { it.copy(enabled = it.kind.rediscoverId != null && it.kind != HomeSectionKind.DEEP_CUTS) },
         ) {
             override suspend fun rediscover(sections: String): RediscoverResponse {
                 calls += sections

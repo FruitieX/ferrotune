@@ -87,6 +87,7 @@ import { getContinueListeningSourceDetails } from "@/lib/utils/continue-listenin
 import {
   getHomeTilePresentation,
   normalizeHomeTiles,
+  resolveQuickQueue,
   type HomeTileConfig,
   type HomeTilePresentation,
 } from "@/lib/utils/home-tiles";
@@ -318,7 +319,10 @@ function HomeQuickTile({
 }: {
   tile: HomeTilePresentation;
   onQueueAction: (
-    action: Extract<HomeTilePresentation["action"], { type: "queue" }>,
+    action: Extract<
+      HomeTilePresentation["action"],
+      { type: "queue" | "quick" }
+    >,
   ) => void;
   onAccountAction: (
     action: Extract<HomeTilePresentation["action"], { type: "account" }>,
@@ -370,7 +374,7 @@ function HomeQuickTile({
         //   - queue (open/play) → decisive confirm
         //   - account switch → asymmetric toggle
         //   - link → light tap (already handled by the <Link> branch above)
-        if (tile.action.type === "queue") {
+        if (tile.action.type === "queue" || tile.action.type === "quick") {
           if (tile.action.shuffle) hapticDouble();
           else hapticConfirm();
           onQueueAction(tile.action);
@@ -394,15 +398,18 @@ function HomeQuickTiles({
   tiles: HomeTileConfig[];
   homeSections: HomeSectionConfig[];
   onQueueAction: (
-    action: Extract<HomeTilePresentation["action"], { type: "queue" }>,
+    action: Extract<
+      HomeTilePresentation["action"],
+      { type: "queue" | "quick" }
+    >,
   ) => void;
   onAccountAction: (
     action: Extract<HomeTilePresentation["action"], { type: "account" }>,
   ) => void;
 }) {
-  const presentations = normalizeHomeTiles(tiles).map((tile) =>
-    getHomeTilePresentation(tile, { homeSections }),
-  );
+  const presentations = normalizeHomeTiles(tiles)
+    .filter((tile) => tile.kind !== "downloads")
+    .map((tile) => getHomeTilePresentation(tile, { homeSections }));
 
   if (presentations.length === 0) {
     return null;
@@ -908,17 +915,30 @@ export default function HomePage() {
     navigate("/search");
   };
 
-  const handleHomeTileQueueAction = (
-    action: Extract<HomeTilePresentation["action"], { type: "queue" }>,
+  const handleHomeTileQueueAction = async (
+    action: Extract<
+      HomeTilePresentation["action"],
+      { type: "queue" | "quick" }
+    >,
   ) => {
-    startQueue({
-      sourceType: action.sourceType,
-      sourceId: action.sourceId,
-      sourceName: action.sourceName,
-      startIndex: 0,
-      shuffle: action.shuffle,
-      filters: action.filters,
-    });
+    try {
+      const source =
+        action.type === "quick"
+          ? await resolveQuickQueue(action.tile, getClient()!)
+          : action;
+      await startQueue({
+        sourceType: source.sourceType,
+        sourceId: source.sourceId,
+        sourceName: source.sourceName,
+        startIndex: 0,
+        shuffle: source.shuffle,
+        filters: source.filters,
+      });
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Could not start playback",
+      );
+    }
   };
 
   const handleHomeTileAccountAction = async (

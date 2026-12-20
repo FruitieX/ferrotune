@@ -195,16 +195,24 @@ class HomeLayoutSettingsViewModelTest {
     }
 
     @Test
-    fun `section enable toggle persists normalized sections`() {
+    fun `removing and restoring a section keeps its settings and appends it once`() {
         val api = FakeLayoutApi()
         val viewModel = viewModel(api)
 
-        viewModel.setSectionEnabled("continue-listening", false)
+        assertEquals(6, viewModel.uiState.value.sections.count { it.enabled })
+        viewModel.removeSection("continue-listening")
 
         val persisted = api.preferenceValues[HomeLayoutPreferencesRepository.KEY_SECTIONS] as JsonArray
         val sections = parseHomeSections(persisted)
         val continueListening = sections.first { it.kind == HomeSectionKind.CONTINUE_LISTENING }
         assertEquals(false, continueListening.enabled)
+        viewModel.addSection(continueListening)
+        viewModel.addSection(continueListening)
+        val active = viewModel.uiState.value.sections.filter { it.enabled }
+        assertEquals(6, active.size)
+        assertEquals(continueListening.copy(enabled = true), active.last())
+        viewModel.moveSection(continueListening.id, -1)
+        assertEquals(continueListening.id, viewModel.uiState.value.sections.filter { it.enabled }[4].id)
     }
 
     @Test

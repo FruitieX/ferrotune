@@ -10,27 +10,15 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { atomWithServerStorage } from "@/lib/store/server-storage";
-import { advancedFiltersAtom, type AdvancedFilters } from "@/lib/store/ui";
-
-type Scope = "search" | "albums" | "artists" | "songs";
-interface SavedView {
-  scope: Scope;
-  name: string;
-  query: string;
-  filters: AdvancedFilters;
-}
-const viewsAtom = atomWithServerStorage<SavedView[]>(
-  "saved-library-views-v1",
-  [],
-);
+import { viewsAtom, type SavedView } from "@/lib/store/saved-views";
+import { advancedFiltersAtom } from "@/lib/store/ui";
 
 export function SavedViews({
   scope,
   query,
   onApply,
 }: {
-  scope: Scope;
+  scope: SavedView["scope"];
   query: string;
   onApply: (query: string) => void;
 }) {

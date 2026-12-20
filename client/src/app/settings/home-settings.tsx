@@ -30,7 +30,8 @@ import {
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
+import { mixes } from "@/lib/utils/daily-mixes";
+import { viewsAtom } from "@/lib/store/saved-views";
 import { Separator } from "@/components/ui/separator";
 import {
   Dialog,
@@ -61,7 +62,6 @@ import {
   hapticDestructive,
   hapticSelection,
   hapticTap,
-  hapticToggle,
 } from "@/lib/utils/haptic";
 
 const homeTileActionOptions = [
@@ -71,6 +71,11 @@ const homeTileActionOptions = [
 ] satisfies { value: HomeTileActionMode; label: string }[];
 
 export function HomeSettings({ isReady }: { isReady: boolean }) {
+  const [views] = useAtom(viewsAtom);
+  const songViews = views.filter(
+    (v) => v.scope === "songs" || v.scope === "search",
+  );
+  const [selectedSection, setSelectedSection] = useState("");
   const [savedAccounts] = useAtom(savedAccountsAtom);
   const [homeTiles, setHomeTiles] = useAtom(homeTilesAtom);
   const [homeSections, setHomeSections] = useAtom(homeSectionsAtom);
@@ -123,6 +128,11 @@ export function HomeSettings({ isReady }: { isReady: boolean }) {
 
   const normalizedHomeTiles = normalizeHomeTiles(homeTiles);
   const normalizedHomeSections = normalizeHomeSections(homeSections);
+  const activeSections = normalizedHomeSections.filter((s) => s.enabled);
+  const availableSections = normalizedHomeSections.filter((s) => !s.enabled);
+  const sectionChoice =
+    availableSections.find((s) => s.id === selectedSection) ??
+    (selectedSection === "playlist" ? undefined : availableSections[0]);
   const editingHomeTile = normalizedHomeTiles.find(
     (tile) => tile.id === editingHomeTileId,
   );
@@ -152,10 +162,7 @@ export function HomeSettings({ isReady }: { isReady: boolean }) {
     sectionId: string,
     patch: Partial<HomeSectionConfig>,
   ) => {
-    // Toggle a binary `enabled` flag with the dedicated toggle pattern so it
-    // feels distinct from a plain select change.
-    if (typeof patch.enabled === "boolean") hapticToggle();
-    else hapticSelection();
+    hapticSelection();
     setHomeSections((current) =>
       normalizeHomeSections(current).map((section) =>
         section.id === sectionId ? { ...section, ...patch } : section,
@@ -184,7 +191,8 @@ export function HomeSettings({ isReady }: { isReady: boolean }) {
   const moveHomeSection = (sectionId: string, direction: -1 | 1) => {
     hapticSelection();
     setHomeSections((current) => {
-      const next = [...normalizeHomeSections(current)];
+      const all = normalizeHomeSections(current);
+      const next = all.filter((s) => s.enabled);
       const index = next.findIndex((section) => section.id === sectionId);
       const targetIndex = index + direction;
       if (index < 0 || targetIndex < 0 || targetIndex >= next.length) {
@@ -193,7 +201,7 @@ export function HomeSettings({ isReady }: { isReady: boolean }) {
 
       const [section] = next.splice(index, 1);
       next.splice(targetIndex, 0, section);
-      return next;
+      return [...next, ...all.filter((s) => !s.enabled)];
     });
   };
 
@@ -211,7 +219,11 @@ export function HomeSettings({ isReady }: { isReady: boolean }) {
     hapticTap();
     const nextTile = createHomeTileConfig(newTileKind);
     setHomeTiles((current) => [...normalizeHomeTiles(current), nextTile]);
-    setEditingHomeTileId(nextTile.id);
+    if (
+      getSupportedHomeTileActions(newTileKind).length !== 1 ||
+      newTileKind === "dailyMix"
+    )
+      setEditingHomeTileId(nextTile.id);
   };
 
   const handleEditTileKindChange = (tile: HomeTileConfig, value: string) => {
@@ -223,6 +235,8 @@ export function HomeSettings({ isReady }: { isReady: boolean }) {
     updateHomeTile(tile.id, {
       kind: nextKind,
       action: getDefaultHomeTileAction(nextKind),
+      mixId: undefined,
+      savedView: undefined,
       playlistId: undefined,
       playlistName: undefined,
       playlistType: undefined,
@@ -281,22 +295,25 @@ export function HomeSettings({ isReady }: { isReady: boolean }) {
     });
   };
 
-  const addPlaylistHomeSection = () => {
+  const addHomeSection = () => {
     hapticTap();
-    const nextSection = createPlaylistHomeSectionConfig();
+    const next = sectionChoice
+      ? { ...sectionChoice, enabled: true }
+      : createPlaylistHomeSectionConfig();
     setHomeSections((current) => [
-      ...normalizeHomeSections(current),
-      nextSection,
+      ...normalizeHomeSections(current).filter((s) => s.id !== next.id),
+      next,
     ]);
-    setEditingHomeSectionId(nextSection.id);
+    if (next.kind === "playlistSongs") setEditingHomeSectionId(next.id);
+    setSelectedSection("");
   };
 
   const removeHomeSection = (sectionId: string) => {
     hapticDestructive();
     setHomeSections((current) =>
-      normalizeHomeSections(current).filter(
-        (section) => section.id !== sectionId,
-      ),
+      normalizeHomeSections(current)
+        .filter((s) => s.id !== sectionId || s.kind !== "playlistSongs")
+        .map((s) => (s.id === sectionId ? { ...s, enabled: false } : s)),
     );
     if (editingHomeSectionId === sectionId) {
       setEditingHomeSectionId(null);
@@ -426,7 +443,7 @@ export function HomeSettings({ isReady }: { isReady: boolean }) {
                 value={newTileKind}
                 onValueChange={handleNewTileKindChange}
               >
-                <SelectTrigger className="sm:max-w-xs">
+                <SelectTrigger aria-label="Tile to add" className="sm:max-w-xs">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -482,7 +499,63 @@ export function HomeSettings({ isReady }: { isReady: boolean }) {
                       </Select>
                     </div>
 
-                    {editingHomeTile.kind !== "accountSwitch" ? (
+                    {editingHomeTile.kind === "dailyMix" && (
+                      <Select
+                        value={editingHomeTile.mixId ?? "blend"}
+                        onValueChange={(mixId) =>
+                          updateHomeTile(editingHomeTile.id, { mixId })
+                        }
+                      >
+                        <SelectTrigger aria-label="Daily mix">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {mixes.map((m) => (
+                            <SelectItem key={m.id} value={m.id}>
+                              {m.title}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
+                    {editingHomeTile.kind === "savedSearch" &&
+                      (songViews.length ? (
+                        <Select
+                          value={String(
+                            songViews.findIndex(
+                              (v) =>
+                                v.name === editingHomeTile.savedView?.name &&
+                                v.scope === editingHomeTile.savedView.scope,
+                            ),
+                          )}
+                          onValueChange={(i) =>
+                            updateHomeTile(editingHomeTile.id, {
+                              savedView: songViews[Number(i)],
+                            })
+                          }
+                        >
+                          <SelectTrigger aria-label="Saved song search">
+                            <SelectValue>
+                              {editingHomeTile.savedView?.name ??
+                                "Choose a saved song search"}
+                            </SelectValue>
+                          </SelectTrigger>
+                          <SelectContent>
+                            {songViews.map((v, i) => (
+                              <SelectItem key={i} value={String(i)}>
+                                {v.name} ({v.scope})
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      ) : (
+                        <p>
+                          {editingHomeTile.savedView?.name ??
+                            "Save a search in Search or Library → Songs first."}
+                        </p>
+                      ))}
+                    {getSupportedHomeTileActions(editingHomeTile.kind).length >
+                    1 ? (
                       <div className="space-y-2">
                         <Label>Action</Label>
                         <Select
@@ -605,7 +678,7 @@ export function HomeSettings({ isReady }: { isReady: boolean }) {
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid gap-2">
-              {normalizedHomeSections.map((section, index) => {
+              {activeSections.map((section, index) => {
                 const presentation = getHomeSectionPresentation(section);
                 const SectionIcon = presentation.icon;
                 return (
@@ -625,26 +698,20 @@ export function HomeSettings({ isReady }: { isReady: boolean }) {
                       </p>
                     </div>
                     <div className="col-span-2 flex min-w-0 items-center justify-end gap-1 sm:col-auto sm:shrink-0">
-                      <Switch
-                        checked={section.enabled}
-                        onCheckedChange={(enabled) =>
-                          updateHomeSection(section.id, { enabled })
-                        }
-                        aria-label={`Show ${presentation.label}`}
-                      />
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8"
-                        aria-label={`Edit ${presentation.label}`}
-                        onClick={() => {
-                          hapticTap();
-                          setEditingHomeSectionId(section.id);
-                        }}
-                        disabled={!presentation.hasSettings}
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </Button>
+                      {presentation.hasSettings && (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8"
+                          aria-label={`Edit ${presentation.label}`}
+                          onClick={() => {
+                            hapticTap();
+                            setEditingHomeSectionId(section.id);
+                          }}
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </Button>
+                      )}
                       <Button
                         variant="ghost"
                         size="icon"
@@ -661,21 +728,20 @@ export function HomeSettings({ isReady }: { isReady: boolean }) {
                         className="h-8 w-8"
                         aria-label={`Move ${presentation.label} down`}
                         onClick={() => moveHomeSection(section.id, 1)}
-                        disabled={index === normalizedHomeSections.length - 1}
+                        disabled={index === activeSections.length - 1}
                       >
                         <ArrowDown className="h-4 w-4" />
                       </Button>
-                      {section.kind === "playlistSongs" ? (
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8 text-destructive hover:text-destructive"
-                          aria-label={`Remove ${presentation.label}`}
-                          onClick={() => removeHomeSection(section.id)}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      ) : null}
+
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 text-destructive hover:text-destructive"
+                        aria-label={`Remove ${presentation.label}`}
+                        onClick={() => removeHomeSection(section.id)}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
                     </div>
                   </div>
                 );
@@ -684,11 +750,31 @@ export function HomeSettings({ isReady }: { isReady: boolean }) {
 
             <Separator />
 
-            <Button className="gap-2" onClick={addPlaylistHomeSection}>
-              <Plus className="h-4 w-4" />
-              Add Playlist Section
-            </Button>
-
+            <div className="flex flex-wrap gap-2">
+              <Select
+                value={sectionChoice?.id ?? "playlist"}
+                onValueChange={setSelectedSection}
+              >
+                <SelectTrigger
+                  className="min-w-40 flex-1"
+                  aria-label="Section to add"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {availableSections.map((s) => (
+                    <SelectItem key={s.id} value={s.id}>
+                      {getHomeSectionPresentation(s).label}
+                    </SelectItem>
+                  ))}
+                  <SelectItem value="playlist">Playlist songs</SelectItem>
+                </SelectContent>
+              </Select>
+              <Button className="gap-2" onClick={addHomeSection}>
+                <Plus className="h-4 w-4" />
+                Add Section
+              </Button>
+            </div>
             <Dialog
               open={Boolean(editingHomeSection)}
               onOpenChange={(open) => {
@@ -798,7 +884,10 @@ export function HomeSettings({ isReady }: { isReady: boolean }) {
               </DialogContent>
             </Dialog>
 
-            <ForgottenFavoritesSettings />
+            {(activeSections.some((s) => s.kind === "forgottenFavorites") ||
+              normalizedHomeTiles.some(
+                (t) => t.kind === "forgottenFavorites",
+              )) && <ForgottenFavoritesSettings />}
           </CardContent>
         </Card>
       </motion.div>

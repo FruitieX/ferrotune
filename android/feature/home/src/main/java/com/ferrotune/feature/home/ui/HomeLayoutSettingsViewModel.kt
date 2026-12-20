@@ -1,5 +1,6 @@
 package com.ferrotune.feature.home.ui
 
+import com.ferrotune.feature.home.data.HomeSectionKind
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ferrotune.core.datastore.Accounts
@@ -98,25 +99,30 @@ class HomeLayoutSettingsViewModel @Inject constructor(
     }
 
     fun addSection(section: HomeSectionConfig) {
-        persistSections(state.value.sections + section)
+        persistSections(state.value.sections.filterNot { it.id == section.id } + section.copy(enabled = true))
     }
 
     fun updateSection(section: HomeSectionConfig) {
         persistSections(state.value.sections.map { if (it.id == section.id) section else it })
     }
 
-    fun setSectionEnabled(sectionId: String, enabled: Boolean) {
+    private fun setSectionEnabled(sectionId: String, enabled: Boolean) {
         persistSections(
             state.value.sections.map { if (it.id == sectionId) it.copy(enabled = enabled) else it },
         )
     }
 
     fun moveSection(sectionId: String, delta: Int) {
-        persistSections(moveItem(state.value.sections, sectionId, delta) { it.id })
+        val sections = state.value.sections
+        persistSections(moveItem(sections.filter { it.enabled }, sectionId, delta) { it.id } + sections.filterNot { it.enabled })
     }
 
     fun removeSection(sectionId: String) {
-        persistSections(state.value.sections.filterNot { it.id == sectionId })
+        if (state.value.sections.any { it.id == sectionId && it.kind == HomeSectionKind.PLAYLIST_SONGS }) {
+            persistSections(state.value.sections.filterNot { it.id == sectionId })
+        } else {
+            setSectionEnabled(sectionId, false)
+        }
     }
 
     fun setForgottenFavorites(settings: ForgottenFavoritesSettings) {

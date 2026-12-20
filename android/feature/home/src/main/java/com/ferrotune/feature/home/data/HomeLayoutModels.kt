@@ -1,9 +1,13 @@
 package com.ferrotune.feature.home.data
 
+import com.ferrotune.core.network.SavedLibraryView
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -21,6 +25,14 @@ import kotlinx.serialization.json.intOrNull
 enum class HomeTileKind(val apiValue: String) {
     FAVORITES("favorites"),
     LIBRARY("library"),
+    RANDOM_ALBUM("randomAlbum"),
+    NEVER_PLAYED("neverPlayed"),
+    REDISCOVER("rediscover"),
+    DAILY_MIX("dailyMix"),
+    SURPRISE_ME("surpriseMe"),
+    SAVED_SEARCH("savedSearch"),
+    DOWNLOADS("downloads"),
+    RANDOM_GENRE("randomGenre"),
     HISTORY("history"),
     FORGOTTEN_FAVORITES("forgottenFavorites"),
     MOST_PLAYED_RECENTLY("mostPlayedRecently"),
@@ -70,22 +82,35 @@ data class HomeTileConfig(
     val playlistType: HomePlaylistType? = null,
     val accountKey: String? = null,
     val accountLabel: String? = null,
+    val mixId: String? = null,
+    val savedView: SavedLibraryView? = null,
 ) {
     val effectiveAction: HomeTileActionMode?
         get() = action ?: defaultHomeTileAction(kind)
 }
 
 fun defaultHomeTileAction(kind: HomeTileKind): HomeTileActionMode? = when (kind) {
+    HomeTileKind.RANDOM_ALBUM -> HomeTileActionMode.PLAY
+    HomeTileKind.NEVER_PLAYED -> HomeTileActionMode.SHUFFLE
+    HomeTileKind.REDISCOVER -> HomeTileActionMode.SHUFFLE
+    HomeTileKind.DAILY_MIX -> HomeTileActionMode.PLAY
+    HomeTileKind.SURPRISE_ME -> HomeTileActionMode.PLAY
+    HomeTileKind.SAVED_SEARCH -> HomeTileActionMode.PLAY
+    HomeTileKind.DOWNLOADS -> HomeTileActionMode.SHUFFLE
+    HomeTileKind.RANDOM_GENRE -> HomeTileActionMode.SHUFFLE
     HomeTileKind.ACCOUNT_SWITCH -> null
     HomeTileKind.LIBRARY, HomeTileKind.PLAYLIST -> HomeTileActionMode.PLAY
     else -> HomeTileActionMode.OPEN
 }
 
 fun supportedHomeTileActions(kind: HomeTileKind): List<HomeTileActionMode> =
-    if (kind == HomeTileKind.ACCOUNT_SWITCH) {
-        emptyList()
-    } else {
-        HomeTileActionMode.entries.toList()
+    when (kind) {
+        HomeTileKind.ACCOUNT_SWITCH -> emptyList()
+        HomeTileKind.SAVED_SEARCH -> listOf(HomeTileActionMode.PLAY, HomeTileActionMode.SHUFFLE)
+        HomeTileKind.RANDOM_ALBUM, HomeTileKind.NEVER_PLAYED, HomeTileKind.REDISCOVER,
+        HomeTileKind.DAILY_MIX, HomeTileKind.SURPRISE_ME, HomeTileKind.DOWNLOADS,
+        HomeTileKind.RANDOM_GENRE -> listOfNotNull(defaultHomeTileAction(kind))
+        else -> HomeTileActionMode.entries.toList()
     }
 
 fun createHomeTile(
@@ -127,6 +152,10 @@ fun parseHomeTiles(array: JsonArray): List<HomeTileConfig> =
             playlistType = HomePlaylistType.fromApiValue(obj.string("playlistType")),
             accountKey = obj.string("accountKey"),
             accountLabel = obj.string("accountLabel"),
+            mixId = obj.string("mixId"),
+            savedView = obj["savedView"]?.let { view ->
+                runCatching { Json.decodeFromJsonElement<SavedLibraryView>(view) }.getOrNull()
+            },
         )
     }
 
@@ -140,6 +169,8 @@ fun encodeHomeTiles(tiles: List<HomeTileConfig>): JsonArray = JsonArray(
             tile.playlistName?.let { put("playlistName", JsonPrimitive(it)) }
             tile.playlistType?.let { put("playlistType", JsonPrimitive(it.apiValue)) }
             tile.accountKey?.let { put("accountKey", JsonPrimitive(it)) }
+            tile.mixId?.let { put("mixId", JsonPrimitive(it)) }
+            tile.savedView?.let { put("savedView", Json.encodeToJsonElement(it)) }
             tile.accountLabel?.let { put("accountLabel", JsonPrimitive(it)) }
         }
     },
@@ -204,9 +235,9 @@ val DEFAULT_HOME_SECTIONS: List<HomeSectionConfig> = listOf(
         kind = HomeSectionKind.MOST_PLAYED_RECENTLY,
         mostPlayedRecentlyDays = DEFAULT_MOST_PLAYED_RECENTLY_DAYS,
     ),
-    HomeSectionConfig(id = "most-liked", kind = HomeSectionKind.MOST_LIKED),
+    HomeSectionConfig(id = "most-liked", kind = HomeSectionKind.MOST_LIKED, enabled = false),
     HomeSectionConfig(id = "recently-added", kind = HomeSectionKind.RECENTLY_ADDED),
-    HomeSectionConfig(id = "forgotten-favorites", kind = HomeSectionKind.FORGOTTEN_FAVORITES),
+    HomeSectionConfig(id = "forgotten-favorites", kind = HomeSectionKind.FORGOTTEN_FAVORITES, enabled = false),
     HomeSectionConfig(id = "discover", kind = HomeSectionKind.DISCOVER),
     HomeSectionConfig(id = "similar-tracks", kind = HomeSectionKind.SIMILAR_TRACKS),
     HomeSectionConfig(
@@ -221,7 +252,7 @@ val DEFAULT_HOME_SECTIONS: List<HomeSectionConfig> = listOf(
         enabled = false,
     ),
 ) + HomeSectionKind.entries.mapNotNull { kind ->
-    kind.rediscoverId?.let { HomeSectionConfig(id = it, kind = kind) }
+    kind.rediscoverId?.let { HomeSectionConfig(id = it, kind = kind, enabled = false) }
 }
 
 fun defaultHomeSection(kind: HomeSectionKind): HomeSectionConfig =

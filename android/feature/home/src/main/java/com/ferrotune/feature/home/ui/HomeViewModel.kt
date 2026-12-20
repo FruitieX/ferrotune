@@ -181,6 +181,10 @@ class HomeViewModel @Inject constructor(
 
     fun onTileAction(action: HomeTileAction) {
         when (action) {
+            is HomeTileAction.Quick -> viewModelScope.launch {
+                runCatching { sessionStarter.startQueue(repository.quickQueue(action.tile)) }
+                    .onFailure { messages.failure("Couldn't start playback", it) }
+            }
             is HomeTileAction.Queue -> startQueue(action.spec)
             is HomeTileAction.SwitchAccount -> switchAccount(action.accountKey)
             is HomeTileAction.Link -> Unit

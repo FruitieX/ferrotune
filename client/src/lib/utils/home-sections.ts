@@ -223,12 +223,12 @@ export const DEFAULT_HOME_SECTIONS: HomeSectionConfig[] = [
     enabled: true,
     mostPlayedRecentlyDays: DEFAULT_MOST_PLAYED_RECENTLY_DAYS,
   },
-  { id: "most-liked", kind: "mostLiked", enabled: true },
+  { id: "most-liked", kind: "mostLiked", enabled: false },
   { id: "recently-added", kind: "recentlyAdded", enabled: true },
   {
     id: "forgotten-favorites",
     kind: "forgottenFavorites",
-    enabled: true,
+    enabled: false,
   },
   { id: "discover", kind: "discover", enabled: true },
   { id: "similar-tracks", kind: "similarTracks", enabled: true },
@@ -239,7 +239,7 @@ export const DEFAULT_HOME_SECTIONS: HomeSectionConfig[] = [
     topAlbumsDays: DEFAULT_TOP_ALBUMS_DAYS,
   },
   { id: "recent-albums", kind: "recentAlbums", enabled: false },
-  ...REDISCOVER_SECTIONS.map(({ id, kind }) => ({ id, kind, enabled: true })),
+  ...REDISCOVER_SECTIONS.map(({ id, kind }) => ({ id, kind, enabled: false })),
 ];
 
 const homeSectionKinds: readonly string[] = HOME_SECTION_OPTIONS.map(

@@ -1,4 +1,8 @@
 import {
+  Disc3,
+  Music,
+  Download,
+  Search,
   AudioLines,
   Clock,
   Heart,
@@ -21,7 +25,20 @@ import {
 } from "@/lib/utils/home-sections";
 import { getPlaylistDetailsHref } from "@/lib/utils/source-links";
 
+import type { SavedView } from "@/lib/store/saved-views";
+import { mixes } from "./daily-mixes";
+import type { FerrotuneClient } from "@/lib/api/client";
+type QuickKind =
+  | "randomAlbum"
+  | "neverPlayed"
+  | "rediscover"
+  | "dailyMix"
+  | "surpriseMe"
+  | "savedSearch"
+  | "downloads"
+  | "randomGenre";
 export type HomeTileKind =
+  | QuickKind
   | "library"
   | "favorites"
   | "history"
@@ -47,6 +64,8 @@ export interface HomeTileConfig {
   playlistType?: HomeTilePlaylistType;
   accountKey?: string;
   accountLabel?: string;
+  mixId?: string;
+  savedView?: SavedView;
 }
 
 export interface HomeTileOption {
@@ -59,6 +78,7 @@ export interface HomeTileOption {
 }
 
 export type HomeTileAction =
+  | { type: "quick"; tile: HomeTileConfig; shuffle: boolean }
   | { type: "link"; href: string }
   | {
       type: "queue";
@@ -89,7 +109,69 @@ export const DEFAULT_HOME_TILES: HomeTileConfig[] = [
   { id: "history", kind: "history", action: "open" },
 ];
 
+const quickOptions: HomeTileOption[] = [
+  {
+    kind: "randomAlbum",
+    label: "Random album",
+    description: "Play an album in track order",
+    icon: Disc3,
+    supportedActions: ["play"],
+  },
+  {
+    kind: "neverPlayed",
+    label: "Never played",
+    description: "Shuffle songs with no plays",
+    icon: Music,
+    supportedActions: ["shuffle"],
+  },
+  {
+    kind: "rediscover",
+    label: "Rediscover",
+    description: "Shuffle songs last played at least a year ago",
+    icon: History,
+    supportedActions: ["shuffle"],
+  },
+  {
+    kind: "dailyMix",
+    label: "Daily mix",
+    description: "Play a personalized mix",
+    icon: AudioLines,
+    supportedActions: ["play"],
+  },
+  {
+    kind: "surpriseMe",
+    label: "Surprise me",
+    description: "Start radio from a random favorite",
+    icon: Sparkles,
+    supportedActions: ["play"],
+  },
+  {
+    kind: "savedSearch",
+    label: "Saved search",
+    description: "Play a saved song search or filter",
+    icon: Search,
+    supportedActions: ["play", "shuffle"],
+  },
+  {
+    kind: "downloads",
+    label: "Downloaded music (Android)",
+    description: "Shuffle local downloads on Android",
+    icon: Download,
+    supportedActions: ["shuffle"],
+  },
+  {
+    kind: "randomGenre",
+    label: "Random genre",
+    description: "Shuffle songs from a random genre",
+    icon: Shuffle,
+    supportedActions: ["shuffle"],
+  },
+];
+function isQuickKind(kind: HomeTileKind): kind is QuickKind {
+  return quickOptions.some((option) => option.kind === kind);
+}
 export const HOME_TILE_OPTIONS: HomeTileOption[] = [
+  ...quickOptions,
   {
     kind: "favorites",
     label: "Favorites",
@@ -178,6 +260,7 @@ export function getHomeTileOption(kind: HomeTileKind): HomeTileOption {
 export function getDefaultHomeTileAction(
   kind: HomeTileKind,
 ): HomeTileActionMode | undefined {
+  if (isQuickKind(kind)) return getSupportedHomeTileActions(kind)[0];
   return kind === "accountSwitch"
     ? undefined
     : kind === "playlist" || kind === "library"
@@ -188,6 +271,7 @@ export function getDefaultHomeTileAction(
 export function getSupportedHomeTileActions(
   kind: HomeTileKind,
 ): HomeTileActionMode[] {
+  if (isQuickKind(kind)) return getHomeTileOption(kind).supportedActions ?? [];
   return kind === "accountSwitch" ? [] : ["open", "play", "shuffle"];
 }
 
@@ -255,7 +339,7 @@ type BaseTileDefinition = {
 };
 
 const baseTileDefinitions: Record<
-  Exclude<HomeTileKind, "playlist" | "accountSwitch">,
+  Exclude<HomeTileKind, QuickKind | "playlist" | "accountSwitch">,
   BaseTileDefinition
 > = {
   library: {
@@ -364,7 +448,7 @@ function actionSubtitle(action: HomeTileActionMode, target: string): string {
 }
 
 function getSectionConfigForTile(
-  kind: Exclude<HomeTileKind, "playlist" | "accountSwitch">,
+  kind: Exclude<HomeTileKind, QuickKind | "playlist" | "accountSwitch">,
   homeSections?: HomeSectionConfig[],
 ): HomeSectionConfig | undefined {
   switch (kind) {
@@ -379,7 +463,7 @@ function getSectionConfigForTile(
 }
 
 function getQueueFiltersForTile(
-  kind: Exclude<HomeTileKind, "playlist" | "accountSwitch">,
+  kind: Exclude<HomeTileKind, QuickKind | "playlist" | "accountSwitch">,
   section?: HomeSectionConfig,
 ): Record<string, unknown> | undefined {
   switch (kind) {
@@ -439,6 +523,28 @@ export function getHomeTilePresentation(
 ): HomeTilePresentation {
   const action = tile.action ?? getDefaultHomeTileAction(tile.kind) ?? "open";
 
+  if (isQuickKind(tile.kind)) {
+    const option = getHomeTileOption(tile.kind);
+    const mix = mixes.find((m) => m.id === (tile.mixId ?? "blend"));
+    const label =
+      tile.kind === "dailyMix"
+        ? mix?.title
+        : tile.kind === "savedSearch"
+          ? tile.savedView?.name
+          : undefined;
+    return {
+      id: tile.id,
+      label: label ?? option.label,
+      subtitle:
+        tile.kind === "savedSearch" && label
+          ? actionSubtitle(action, "saved search")
+          : option.description,
+      icon: option.icon,
+      iconClassName: "text-primary",
+      action: { type: "quick", tile, shuffle: action === "shuffle" },
+      isIncomplete: tile.kind === "savedSearch" && !tile.savedView,
+    };
+  }
   if (tile.kind !== "playlist" && tile.kind !== "accountSwitch") {
     const definition = baseTileDefinitions[tile.kind];
     const section = getSectionConfigForTile(tile.kind, options.homeSections);
@@ -523,5 +629,90 @@ export function getHomeTilePresentation(
         action: { type: "account", accountKey: tile.accountKey },
         isIncomplete: !tile.accountKey,
       };
+  }
+}
+
+export async function resolveQuickQueue(
+  tile: HomeTileConfig,
+  client: FerrotuneClient,
+): Promise<Omit<Extract<HomeTileAction, { type: "queue" }>, "type">> {
+  const sourceName = getHomeTilePresentation(tile).label;
+  const pick = <T>(items: T[]) =>
+    items[Math.floor(Math.random() * items.length)];
+  switch (tile.kind) {
+    case "randomAlbum": {
+      const album = (await client.getAlbumList2({ type: "random", size: 1 }))
+        .albumList2.album?.[0];
+      if (!album) throw new Error("No albums available");
+      return {
+        sourceType: "album",
+        sourceId: album.id,
+        sourceName: album.name,
+        shuffle: false,
+      };
+    }
+    case "randomGenre": {
+      const genre = pick(
+        ((await client.getGenres()).genres?.genre ?? []).filter(
+          (g) => g.songCount > 0,
+        ),
+      );
+      if (!genre) throw new Error("No genres available");
+      return {
+        sourceType: "genre",
+        sourceId: genre.value,
+        sourceName: genre.value,
+        shuffle: true,
+      };
+    }
+    case "surpriseMe": {
+      const id = pick(
+        (await client.getSourceSongIds([{ sourceType: "favorites" }])).ids,
+      );
+      if (!id) throw new Error("Favorite a song first");
+      return {
+        sourceType: "songRadio",
+        sourceId: id,
+        sourceName,
+        shuffle: false,
+      };
+    }
+    case "dailyMix":
+      return {
+        sourceType: "dailyRadio",
+        sourceId: tile.mixId ?? "blend",
+        sourceName,
+        shuffle: false,
+      };
+    case "neverPlayed":
+      return {
+        sourceType: "library",
+        sourceName,
+        shuffle: true,
+        filters: { maxPlayCount: 0 },
+      };
+    case "rediscover":
+      return {
+        sourceType: "library",
+        sourceName,
+        shuffle: true,
+        filters: {
+          lastPlayedBefore: new Date(Date.now() - 365 * 86400000)
+            .toISOString()
+            .slice(0, 10),
+        },
+      };
+    case "savedSearch": {
+      const view = tile.savedView;
+      if (!view) throw new Error("Choose a saved song search in Settings");
+      return {
+        sourceType: "search",
+        sourceName,
+        shuffle: tile.action === "shuffle",
+        filters: { ...view.filters, query: view.query.trim() || "*" },
+      };
+    }
+    default:
+      throw new Error("This tile is unavailable on this device");
   }
 }
