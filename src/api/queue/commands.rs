@@ -345,11 +345,7 @@ async fn start_live_queue(
         current_index,
         is_shuffled: shuffle.is_some(),
         starting_song_id: Some(current_entry.song_id),
-        live: Some(LiveList {
-            source,
-            total,
-            ordered,
-        }),
+        live: Some(LiveList::new(source, total, ordered)),
     }))
 }
 
@@ -820,14 +816,15 @@ pub async fn toggle_shuffle(
         let database = &state.database;
         // A cursor mismatch in resolve_queue loads the whole order. Otherwise
         // the cursor key has already been checked against the source row.
-        let current_key = if live.ordered.is_none() && queue.current_entry_key.is_some() {
-            queue.current_entry_key.clone()
-        } else {
-            live.at(database, &queue, user.user_id, current_index)
-                .await?
-                .map(|entry| entry.key)
-                .or_else(|| queue.current_entry_key.clone())
-        };
+        let current_key =
+            if !queue.is_shuffled && live.ordered.is_none() && queue.current_entry_key.is_some() {
+                queue.current_entry_key.clone()
+            } else {
+                live.at(database, &queue, user.user_id, current_index)
+                    .await?
+                    .map(|entry| entry.key)
+                    .or_else(|| queue.current_entry_key.clone())
+            };
         let (shuffle, new_index) = if request.enabled {
             // The playing entry starts the new shuffle.
             let shuffle = repo::queue::LiveShuffle {
@@ -993,12 +990,21 @@ pub async fn toggle_shuffle(
     }
 }
 
+#[derive(Serialize)]
+pub struct PositionResponse {
+    #[serde(flatten)]
+    result: QueueSuccessResponse,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    queue: Option<GetQueueResponse>,
+}
+
 /// POST /api/queue/position - Update current position
 pub async fn update_position(
     user: FerrotuneAuthenticatedUser,
     State(state): State<Arc<AppState>>,
+    Query(params): Query<CurrentWindowParams>,
     Json(request): Json<UpdatePositionRequest>,
-) -> FerrotuneApiResult<Json<QueueSuccessResponse>> {
+) -> FerrotuneApiResult<Json<PositionResponse>> {
     let session_id = require_session_id(request.session_id.as_deref())?;
     let mut edit = state
         .session_manager
@@ -1024,7 +1030,7 @@ pub async fn update_position(
         source_total,
         mut live,
     } = require_queue(&state.database, user.user_id, session_id).await?;
-    let layout =
+    let mut layout =
         UpNextLayout::new(repo::queue::list_up_next_by_session(&state.database, session_id).await?);
     let display_total = layout.total(source_total);
     let current_source_index = queue.current_index.max(0) as usize;
@@ -1128,6 +1134,7 @@ pub async fn update_position(
                 change.current_index = index as i64;
                 change.played_count = Some(queue.played_count_at(index));
                 change.remove_up_next = played.iter().map(|(id, _)| id.clone()).collect();
+                layout.rows.drain(..played.len());
                 change.insert_entries = Some((stored as i64, played));
             }
         }
@@ -1143,8 +1150,7 @@ pub async fn update_position(
         invalidate_shuffle_cache(&state, user.user_id).await;
     }
     announce_claim(&state, session_id, claim).await;
-    let up_next_count =
-        repo::queue::count_up_next_by_session(&state.database, session_id).await? as usize;
+    let up_next_count = layout.len();
 
     if reshuffle {
         broadcast_queue_changed(&state, session_id).await;
@@ -1152,13 +1158,46 @@ pub async fn update_position(
         broadcast_position_updated(&state, session_id, request_client_id).await;
     }
 
-    Ok(Json(QueueSuccessResponse {
-        undo_token: None,
-        success: true,
-        new_index: Some(new_index),
-        total_count: Some(display_total),
-        added_count: None,
-        up_next_count: Some(up_next_count),
+    // Only jumps request a page. Progress reports stay small. A failed
+    // page read must not turn a committed edit into a retry of the jump.
+    let page = if params.radius.is_some() {
+        let read = async {
+            let queue =
+                repo::queue::get_play_queue_by_session(&state.database, session_id, user.user_id)
+                    .await?
+                    .ok_or_else(|| Error::NotFound("Queue no longer exists".into()))?;
+            let resolved = if changed_order {
+                resolve_queue(&state.database, user.user_id, session_id, queue).await?
+            } else {
+                ResolvedQueue {
+                    queue,
+                    source_total,
+                    live,
+                }
+            };
+            current_window(&state, user.user_id, session_id, resolved, &layout, &params).await
+        };
+        match read.await {
+            Ok(page) => Some(page),
+            Err(err) => {
+                tracing::warn!(?err, "Failed to read queue window after jump");
+                None
+            }
+        }
+    } else {
+        None
+    };
+
+    Ok(Json(PositionResponse {
+        queue: page,
+        result: QueueSuccessResponse {
+            undo_token: None,
+            success: true,
+            new_index: Some(new_index),
+            total_count: Some(display_total),
+            added_count: None,
+            up_next_count: Some(up_next_count),
+        },
     }))
 }
 

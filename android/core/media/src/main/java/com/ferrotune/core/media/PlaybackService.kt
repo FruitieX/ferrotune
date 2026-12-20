@@ -221,6 +221,13 @@ class PlaybackService : MediaSessionService() {
 
     // Custom AudioProcessor for ReplayGain (supports boost > 0 dB and clipping detection)
     private val replayGainProcessor = ReplayGainAudioProcessor()
+    private val trackGain = TrackGain(
+        enqueue = { apply -> player.createMessage { _, _ -> apply() }.send() },
+        applyGain = { db ->
+            replayGainProcessor.setGainDb(db)
+            replayGainProcessor.resetPeakTracker()
+        },
+    )
 
     // === Queue management state ===
     // Kotlin handles queue fetching, skip, repeat, shuffle, and scrobbling
@@ -2089,9 +2096,9 @@ class PlaybackService : MediaSessionService() {
 
             mediaItems[exoStartIndex] = newMediaItem
 
-            player.playWhenReady = effectivePlayWhenReady
             player.setMediaItems(mediaItems, exoStartIndex, 0)
-            applyTrackReplayGain(currentTrack, exoStartIndex)
+            applyTrackReplayGain(currentTrack, exoStartIndex, afterSeek = true)
+            player.playWhenReady = effectivePlayWhenReady
             player.prepare()
             invalidateSessionExport()
 
@@ -2101,9 +2108,9 @@ class PlaybackService : MediaSessionService() {
         } else {
             seekTimeOffsetMs = 0
 
-            player.playWhenReady = effectivePlayWhenReady
             player.setMediaItems(mediaItems, exoStartIndex, startPositionMs)
-            applyTrackReplayGain(currentTrack, exoStartIndex)
+            applyTrackReplayGain(currentTrack, exoStartIndex, afterSeek = true)
+            player.playWhenReady = effectivePlayWhenReady
             player.prepare()
             invalidateSessionExport()
 
@@ -2311,10 +2318,9 @@ class PlaybackService : MediaSessionService() {
                     serverQueueIndex = 0
                     queueIndex = 0
                     setCurrentTrack(queue.getOrNull(exoIndex))
-                    applyTrackReplayGain(currentTrack, exoIndex)
                     resetScrobbleState()
-                    player.playWhenReady = continuePlayback
                     player.seekTo(exoIndex, 0)
+                    player.playWhenReady = continuePlayback
                     if (PlaybackResumeLogic.requiresReprepareToResume(player.playbackState)) {
                         player.prepare()
                     }
@@ -2332,11 +2338,10 @@ class PlaybackService : MediaSessionService() {
             val generation = nextQueueLoadGeneration("skip next wrap")
             apiExecutor.execute {
                 try {
-                    apiClient.updatePosition(0, 0, reshuffle = advance.reshuffle)
-                    val response = apiClient.getQueueWindow(QUEUE_WINDOW_RADIUS)
+                    val response = apiClient.jumpWindow(0, QUEUE_WINDOW_RADIUS, reshuffle = advance.reshuffle)
                     handler.post {
                         if (!isQueueLoadGenerationCurrent(generation, "skip next wrap")) return@post
-                        handleQueueWindowResponse(response, 0, 0, continuePlayback)
+                        handleQueueWindowResponse(response, response.currentIndex, 0, continuePlayback)
                     }
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to wrap queue", e)
@@ -2352,8 +2357,8 @@ class PlaybackService : MediaSessionService() {
         val exoIndex = exoIndexToServerPosition.indexOf(nextIndex)
         if (exoIndex >= 0) {
             nextQueueLoadGeneration("skip next loaded")
-            player.playWhenReady = continuePlayback
             player.seekTo(exoIndex, 0)
+            player.playWhenReady = continuePlayback
             reprepareAfterSeekIfStopped("autonomousSkipNext")
             invalidateSessionExport()
             maybePrefetchMore()
@@ -2363,11 +2368,10 @@ class PlaybackService : MediaSessionService() {
             val generation = nextQueueLoadGeneration("skip next fetch")
             apiExecutor.execute {
                 try {
-                    apiClient.updatePosition(nextIndex, 0)
-                    val response = apiClient.getQueueWindow(QUEUE_WINDOW_RADIUS)
+                    val response = apiClient.jumpWindow(nextIndex, QUEUE_WINDOW_RADIUS)
                     handler.post {
                         if (!isQueueLoadGenerationCurrent(generation, "skip next fetch")) return@post
-                        handleQueueWindowResponse(response, nextIndex, 0, continuePlayback)
+                        handleQueueWindowResponse(response, response.currentIndex, 0, continuePlayback)
                     }
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to fetch window for skip next", e)
@@ -2411,10 +2415,9 @@ class PlaybackService : MediaSessionService() {
                         serverQueueIndex = targetIndex
                         queueIndex = targetIndex
                         setCurrentTrack(queue.getOrNull(exoIndex))
-                        applyTrackReplayGain(currentTrack, exoIndex)
                         resetScrobbleState()
-                        player.playWhenReady = continuePlayback
                         player.seekTo(exoIndex, 0)
+                        player.playWhenReady = continuePlayback
                         if (PlaybackResumeLogic.requiresReprepareToResume(player.playbackState)) {
                             player.prepare()
                         }
@@ -2430,11 +2433,10 @@ class PlaybackService : MediaSessionService() {
                 val generation = nextQueueLoadGeneration("skip previous wrap")
                 apiExecutor.execute {
                     try {
-                        apiClient.updatePosition(serverTotalCount - 1, 0)
-                        val response = apiClient.getQueueWindow(QUEUE_WINDOW_RADIUS)
+                        val response = apiClient.jumpWindow(serverTotalCount - 1, QUEUE_WINDOW_RADIUS)
                         handler.post {
                             if (!isQueueLoadGenerationCurrent(generation, "skip previous wrap")) return@post
-                            handleQueueWindowResponse(response, serverTotalCount - 1, 0, continuePlayback)
+                            handleQueueWindowResponse(response, response.currentIndex, 0, continuePlayback)
                         }
                     } catch (e: Exception) {
                         Log.e(TAG, "Failed to wrap queue backward", e)
@@ -2452,8 +2454,8 @@ class PlaybackService : MediaSessionService() {
         val exoIndex = exoIndexToServerPosition.indexOf(prevIndex)
         if (exoIndex >= 0) {
             nextQueueLoadGeneration("skip previous loaded")
-            player.playWhenReady = continuePlayback
             player.seekTo(exoIndex, 0)
+            player.playWhenReady = continuePlayback
             reprepareAfterSeekIfStopped("autonomousSkipPrevious")
             invalidateSessionExport()
             maybePrefetchMore()
@@ -2461,11 +2463,10 @@ class PlaybackService : MediaSessionService() {
             val generation = nextQueueLoadGeneration("skip previous fetch")
             apiExecutor.execute {
                 try {
-                    apiClient.updatePosition(prevIndex, 0)
-                    val response = apiClient.getQueueWindow(QUEUE_WINDOW_RADIUS)
+                    val response = apiClient.jumpWindow(prevIndex, QUEUE_WINDOW_RADIUS)
                     handler.post {
                         if (!isQueueLoadGenerationCurrent(generation, "skip previous fetch")) return@post
-                        handleQueueWindowResponse(response, prevIndex, 0, continuePlayback)
+                        handleQueueWindowResponse(response, response.currentIndex, 0, continuePlayback)
                     }
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to fetch window for skip previous", e)
@@ -3337,10 +3338,9 @@ class PlaybackService : MediaSessionService() {
             serverQueueIndex = index
             queueIndex = index
             setCurrentTrack(queue.getOrNull(exoIndex))
-            applyTrackReplayGain(currentTrack, exoIndex)
             resetScrobbleState()
-            player.playWhenReady = true
             player.seekTo(exoIndex, 0)
+            player.playWhenReady = true
             if (PlaybackResumeLogic.requiresReprepareToResume(player.playbackState)) {
                 Log.d(TAG, "playAtIndex: re-preparing offline player from state=${playbackStateName(player.playbackState)}")
                 player.prepare()
@@ -3352,20 +3352,14 @@ class PlaybackService : MediaSessionService() {
             return
         }
 
-        claimNativeSessionOwnership("playAtIndex", 0, index)
-
-        seekTimeOffsetMs = 0
-        serverQueueIndex = index
-        resetScrobbleState()
+        if (!nativeOwnsSession) claimNativeSessionOwnership("playAtIndex", 0, index)
+        handler.removeCallbacks(inactivityTimeoutRunnable)
         val generation = nextQueueLoadGeneration("playAtIndex")
-
-        // Check if the target track is already loaded in ExoPlayer
         val exoIndex = exoIndexToServerPosition.indexOf(index)
         if (exoIndex >= 0) {
-            player.playWhenReady = true
-            player.seekTo(exoIndex, 0)
-            reprepareAfterSeekIfStopped("playAtIndex")
-            invalidateSessionExport()
+            seekTimeOffsetMs = 0
+            serverQueueIndex = index
+            resetScrobbleState()
             // Sync position to server in the background. Jumping past the
             // up-next rows reflows them below the new current track, so the
             // server's returned index can differ from the clicked one; reload
@@ -3379,23 +3373,31 @@ class PlaybackService : MediaSessionService() {
                         val response = apiClient.getQueueWindow(QUEUE_WINDOW_RADIUS)
                         handler.post {
                             if (!isQueueLoadGenerationCurrent(generation, "playAtIndex")) return@post
-                            handleQueueWindowResponse(response, response.currentIndex, 0, true)
+                            if (isCurrentTrackAtTarget(response, response.currentIndex)) {
+                                syncQueueWithoutRestart(response, response.currentIndex, emitQueueState = true)
+                            } else {
+                                handleQueueWindowResponse(response, response.currentIndex, 0, player.playWhenReady)
+                            }
                         }
                     }
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to sync position for playAtIndex", e)
                 }
             }
+            coordinator.seekForQueueJump { player.seekTo(exoIndex, 0) }
+            player.playWhenReady = true
+            reprepareAfterSeekIfStopped("playAtIndex")
+            invalidateSessionExport()
             maybePrefetchMore()
         } else {
             // Not loaded, update server position and fetch a new window
             Log.d(TAG, "playAtIndex: track not loaded, fetching window for position $index")
             apiExecutor.execute {
                 try {
-                    apiClient.updatePosition(index, 0)
-                    val response = apiClient.getQueueWindow(QUEUE_WINDOW_RADIUS)
+                    val response = apiClient.jumpWindow(index, QUEUE_WINDOW_RADIUS)
                     handler.post {
                         if (!isQueueLoadGenerationCurrent(generation, "playAtIndex")) return@post
+                        resetScrobbleState()
                         handleQueueWindowResponse(response, response.currentIndex, 0, true)
                     }
                 } catch (e: Exception) {
@@ -3447,8 +3449,7 @@ class PlaybackService : MediaSessionService() {
         val gainDb = gainMb.toFloat() / 100f
         replayGainLinear = if (gainDb == 0f) 1f else 10f.pow(gainDb / 20f)
         Log.d(TAG, "setReplayGain($gainMb mB -> ${String.format("%.2f", gainDb)} dB, linear=${String.format("%.4f", replayGainLinear)})")
-        replayGainProcessor.setGainDb(gainDb)
-        replayGainProcessor.resetPeakTracker()
+        trackGain.update(gainDb)
     }
 
     /**
@@ -3507,7 +3508,7 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    private fun applyTrackReplayGain(track: TrackInfo?, exoIndexOverride: Int? = null) {
+    private fun applyTrackReplayGain(track: TrackInfo?, exoIndexOverride: Int? = null, afterSeek: Boolean = false) {
         // Reset pre-apply flag so it can trigger again for the next transition
         hasPreAppliedNextGain = false
         // Clear any pending gain from a previous pre-apply (e.g., manual skip)
@@ -3528,8 +3529,7 @@ class PlaybackService : MediaSessionService() {
             "offset=${playbackSettings.replayGainOffset}, " +
             "trackReplayGainDb=${track?.replayGainDb})")
         replayGainLinear = if (gainDb == 0f) 1f else 10f.pow(gainDb / 20f)
-        replayGainProcessor.setGainDb(gainDb)
-        replayGainProcessor.resetPeakTracker()
+        trackGain.update(gainDb, afterSeek)
         // Schedule pre-application of next track's gain before this track ends
         scheduleReplayGainPreApply(exoIndex)
     }
@@ -4643,16 +4643,16 @@ class PlaybackService : MediaSessionService() {
                 reporting.flushPending()
             }
             setCurrentTrack(nextTrack)
-            applyTrackReplayGain(currentTrack)
+            applyTrackReplayGain(currentTrack, afterSeek = reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK)
             resetScrobbleState()
             invalidateSessionExport()
             emitTrackChange()
             emitStateChange()
 
             // Sync position to server, send heartbeat for followers, and prefetch
-            syncPositionToServer()
+            if (!coordinator.sendingQueueJump) syncPositionToServer()
             sendPlaybackStateHeartbeat(player.playWhenReady)
-            maybePrefetchMore()
+            if (!coordinator.sendingQueueJump) maybePrefetchMore()
         }
 
         override fun onPlayerError(error: PlaybackException) {

@@ -10,6 +10,35 @@ class PlaybackCoordinationTest {
     private val track = TrackInfo("a", "url", "title", "artist", "album", null, durationMs = 5_000)
 
     @Test
+    fun newGainWaitsForPlaybackThreadAndCannotOverwriteNewerSettings() {
+        val pending = ArrayDeque<() -> Unit>()
+        var gain = 0f
+        val changes = TrackGain({ pending.addLast(it) }, { gain = it })
+        changes.update(-5f)
+        changes.update(3f, afterSeek = true)
+        assertEquals(-5f, gain, 0f)
+        pending.removeFirst()()
+        assertEquals(3f, gain, 0f)
+        changes.update(6f, afterSeek = true)
+        changes.update(-2f)
+        pending.removeFirst()()
+        assertEquals(-2f, gain, 0f)
+    }
+
+    @Test
+    fun manualSeekSkipsOnlyTheInlineDuplicatePositionReport() {
+        val coordination = PlaybackCoordinator()
+        var reports = 0
+        fun transition() { if (!coordination.sendingQueueJump) reports++ }
+        coordination.seekForQueueJump { transition() }
+        assertEquals(0, reports)
+        transition()
+        assertEquals(1, reports)
+        runCatching { coordination.seekForQueueJump { error("seek failed") } }
+        assertFalse(coordination.sendingQueueJump)
+    }
+
+    @Test
     fun restoringRouteDoesNotUndoANewerPause() {
         val coordination = PlaybackCoordinator()
         val intent = coordination.intent

@@ -569,7 +569,12 @@ test.describe.serial("Queue Management", () => {
     );
     await second.hover();
     await second.getByRole("button", { name: "Play Second Song" }).click();
-    await positionResponse;
+    const jump = await (await positionResponse).json();
+    expect(jump.queue.currentIndex).toBe(jump.newIndex);
+    expect(
+      jump.queue.window.songs[jump.newIndex - jump.queue.window.offset].song
+        .title,
+    ).toBe("Second Song");
 
     // Jumping past the up-next block reflows it below the new current track.
     const currentRow = rows.filter({ hasText: "Second Song" }).first();

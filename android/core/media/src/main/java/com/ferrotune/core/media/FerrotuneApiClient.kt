@@ -442,7 +442,7 @@ class FerrotuneApiClient {
     /**
      * POST /api/queue/position
      */
-    fun updatePosition(currentIndex: Int, positionMs: Long, reshuffle: Boolean = false): QueueSuccessResponse {
+    private fun postPosition(currentIndex: Int, positionMs: Long, reshuffle: Boolean, radius: Int? = null): JSONObject {
         val json = JSONObject().apply {
             put("currentIndex", currentIndex)
             put("positionMs", positionMs)
@@ -451,20 +451,28 @@ class FerrotuneApiClient {
             config.sessionId?.let { put("sessionId", it) }
             config.clientId?.let { put("clientId", it) }
         }
-        val url = buildApiUrl("/api/queue/position")
+        val url = buildApiUrl("/api/queue/position", radius?.let { mapOf("radius" to it.toString()) } ?: emptyMap())
         val request = Request.Builder()
             .url(url)
             .post(json.toString().toRequestBody(JSON_MEDIA_TYPE))
             .also { addAuthHeaders(it) }
             .build()
-        return executeRequest(request) { body ->
-            val obj = JSONObject(body)
-            QueueSuccessResponse(
-                success = obj.optBoolean("success", true),
-                newIndex = if (obj.has("newIndex")) obj.getInt("newIndex") else null,
-                totalCount = if (obj.has("totalCount")) obj.getInt("totalCount") else null,
-            )
-        }
+        return executeRequest(request) { JSONObject(it) }
+    }
+
+    fun updatePosition(currentIndex: Int, positionMs: Long, reshuffle: Boolean = false): QueueSuccessResponse {
+        val obj = postPosition(currentIndex, positionMs, reshuffle)
+        return QueueSuccessResponse(
+            success = obj.optBoolean("success", true),
+            newIndex = if (obj.has("newIndex")) obj.getInt("newIndex") else null,
+            totalCount = if (obj.has("totalCount")) obj.getInt("totalCount") else null,
+        )
+    }
+
+    fun jumpWindow(index: Int, radius: Int, reshuffle: Boolean = false): GetQueueResponse {
+        val result = postPosition(index, 0, reshuffle, radius)
+        // Older servers only acknowledge the move. Never replay a committed jump.
+        return result.optJSONObject("queue")?.let(::parseGetQueueResponse) ?: getQueueWindow(radius)
     }
 
     /**

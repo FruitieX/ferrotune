@@ -387,6 +387,17 @@ async fn search_songs_unified<T: sea_orm::FromQueryResult>(
         }
     }
 
+    append_song_order(&mut sql, &mut binds, pg, song_order, limit_offset);
+    Ok(query_all_for_backend::<T>(database, &sql, binds).await?)
+}
+
+fn append_song_order(
+    sql: &mut String,
+    binds: &mut Vec<Value>,
+    pg: bool,
+    song_order: &str,
+    limit_offset: Option<(i64, i64)>,
+) {
     sql.push_str(" ORDER BY ");
     if pg {
         sql.push_str(&sqlite_case_insensitive_sql_to_postgres(song_order));
@@ -396,12 +407,10 @@ async fn search_songs_unified<T: sea_orm::FromQueryResult>(
 
     if let Some((limit, offset)) = limit_offset {
         sql.push_str(" LIMIT ");
-        push_bind(&mut sql, &mut binds, limit, pg);
+        push_bind(sql, binds, limit, pg);
         sql.push_str(" OFFSET ");
-        push_bind(&mut sql, &mut binds, offset, pg);
+        push_bind(sql, binds, offset, pg);
     }
-
-    Ok(query_all_for_backend::<T>(database, &sql, binds).await?)
 }
 
 async fn count_songs_unified(
@@ -1211,6 +1220,16 @@ pub(crate) async fn unordered_library_ids(
     if filters.has_user_filters {
         return Ok(None);
     }
+    Ok(Some(library_ids(database, user_id, None).await?))
+}
+
+/// Default library pages use the same narrow projection as shuffle. Keep
+/// their server-defined order and tie breaker, including on deep offsets.
+async fn library_ids(
+    database: &Database,
+    user_id: i64,
+    page: Option<(&str, usize, usize)>,
+) -> crate::error::Result<Vec<String>> {
     let pg = is_postgres(database);
     let mut sql = String::from(
         "SELECT s.id FROM songs s
@@ -1225,8 +1244,17 @@ pub(crate) async fn unordered_library_ids(
         " AND NOT EXISTS (SELECT 1 FROM disabled_songs ds
         WHERE ds.song_id = s.id AND ds.user_id = ula.user_id)",
     );
+    if let Some((order, limit, offset)) = page {
+        append_song_order(
+            &mut sql,
+            &mut binds,
+            pg,
+            order,
+            Some((limit as i64, offset as i64)),
+        );
+    }
     let rows = query_all_for_backend::<SongIdRow>(database, &sql, binds).await?;
-    Ok(Some(rows.into_iter().map(|row| row.id).collect()))
+    Ok(rows.into_iter().map(|row| row.id).collect())
 }
 
 /// Song ids of a live song-search queue, `limit` from `offset` (all when
@@ -1242,6 +1270,14 @@ pub async fn live_search_song_ids(
     let Some(search) = LiveSongSearch::new(database, user_id, query, params)? else {
         return Ok(vec![]);
     };
+    if let Some(limit) = limit {
+        if search.fts_query.is_none()
+            && !search.filter_conds.has_user_filters
+            && matches!(params.song_sort.as_deref(), None | Some("title" | "name"))
+        {
+            return library_ids(database, user_id, Some((&search.song_order, limit, offset))).await;
+        }
+    }
     let rows: Vec<SongIdRow> = search_songs_unified(
         database,
         user_id,

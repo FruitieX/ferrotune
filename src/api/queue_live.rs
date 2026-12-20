@@ -338,20 +338,53 @@ pub(crate) fn shuffle_order(
     seed: i64,
     anchor_key: Option<&str>,
 ) -> Vec<LiveEntry> {
-    let mut anchor = None;
-    let mut rest: Vec<(u64, LiveEntry)> = Vec::with_capacity(entries.len());
-    for entry in entries {
-        if anchor.is_none() && Some(entry.key.as_str()) == anchor_key {
-            anchor = Some(entry);
-        } else {
-            rest.push((shuffle_rank(seed, &entry.key), entry));
-        }
+    RankedEntries::new(entries, seed, anchor_key).into_ordered()
+}
+
+/// Rank each song once per request. A jump needs just the old cursor, the
+/// destination and its neighbors. Partition around those ranks in linear time
+/// and sort only the requested page. The anchor sorts before every hash.
+pub(crate) struct RankedEntries(Vec<(Option<u64>, LiveEntry)>);
+
+impl RankedEntries {
+    pub(crate) fn new(entries: Vec<LiveEntry>, seed: i64, anchor: Option<&str>) -> Self {
+        Self(
+            entries
+                .into_iter()
+                .map(|entry| {
+                    let rank = (Some(entry.key.as_str()) != anchor)
+                        .then(|| shuffle_rank(seed, &entry.key));
+                    (rank, entry)
+                })
+                .collect(),
+        )
     }
-    rest.sort_by(|(a_rank, a), (b_rank, b)| a_rank.cmp(b_rank).then_with(|| a.key.cmp(&b.key)));
-    anchor
-        .into_iter()
-        .chain(rest.into_iter().map(|(_, entry)| entry))
-        .collect()
+
+    fn compare(a: &(Option<u64>, LiveEntry), b: &(Option<u64>, LiveEntry)) -> std::cmp::Ordering {
+        a.0.cmp(&b.0).then_with(|| a.1.key.cmp(&b.1.key))
+    }
+
+    pub(crate) fn range(&mut self, start: usize, count: usize) -> Vec<LiveEntry> {
+        if start >= self.0.len() || count == 0 {
+            return vec![];
+        }
+        if start > 0 {
+            self.0.select_nth_unstable_by(start, Self::compare);
+        }
+        let tail = &mut self.0[start..];
+        let count = count.min(tail.len());
+        if count < tail.len() && !(start > 0 && count == 1) {
+            tail.select_nth_unstable_by(count, Self::compare);
+        }
+        let page = &mut tail[..count];
+        page.sort_unstable_by(Self::compare);
+        page.iter().map(|(_, entry)| entry.clone()).collect()
+    }
+
+    pub(crate) fn into_ordered(mut self) -> Vec<LiveEntry> {
+        self.0.sort_unstable_by(Self::compare);
+        self.0.into_iter().map(|(_, entry)| entry).collect()
+    }
 }
 
 /// A stable 64-bit hash of `(seed, key)`: FNV-1a with a SplitMix64 finish.
@@ -379,6 +412,33 @@ mod tests {
 
     fn keys(entries: &[LiveEntry]) -> Vec<&str> {
         entries.iter().map(|entry| entry.key.as_str()).collect()
+    }
+
+    #[test]
+    fn partial_shuffle_matches_full_order_across_distant_jumps() {
+        let entries: Vec<_> = (0..4096)
+            .map(|i| LiveEntry::song(format!("song-{i}")))
+            .collect();
+        for anchor in [None, Some("song-3950"), Some("missing")] {
+            let expected = shuffle_order(entries.clone(), 42, anchor);
+            let mut ranked = super::RankedEntries::new(entries.clone(), 42, anchor);
+            for (start, count) in [
+                (0, 1),
+                (3900, 1),
+                (3850, 101),
+                (4, 20),
+                (4095, 50),
+                (4096, 1),
+                (0, 0),
+                (0, 90),
+            ] {
+                assert_eq!(
+                    ranked.range(start, count),
+                    expected[start..(start + count).min(expected.len())]
+                );
+            }
+            assert_eq!(ranked.into_ordered(), expected);
+        }
     }
 
     #[test]

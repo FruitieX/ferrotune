@@ -201,9 +201,15 @@ export const queue = defineDomain({
     sessionId?: string,
     clientId?: string,
     silent: boolean = false,
-  ): Promise<QueueSuccessResponse> {
+    window?: { radius: number; includeAutoplay: boolean },
+  ): Promise<QueueSuccessResponse & { queue?: GetQueueResponse }> {
     return this.request(
-      "/api/queue/position",
+      window
+        ? buildEndpoint("/api/queue/position", {
+            ...window,
+            inlineImages: "small",
+          })
+        : "/api/queue/position",
       {
         method: "POST",
         body: JSON.stringify({

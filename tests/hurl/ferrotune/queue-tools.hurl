@@ -209,3 +209,31 @@ HTTP 200
 jsonpath "$.totalCount" < {{count}}
 jsonpath "$.window.songs[0].song.id" == "{{anchor}}"
 jsonpath "$.window.songs[*].song.id" not contains "{{second}}"
+
+# Distant jumps can request the authoritative page with their position edit.
+POST {{base_url}}/api/queue/position?radius=1
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{"sessionId":"{{session}}","clientId":"queue-tools","currentIndex":2,"positionMs":0}
+HTTP 200
+[Captures]
+jumped: jsonpath "$.queue.window.songs[1].song.id"
+[Asserts]
+jsonpath "$.newIndex" == 2
+jsonpath "$.queue.currentIndex" == 2
+jsonpath "$.queue.window.offset" == 1
+jsonpath "$.queue.isShuffled" == true
+
+GET {{base_url}}/api/queue/current-window?radius=1&sessionId={{session}}
+Authorization: Basic {{auth_basic}}
+HTTP 200
+[Asserts]
+jsonpath "$.window.songs[1].song.id" == "{{jumped}}"
+
+POST {{base_url}}/api/queue/position
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{"sessionId":"{{session}}","clientId":"queue-tools","currentIndex":2,"positionMs":500}
+HTTP 200
+[Asserts]
+jsonpath "$.queue" not exists

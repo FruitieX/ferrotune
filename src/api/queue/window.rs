@@ -1,33 +1,44 @@
 //! Resolve live cursors and build paged windows in display order.
 use super::*;
+use crate::api::queue_live::RankedEntries;
 
 /// A live queue's source list as one request sees it (see `queue_live`).
 pub(super) struct LiveList {
     pub(super) source: LiveSource,
     pub(super) total: usize,
-    /// The whole list in play order (shuffled when the queue is), loaded
-    /// when a request needs it: shuffled windows and entry lookups.
     pub(super) ordered: Option<Vec<LiveEntry>>,
+    ranked: Option<RankedEntries>,
 }
 
 impl LiveList {
+    pub(super) fn new(source: LiveSource, total: usize, ordered: Option<Vec<LiveEntry>>) -> Self {
+        Self {
+            source,
+            total,
+            ordered,
+            ranked: None,
+        }
+    }
+
     pub(super) async fn load(
         database: &crate::db::Database,
         queue: &PlayQueue,
         user_id: i64,
     ) -> FerrotuneApiResult<Self> {
         let source = LiveSource::for_queue(queue, user_id)?;
-        let mut list = Self {
-            source,
-            total: 0,
-            ordered: None,
-        };
         if queue.is_shuffled {
-            list.ordered(database, queue, user_id).await?;
+            let entries = source.shuffle_entries(database, user_id).await?;
+            let mut list = Self::new(source, entries.len(), None);
+            list.ranked = Some(RankedEntries::new(
+                entries,
+                queue.shuffle_seed.unwrap_or_default(),
+                queue.shuffle_anchor_key.as_deref(),
+            ));
+            Ok(list)
         } else {
-            list.total = list.source.count(database, user_id).await?;
+            let total = source.count(database, user_id).await?;
+            Ok(Self::new(source, total, None))
         }
-        Ok(list)
     }
 
     /// The whole list in play order.
@@ -38,7 +49,9 @@ impl LiveList {
         user_id: i64,
     ) -> FerrotuneApiResult<&[LiveEntry]> {
         if self.ordered.is_none() {
-            let entries = if queue.is_shuffled {
+            let entries = if let Some(ranked) = self.ranked.take() {
+                ranked.into_ordered()
+            } else if queue.is_shuffled {
                 shuffle_order(
                     self.source.shuffle_entries(database, user_id).await?,
                     queue.shuffle_seed.unwrap_or_default(),
@@ -62,6 +75,9 @@ impl LiveList {
         start: usize,
         count: usize,
     ) -> FerrotuneApiResult<Vec<LiveEntry>> {
+        if let Some(ranked) = self.ranked.as_mut() {
+            return Ok(ranked.range(start, count));
+        }
         if queue.is_shuffled || self.ordered.is_some() {
             let ordered = self.ordered(database, queue, user_id).await?;
             let start = start.min(ordered.len());
@@ -735,29 +751,46 @@ pub async fn get_current_window(
             }
         };
 
+    let resolved = resolve_queue(&state.database, user.user_id, session_id, queue).await?;
+    let layout =
+        UpNextLayout::new(repo::queue::list_up_next_by_session(&state.database, session_id).await?);
+    Ok(Json(
+        current_window(&state, user.user_id, session_id, resolved, &layout, &params).await?,
+    ))
+}
+
+/// A jump already resolved the live order. Reuse it for the destination page.
+pub(super) async fn current_window(
+    state: &AppState,
+    user_id: i64,
+    session_id: &str,
+    resolved: ResolvedQueue,
+    layout: &UpNextLayout,
+    params: &CurrentWindowParams,
+) -> FerrotuneApiResult<GetQueueResponse> {
     let radius = params.radius.unwrap_or(20);
     let inline_size = params.inline_images.get_size();
-
     let ResolvedQueue {
         queue,
         source_total,
         mut live,
-    } = resolve_queue(&state.database, user.user_id, session_id, queue).await?;
-    let layout =
-        UpNextLayout::new(repo::queue::list_up_next_by_session(&state.database, session_id).await?);
+    } = resolved;
     let total_count = layout.total(source_total);
     let current_index = queue.current_index.max(0) as usize;
 
     let start = current_index.saturating_sub(radius);
-    let end = (current_index + radius + 1).min(total_count);
+    let end = current_index
+        .saturating_add(radius)
+        .saturating_add(1)
+        .min(total_count);
     let window = build_queue_window(
         &state.database,
-        &state,
-        user.user_id,
+        state,
+        user_id,
         session_id,
         &queue,
         live.as_mut(),
-        &layout,
+        layout,
         source_total,
         start,
         end - start,
@@ -766,7 +799,7 @@ pub async fn get_current_window(
     )
     .await?;
 
-    Ok(Json(GetQueueResponse {
+    Ok(GetQueueResponse {
         total_count,
         up_next_count: layout.len(),
         current_index,
@@ -777,5 +810,5 @@ pub async fn get_current_window(
         source: QueueSourceInfo::from_queue(&queue),
         window,
         version: queue.version,
-    }))
+    })
 }

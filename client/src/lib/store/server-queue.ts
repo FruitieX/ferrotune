@@ -1118,6 +1118,8 @@ export const playAtIndexAtom = atom(null, async (get, set, index: number) => {
       false,
       sessionId,
       clientId,
+      false,
+      { radius: 20, includeAutoplay: get(endlessAutoplayAtom) },
     );
 
     if (!isCurrentSession(get, sessionId)) {
@@ -1126,12 +1128,14 @@ export const playAtIndexAtom = atom(null, async (get, set, index: number) => {
 
     // Jumping over the up-next block reflows the display: the up-next rows
     // move below the new current track. Use the server's returned index and
-    // reconcile the whole state from the refetched window, never the clicked
+    // reconcile the whole state from the returned window, never the clicked
     // display index.
     const newIndex = positionResponse.newIndex ?? index;
 
     try {
-      const response = await readCurrentWindow(get, client, sessionId);
+      const response =
+        positionResponse.queue ??
+        (await readCurrentWindow(get, client, sessionId));
       if (!isCurrentSession(get, sessionId)) {
         return;
       }
