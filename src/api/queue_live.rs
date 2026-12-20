@@ -341,6 +341,25 @@ pub(crate) fn shuffle_order(
     RankedEntries::new(entries, seed, anchor_key).into_ordered()
 }
 
+fn entry_rank(entry: &LiveEntry, seed: i64, anchor: Option<&str>) -> Option<u64> {
+    (Some(entry.key.as_str()) != anchor).then(|| shuffle_rank(seed, &entry.key))
+}
+
+/// Snapshot the live shuffle as source positions without cloning the songs
+/// or building a second key-to-position map.
+pub(crate) fn shuffled_positions(
+    entries: &[LiveEntry],
+    seed: i64,
+    anchor: Option<&str>,
+) -> Vec<usize> {
+    let mut positions: Vec<_> = (0..entries.len()).collect();
+    positions.sort_by_cached_key(|&index| {
+        let entry = &entries[index];
+        (entry_rank(entry, seed, anchor), entry.key.as_str())
+    });
+    positions
+}
+
 /// Rank each song once per request. A jump needs just the old cursor, the
 /// destination and its neighbors. Partition around those ranks in linear time
 /// and sort only the requested page. The anchor sorts before every hash.
@@ -351,11 +370,7 @@ impl RankedEntries {
         Self(
             entries
                 .into_iter()
-                .map(|entry| {
-                    let rank = (Some(entry.key.as_str()) != anchor)
-                        .then(|| shuffle_rank(seed, &entry.key));
-                    (rank, entry)
-                })
+                .map(|entry| (entry_rank(&entry, seed, anchor), entry))
                 .collect(),
         )
     }
@@ -421,6 +436,8 @@ mod tests {
             .collect();
         for anchor in [None, Some("song-3950"), Some("missing")] {
             let expected = shuffle_order(entries.clone(), 42, anchor);
+            let positions = super::shuffled_positions(&entries, 42, anchor);
+            assert!(positions.iter().map(|&i| &entries[i]).eq(expected.iter()));
             let mut ranked = super::RankedEntries::new(entries.clone(), 42, anchor);
             for (start, count) in [
                 (0, 1),

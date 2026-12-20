@@ -527,8 +527,10 @@ pub async fn move_in_queue(
     };
     edit.invalidate();
 
-    let layout =
-        UpNextLayout::new(repo::queue::list_up_next_by_session(&state.database, session_id).await?);
+    // A move preserves the total even when the row crosses the Up Next boundary.
+    let up_next_count = layout.len()
+        - usize::from(matches!(from_item, QueueDisplayItem::UpNext(_)))
+        + usize::from(matches!(target, QueueDisplayItem::UpNext(_)));
 
     broadcast_queue_updated(&state, session_id).await;
 
@@ -536,9 +538,9 @@ pub async fn move_in_queue(
         undo_token: None,
         success: true,
         new_index: Some(new_current_index),
-        total_count: Some(layout.total(source_total)),
+        total_count: Some(display_total),
         added_count: None,
-        up_next_count: Some(layout.len()),
+        up_next_count: Some(up_next_count),
     }))
 }
 

@@ -282,3 +282,44 @@ async fn failed_session_delete_preserves_the_paired_scrobble() {
         1
     );
 }
+
+#[tokio::test]
+async fn queue_snapshot_preserves_rows_across_batch_boundary() {
+    use entity::play_queue_entries::{Column, Entity};
+    use sea_orm::{EntityTrait, QueryOrder};
+
+    let db = setup_database().await;
+    let id = stored_queue(&db).await;
+    let mut entries = vec![("song-1".to_string(), None); queue::QUEUE_ROW_BATCH];
+    entries.push(("song-2".to_string(), Some("source-\"2\"".to_string())));
+    queue::materialize_live_queue_entries(&db, 1, &id, &entries, None)
+        .await
+        .unwrap();
+    let rows = Entity::find()
+        .order_by_asc(Column::QueuePosition)
+        .all(db.conn())
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), entries.len());
+    let mut ids = std::collections::HashSet::new();
+    for (i, row) in rows.into_iter().enumerate() {
+        assert_eq!(row.queue_position, i as i64);
+        assert_eq!((row.song_id, row.source_entry_id), entries[i]);
+        assert!(ids.insert(row.entry_id));
+    }
+
+    // A bad reference in the second batch must leave the previous queue intact.
+    entries[0].0 = "song-2".to_string();
+    entries.last_mut().unwrap().0 = "missing".to_string();
+    assert!(
+        queue::materialize_live_queue_entries(&db, 1, &id, &entries, None)
+            .await
+            .is_err()
+    );
+    let retained = queue::get_queue_song_ids_by_session(&db, &id)
+        .await
+        .unwrap();
+    assert_eq!(retained.len(), entries.len());
+    assert_eq!(retained[0], "song-1");
+    assert_eq!(retained.last().unwrap(), "song-2");
+}

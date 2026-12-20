@@ -1127,6 +1127,7 @@ Content-Type: application/json
 }
 HTTP 200
 [Asserts]
+jsonpath "$.totalCount" == 5
 jsonpath "$.upNextCount" == 1
 jsonpath "$.newIndex" == 0
 
@@ -1172,6 +1173,7 @@ Content-Type: application/json
 }
 HTTP 200
 [Asserts]
+jsonpath "$.totalCount" == 5
 jsonpath "$.upNextCount" == 1
 
 GET {{base_url}}/api/queue/current-window?sessionId={{test_session_id}}&radius=10

@@ -1220,7 +1220,7 @@ pub(crate) async fn unordered_library_ids(
     if filters.has_user_filters {
         return Ok(None);
     }
-    Ok(Some(library_ids(database, user_id, None).await?))
+    Ok(Some(library_ids(database, user_id, None, None).await?))
 }
 
 /// Default library pages use the same narrow projection as shuffle. Keep
@@ -1228,7 +1228,8 @@ pub(crate) async fn unordered_library_ids(
 async fn library_ids(
     database: &Database,
     user_id: i64,
-    page: Option<(&str, usize, usize)>,
+    order: Option<&str>,
+    page: Option<(i64, i64)>,
 ) -> crate::error::Result<Vec<String>> {
     let pg = is_postgres(database);
     let mut sql = String::from(
@@ -1244,14 +1245,8 @@ async fn library_ids(
         " AND NOT EXISTS (SELECT 1 FROM disabled_songs ds
         WHERE ds.song_id = s.id AND ds.user_id = ula.user_id)",
     );
-    if let Some((order, limit, offset)) = page {
-        append_song_order(
-            &mut sql,
-            &mut binds,
-            pg,
-            order,
-            Some((limit as i64, offset as i64)),
-        );
+    if let Some(order) = order {
+        append_song_order(&mut sql, &mut binds, pg, order, page);
     }
     let rows = query_all_for_backend::<SongIdRow>(database, &sql, binds).await?;
     Ok(rows.into_iter().map(|row| row.id).collect())
@@ -1270,13 +1265,17 @@ pub async fn live_search_song_ids(
     let Some(search) = LiveSongSearch::new(database, user_id, query, params)? else {
         return Ok(vec![]);
     };
-    if let Some(limit) = limit {
-        if search.fts_query.is_none()
-            && !search.filter_conds.has_user_filters
-            && matches!(params.song_sort.as_deref(), None | Some("title" | "name"))
-        {
-            return library_ids(database, user_id, Some((&search.song_order, limit, offset))).await;
+    let page = limit.map(|limit| (limit as i64, offset as i64));
+    if search.fts_query.is_none()
+        && !search.filter_conds.has_user_filters
+        && matches!(params.song_sort.as_deref(), None | Some("title" | "name"))
+    {
+        // The first edit snapshots the entire live list in its original order.
+        let mut ids = library_ids(database, user_id, Some(&search.song_order), page).await?;
+        if limit.is_none() {
+            ids.drain(..offset.min(ids.len()));
         }
+        return Ok(ids);
     }
     let rows: Vec<SongIdRow> = search_songs_unified(
         database,
@@ -1285,7 +1284,7 @@ pub async fn live_search_song_ids(
         search.fts_query.as_deref(),
         &search.filter_conds,
         &search.song_order,
-        limit.map(|limit| (limit as i64, offset as i64)),
+        page,
     )
     .await?;
     let rows = if limit.is_none() && offset > 0 {

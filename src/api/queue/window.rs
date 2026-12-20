@@ -206,19 +206,11 @@ pub(super) async fn ensure_materialized(
         ))));
     }
     let shuffle = if queue.is_shuffled {
-        let positions: std::collections::HashMap<&str, usize> = entries
-            .iter()
-            .enumerate()
-            .map(|(index, entry)| (entry.key.as_str(), index))
-            .collect();
-        let indices: Vec<usize> = shuffle_order(
-            entries.clone(),
+        let indices = crate::api::queue_live::shuffled_positions(
+            &entries,
             queue.shuffle_seed.unwrap_or_default(),
             queue.shuffle_anchor_key.as_deref(),
-        )
-        .iter()
-        .map(|entry| positions[entry.key.as_str()])
-        .collect();
+        );
         Some(shuffle_json(&indices)?)
     } else {
         None

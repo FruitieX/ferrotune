@@ -161,8 +161,7 @@ pub async fn get_queue_song_ids_by_session(
     Ok(rows)
 }
 
-/// Rows per `INSERT` when storing queue rows: six bound values each, under
-/// SQLite's 32766 and Postgres' 65535 parameter limits.
+/// Bound the source JSON payload and keep Up Next inserts under the bind limit.
 pub(crate) const QUEUE_ROW_BATCH: usize = 2000;
 
 /// Insert source rows `(song_id, source_entry_id)` at positions `0..`.
@@ -174,23 +173,39 @@ async fn insert_queue_entry_rows<C: sea_orm::ConnectionTrait>(
 ) -> crate::error::Result<()> {
     for (chunk_index, chunk) in entries.chunks(QUEUE_ROW_BATCH).enumerate() {
         let base = chunk_index * QUEUE_ROW_BATCH;
-        let models: Vec<entity::play_queue_entries::ActiveModel> = chunk
+        // A single bound array keeps the statement small and reusable. Building
+        // thousands of ActiveModels and returning their keys dominates large edits.
+        let rows: Vec<_> = chunk
             .iter()
-            .enumerate()
-            .map(
-                |(i, (song_id, source_entry_id))| entity::play_queue_entries::ActiveModel {
-                    user_id: Set(user_id),
-                    song_id: Set(song_id.clone()),
-                    queue_position: Set((base + i) as i64),
-                    entry_id: Set(Uuid::new_v4().to_string()),
-                    source_entry_id: Set(source_entry_id.clone()),
-                    session_id: Set(session_id.to_string()),
-                },
-            )
+            .map(|(song, source)| (song, source, Uuid::new_v4().to_string()))
             .collect();
-        entity::play_queue_entries::Entity::insert_many(models)
-            .exec(conn)
-            .await?;
+        let data = serde_json::to_string(&rows)
+            .map_err(|e| crate::error::Error::Internal(e.to_string()))?;
+        let backend = conn.get_database_backend();
+        let select = match backend {
+            sea_orm::DbBackend::Sqlite => {
+                "SELECT ?1, ?2, ?3 + key, json_extract(value, '$[0]'),
+                json_extract(value, '$[1]'), json_extract(value, '$[2]') FROM json_each(?4)"
+            }
+            _ => {
+                "SELECT $1, $2, $3::bigint + ord - 1, item->>0, item->>1, item->>2
+                FROM json_array_elements($4::json) WITH ORDINALITY AS rows(item, ord)"
+            }
+        };
+        conn.execute_raw(sea_orm::Statement::from_sql_and_values(
+            backend,
+            format!(
+                "INSERT INTO play_queue_entries
+                (user_id, session_id, queue_position, song_id, source_entry_id, entry_id) {select}"
+            ),
+            [
+                user_id.into(),
+                session_id.into(),
+                (base as i64).into(),
+                data.into(),
+            ],
+        ))
+        .await?;
     }
     Ok(())
 }
