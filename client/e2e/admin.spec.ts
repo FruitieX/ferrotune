@@ -2,7 +2,7 @@
  * Admin tests - Admin panel functionality
  */
 
-import { test, expect } from "./fixtures";
+import { test, isolatedTest as scanTest, expect } from "./fixtures";
 
 test.describe("Admin", () => {
   test("admin page is accessible with scan button", async ({
@@ -22,7 +22,9 @@ test.describe("Admin", () => {
     await expect(scanButton).toBeVisible();
   });
 
-  test("can trigger library scan", async ({ authenticatedPage: page }) => {
+  // Scanning persists audio features that can change autoplay eligibility
+  // for later tests even after resetting the worker’s user state.
+  scanTest("can trigger library scan", async ({ authenticatedPage: page }) => {
     await page.goto("/admin");
 
     await expect(

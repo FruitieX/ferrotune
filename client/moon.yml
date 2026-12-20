@@ -146,7 +146,8 @@ tasks:
     env:
       CI: "true"
     options:
-      timeout: 600
+      # The full suite takes over 10 minutes on busy two-worker CI runners.
+      timeout: 1200
 
   test-e2e:
     command: "pnpm exec playwright test"
@@ -160,7 +161,8 @@ tasks:
       - "ferrotune:build-release"
       - "ferrotune:generate-fixtures"
     options:
-      timeout: 600
+      # The full suite takes over 10 minutes on busy two-worker CI runners.
+      timeout: 1200
 
   test-e2e-ui:
     command: "pnpm exec playwright test --ui"
