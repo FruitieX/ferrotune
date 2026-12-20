@@ -630,6 +630,16 @@ async function playFirstAlbumSong(page: Page): Promise<void> {
   await page.waitForURL(/\/library\/albums\//, { timeout: 10000 });
   const firstTrack = page.locator('[data-testid="song-row"]').first();
   await expect(firstTrack).toBeVisible({ timeout: 10000 });
+  // Starting the queue before the first heartbeat can race the initial
+  // paused state from the server. Wait for this tab to register first.
+  await expect
+    .poll(async () => {
+      const clientId = await getStoredClientId(page);
+      return (await getConnectedClients(page)).some(
+        (client) => client.clientId === clientId,
+      );
+    })
+    .toBe(true);
   await firstTrack
     .getByRole("button", { name: /^Play$/ })
     .first()

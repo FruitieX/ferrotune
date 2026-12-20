@@ -222,8 +222,25 @@ test.describe("Playback", () => {
     await popup.getByRole("button", { name: "Next" }).click();
     await expect(bar).toContainText("Second Song");
     await expect(popup.locator("strong")).toHaveText("Second Song");
+    const returnButton = popup.getByRole("button", {
+      name: "Return to full player",
+    });
+    await expect(returnButton).toBeVisible();
     const closed = popup.waitForEvent("close");
-    await popup.getByRole("button", { name: "Return to full player" }).click();
+    try {
+      await returnButton.click();
+    } catch (error) {
+      // The click handler closes its own window before Chromium can reply.
+      if (
+        !popup.isClosed() ||
+        !(error instanceof Error) ||
+        !error.message.includes(
+          "Target page, context or browser has been closed",
+        )
+      ) {
+        throw error;
+      }
+    }
     await closed;
     await expect(bar).toContainText("Second Song");
   });
