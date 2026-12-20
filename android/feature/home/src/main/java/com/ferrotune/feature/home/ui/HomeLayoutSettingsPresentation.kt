@@ -10,6 +10,7 @@ import com.ferrotune.feature.home.data.HomeTileKind
 /** Display strings for the Home layout editors, matching the web settings UI. */
 
 fun homeTileKindLabel(kind: HomeTileKind): String = when (kind) {
+    HomeTileKind.LIBRARY -> "Entire Library"
     HomeTileKind.FAVORITES -> "Favorites"
     HomeTileKind.HISTORY -> "Recently Played"
     HomeTileKind.FORGOTTEN_FAVORITES -> "Forgotten Favorites"
@@ -23,6 +24,7 @@ fun homeTileKindLabel(kind: HomeTileKind): String = when (kind) {
 }
 
 fun homeTileKindDescription(kind: HomeTileKind): String = when (kind) {
+    HomeTileKind.LIBRARY -> "All songs, regardless of library filters"
     HomeTileKind.FAVORITES -> "Favorite songs, albums, and artists"
     HomeTileKind.HISTORY -> "Listening history"
     HomeTileKind.FORGOTTEN_FAVORITES -> "Older favorites worth revisiting"

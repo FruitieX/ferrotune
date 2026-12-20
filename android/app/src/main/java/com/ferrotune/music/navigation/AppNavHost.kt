@@ -93,6 +93,7 @@ object Routes {
     const val LOGIN = "login"
     const val HOME = "home"
     const val LIBRARY = "library"
+    const val LIBRARY_ROUTE = "$LIBRARY?tab={tab}"
     const val PLAYLISTS = "playlists"
     const val SEARCH = "search"
     const val FAVORITES = "favorites"
@@ -349,7 +350,10 @@ private fun FerrotuneAppContent(
                         onOpenLink = navController::openHomeLink,
                     )
                 }
-                screen(Routes.LIBRARY) {
+                screen(
+                    Routes.LIBRARY_ROUTE,
+                    arguments = listOf(navArgument("tab") { type = NavType.StringType; defaultValue = "albums" }),
+                ) {
                     LibraryScreen()
                 }
                 screen(Routes.PLAYLISTS) {
@@ -569,7 +573,7 @@ private val BottomNavDestination.route: String
 private fun String?.bottomNavDestination(): BottomNavDestination? = when (this) {
     Routes.HOME -> BottomNavDestination.HOME
     Routes.SEARCH -> BottomNavDestination.SEARCH
-    Routes.LIBRARY,
+    Routes.LIBRARY_ROUTE,
     Routes.ALBUM,
     Routes.ARTIST,
     Routes.GENRE,
@@ -593,6 +597,7 @@ private fun String?.bottomNavDestination(): BottomNavDestination? = when (this) 
 
 private fun androidx.navigation.NavHostController.openHomeLink(target: HomeLinkTarget) {
     when (target) {
+        HomeLinkTarget.Library -> navigateTopLevel("${Routes.LIBRARY}?tab=songs")
         HomeLinkTarget.Favorites -> navigate(Routes.FAVORITES)
         HomeLinkTarget.History -> navigate(Routes.HISTORY)
         is HomeLinkTarget.Section -> navigate(Routes.homeSection(target.sectionId))

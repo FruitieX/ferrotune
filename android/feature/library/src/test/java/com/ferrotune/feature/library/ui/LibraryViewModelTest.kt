@@ -1,5 +1,6 @@
 package com.ferrotune.feature.library.ui
 
+import androidx.lifecycle.SavedStateHandle
 import com.ferrotune.core.actions.UserMessage
 import com.ferrotune.core.actions.UserMessages
 import com.ferrotune.core.network.ViewModePreferencesRepository
@@ -53,13 +54,22 @@ class LibraryViewModelTest {
         api: FakeFerrotuneApi = FakeFerrotuneApi(),
         starter: FakePlaybackStarter = FakePlaybackStarter(),
         messages: UserMessages = UserMessages(),
+        savedStateHandle: SavedStateHandle = SavedStateHandle(),
     ) = LibraryViewModel(
         LibraryRepository(FakeApiProvider(api)),
         starter,
         LibraryViewPreferencesRepository(testServerPreferences(api)),
         messages,
         ViewModePreferencesRepository(testServerPreferences(api)),
+        savedStateHandle,
     )
+
+    @Test
+    fun `library tile opens songs while regular navigation opens albums`() {
+        assertEquals(LibraryTab.ALBUMS, viewModel().uiState.value.tab)
+        val songs = viewModel(savedStateHandle = SavedStateHandle(mapOf("tab" to "songs")))
+        assertEquals(LibraryTab.SONGS, songs.uiState.value.tab)
+    }
 
     @Test
     fun `song sort selection and direction are independent per tab`() {
@@ -130,6 +140,29 @@ class LibraryViewModelTest {
 
         assertEquals("boom", viewModel.uiState.value.genresError)
         assertFalse(viewModel.uiState.value.genresLoading)
+    }
+
+    @Test
+    fun `play all and shuffle start the full songs view without anchoring to a row`() {
+        val starter = FakePlaybackStarter()
+        val vm = viewModel(starter = starter)
+        vm.playAll(shuffle = false)
+        val all = starter.specs.single()
+        assertEquals("library", all.sourceType)
+        assertEquals(false, all.shuffle)
+        assertEquals(0, all.startIndex)
+        assertEquals(null, all.startSongId)
+        vm.setFilter("gold")
+        vm.setFilters(LibraryFilters(minYear = 1990))
+        vm.selectSongSort(SongSortField.DATE_ADDED)
+        vm.playAll(shuffle = true)
+        val filtered = starter.specs.last()
+        assertEquals(true, filtered.shuffle)
+        assertEquals(null, filtered.startSongId)
+        assertEquals("search", filtered.sourceType)
+        assertEquals(JsonPrimitive("gold"), filtered.filters["query"])
+        assertEquals(JsonPrimitive(1990), filtered.filters["minYear"])
+        assertEquals(JsonPrimitive("dateAdded"), filtered.sort?.get("field"))
     }
 
     @Test

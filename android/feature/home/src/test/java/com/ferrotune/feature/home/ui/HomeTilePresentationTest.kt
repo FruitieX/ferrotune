@@ -15,6 +15,21 @@ import org.junit.Test
 class HomeTilePresentationTest {
 
     @Test
+    fun `whole library tile uses an unfiltered source and explicit playback order`() {
+        val tile = HomeTileConfig("all", requireNotNull(HomeTileKind.fromApiValue("library")))
+        assertEquals(HomeTileActionMode.PLAY, tile.effectiveAction)
+        for (mode in listOf(HomeTileActionMode.PLAY, HomeTileActionMode.SHUFFLE)) {
+            val action = homeTilePresentation(tile.copy(action = mode)).action as HomeTileAction.Queue
+            assertEquals("library", action.spec.sourceType)
+            assertEquals(mode == HomeTileActionMode.SHUFFLE, action.spec.shuffle)
+            assertNull(action.spec.startSongId)
+            assertTrue(action.spec.filters.isEmpty())
+        }
+        assertEquals(HomeTileAction.Link(HomeLinkTarget.Library),
+            homeTilePresentation(tile.copy(action = HomeTileActionMode.OPEN)).action)
+    }
+
+    @Test
     fun `favorites tile opens favorites`() {
         val tile = HomeTileConfig(
             id = "favorites",

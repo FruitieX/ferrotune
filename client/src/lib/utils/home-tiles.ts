@@ -3,6 +3,7 @@ import {
   Clock,
   Heart,
   History,
+  Library,
   ListMusic,
   Play,
   Shuffle,
@@ -21,6 +22,7 @@ import {
 import { getPlaylistDetailsHref } from "@/lib/utils/source-links";
 
 export type HomeTileKind =
+  | "library"
   | "favorites"
   | "history"
   | "forgottenFavorites"
@@ -93,6 +95,12 @@ export const HOME_TILE_OPTIONS: HomeTileOption[] = [
     label: "Favorites",
     description: "Favorite songs, albums, and artists",
     icon: Heart,
+  },
+  {
+    kind: "library",
+    label: "Entire Library",
+    description: "All songs, regardless of library filters",
+    icon: Library,
   },
   {
     kind: "history",
@@ -172,7 +180,7 @@ export function getDefaultHomeTileAction(
 ): HomeTileActionMode | undefined {
   return kind === "accountSwitch"
     ? undefined
-    : kind === "playlist"
+    : kind === "playlist" || kind === "library"
       ? "play"
       : "open";
 }
@@ -250,6 +258,14 @@ const baseTileDefinitions: Record<
   Exclude<HomeTileKind, "playlist" | "accountSwitch">,
   BaseTileDefinition
 > = {
+  library: {
+    label: "Entire Library",
+    actionTargetType: "all songs",
+    icon: Library,
+    iconClassName: "text-indigo-500",
+    href: "/library/songs",
+    queue: { sourceType: "library", sourceName: "Library" },
+  },
   favorites: {
     label: "Favorites",
     actionTargetType: "favorite songs",

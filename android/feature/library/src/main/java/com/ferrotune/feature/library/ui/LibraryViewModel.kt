@@ -1,6 +1,7 @@
 package com.ferrotune.feature.library.ui
 
 import com.ferrotune.core.network.apiValue
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.paging.Pager
@@ -89,6 +90,7 @@ class LibraryViewModel @Inject constructor(
     private val viewPreferences: LibraryViewPreferencesRepository,
     private val messages: UserMessages,
     private val viewModePreferences: ViewModePreferencesRepository,
+    savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
     /** Grid or list per collection tab (web toolbar toggle). */
@@ -98,7 +100,9 @@ class LibraryViewModel @Inject constructor(
         viewModelScope.launch { viewModePreferences.setMode(key, if (list) ViewMode.LIST else ViewMode.GRID) }
     }
 
-    private val state = MutableStateFlow(LibraryUiState())
+    private val state = MutableStateFlow(
+        LibraryUiState(tab = if (savedStateHandle.get<String>("tab") == "songs") LibraryTab.SONGS else LibraryTab.ALBUMS),
+    )
     val uiState: StateFlow<LibraryUiState> = state.asStateFlow()
 
     private val filter = MutableStateFlow("")
@@ -312,7 +316,11 @@ class LibraryViewModel @Inject constructor(
      * same filter and sort as the list (web: `search` source while filtering,
      * `library` otherwise).
      */
-    fun playSong(songId: String, position: Int) {
+    fun playSong(songId: String, position: Int) = startSongs(songId, position, shuffle = false)
+
+    fun playAll(shuffle: Boolean) = startSongs(null, 0, shuffle)
+
+    private fun startSongs(songId: String?, position: Int, shuffle: Boolean) {
         val current = state.value
         viewModelScope.launch {
             runCatching {
@@ -327,6 +335,7 @@ class LibraryViewModel @Inject constructor(
                         sort = queueSort(current.songSort.apiValue, current.songSortDir.apiValue),
                         startIndex = position,
                         startSongId = songId,
+                        shuffle = shuffle,
                     ),
                 )
             }.onFailure { messages.failure("Couldn't start playback", it) }

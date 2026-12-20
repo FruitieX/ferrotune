@@ -91,6 +91,7 @@ import com.ferrotune.core.designsystem.components.ChipTab
 import com.ferrotune.core.designsystem.components.ChipTabRow
 import com.ferrotune.core.designsystem.components.EmptyState
 import com.ferrotune.core.designsystem.components.ErrorState
+import com.ferrotune.core.designsystem.components.DetailActionBar
 import com.ferrotune.core.designsystem.components.FilterPill
 import com.ferrotune.core.designsystem.components.MediaAction
 import com.ferrotune.core.designsystem.components.MediaActionSheet
@@ -268,6 +269,14 @@ fun LibraryScreen(
                     val songs = viewModel.songs.collectAsLazyPagingItems()
                     val nowPlaying = rememberNowPlaying()
                     LazyColumn(state = songsList, modifier = Modifier.fillMaxSize()) {
+                        if (!selection.isActive && songs.itemCount > 0) {
+                            item(key = "library-playback") {
+                                DetailActionBar(
+                                    onPlayAll = { viewModel.playAll(shuffle = false) },
+                                    onShuffle = { viewModel.playAll(shuffle = true) },
+                                )
+                            }
+                        }
                         songPagingItems(
                             songs = songs,
                             nowPlaying = nowPlaying,

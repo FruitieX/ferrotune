@@ -9,6 +9,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Schedule
@@ -29,6 +30,7 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /** Where a dashboard tile or section header navigates on tap. */
 sealed interface HomeLinkTarget {
+    data object Library : HomeLinkTarget
     data object Favorites : HomeLinkTarget
     data object History : HomeLinkTarget
     data class Section(val sectionId: String) : HomeLinkTarget
@@ -60,6 +62,7 @@ fun queueSourceLinkTarget(
         "playlist" -> sourceId?.let { HomeLinkTarget.Playlist(it) }
         "smartPlaylist" -> sourceId?.let { HomeLinkTarget.SmartPlaylist(it) }
         "songRadio" -> sourceId?.let { HomeLinkTarget.SongRadio(it) }
+        "library" -> HomeLinkTarget.Library
         "favorites" -> HomeLinkTarget.Favorites
         "history" -> HomeLinkTarget.History
         "forgottenFavorites" -> section(HomeSectionKind.FORGOTTEN_FAVORITES)
@@ -99,6 +102,7 @@ private const val EMERALD_500 = 0xFF10B981
 
 /** Web home tile icon colors by tile kind. */
 fun homeTileIconColor(kind: HomeTileKind): Long = when (kind) {
+    HomeTileKind.LIBRARY -> 0xFF6366F1
     HomeTileKind.FAVORITES -> 0xFFEF4444
     HomeTileKind.HISTORY -> 0xFF0EA5E9
     HomeTileKind.FORGOTTEN_FAVORITES -> 0xFFF59E0B
@@ -120,6 +124,14 @@ private data class BaseTileDefinition(
 )
 
 private fun baseDefinition(kind: HomeTileKind): BaseTileDefinition? = when (kind) {
+    HomeTileKind.LIBRARY -> BaseTileDefinition(
+        label = "Entire Library",
+        actionTarget = "all songs",
+        icon = Icons.Filled.LibraryMusic,
+        link = { HomeLinkTarget.Library },
+        sectionKind = null,
+    )
+
     HomeTileKind.FAVORITES -> BaseTileDefinition(
         label = "Favorites",
         actionTarget = "favorite songs",
@@ -278,6 +290,12 @@ private fun basePresentation(
 
     val shuffle = action == HomeTileActionMode.SHUFFLE
     val spec = when (tile.kind) {
+        HomeTileKind.LIBRARY -> QueueStartSpec(
+            sourceType = "library",
+            sourceName = "Library",
+            shuffle = shuffle,
+        )
+
         HomeTileKind.FAVORITES -> QueueStartSpec(
             sourceType = "favorites",
             sourceName = "Favorites",

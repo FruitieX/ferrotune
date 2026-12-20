@@ -28,6 +28,7 @@ import {
 import { SongRow, SongRowSkeleton } from "@/components/browse/song-row";
 import { VirtualizedList } from "@/components/shared/virtualized-grid";
 import { BulkActionsBar } from "@/components/shared/bulk-actions-bar";
+import { ActionBar } from "@/components/shared/action-bar";
 import { SongListHeader } from "@/components/shared/song-list-header";
 import { LibraryState } from "@/components/shared/library-state";
 
@@ -155,6 +156,15 @@ export default function SongsPage() {
     searchParams: searchParamsForSelection,
   });
 
+  const playAll = (shuffle: boolean) =>
+    startQueue({
+      sourceType: queueSource.type,
+      sourceName: queueSource.name,
+      filters: queueSource.filters,
+      sort: queueSource.sort,
+      shuffle,
+    });
+
   const handlePlaySelected = () => {
     const ids = Array.from(selectedIds);
     if (ids.length > 0) {
@@ -195,6 +205,16 @@ export default function SongsPage() {
         </div>
       ) : displaySongs.length > 0 || totalSongs > 0 ? (
         <>
+          {!hasSelection && (
+            <div role="group" aria-label="Library playback">
+              <ActionBar
+                className="static -mx-4 -mt-4 lg:-mx-6 lg:-mt-6"
+                onPlayAll={() => playAll(false)}
+                onShuffle={() => playAll(true)}
+                disablePlay={filter !== debouncedFilter}
+              />
+            </div>
+          )}
           <SongListHeader
             columnVisibility={columnVisibility}
             showCover

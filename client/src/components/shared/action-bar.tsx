@@ -69,6 +69,7 @@ export function ActionBar({
         {/* Play button - icon only on mobile, with text on desktop */}
         {onPlayAll && (
           <Button
+            aria-label="Play"
             size="lg"
             className="rounded-full gap-2 md:px-8"
             onClick={() => {
@@ -84,6 +85,7 @@ export function ActionBar({
         {/* Shuffle button - hidden on mobile in compact layout (unless showShuffleOnMobile) */}
         {onShuffle && (
           <Button
+            aria-label="Shuffle"
             variant="outline"
             size="lg"
             className={cn(

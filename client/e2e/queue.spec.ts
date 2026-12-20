@@ -15,7 +15,7 @@ import {
   waitForServerPreference,
 } from "./app-helpers";
 import { openQueuePanel } from "./queue-helpers";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import cases from "../../tests/fixtures/queue/layout.json";
 import { queueHistory, queuePosition } from "../src/lib/queue/queue-history";
 import { queueDropLabel, queueMoveResult } from "../src/lib/queue/queue-move";
@@ -116,6 +116,52 @@ async function queueFromContextMenu(page: Page, title: string, action: RegExp) {
   await menu.getByRole("menuitem", { name: action }).click();
   return response;
 }
+
+test("library playback bar and entire library tiles queue the right scope", async ({
+  authenticatedPage: page,
+  server,
+}) => {
+  await resetState(page, server);
+  await setServerPreference(page, "apply-search-terms-to-queue", true);
+  await setServerPreference(page, "home-tiles-v1", [
+    { id: "all", kind: "library", action: "play" },
+    { id: "mix", kind: "library", action: "shuffle" },
+  ]);
+  async function start(button: Locator, shuffle: boolean) {
+    const started = page.waitForResponse((response) =>
+      response.url().endsWith("/api/queue/start"),
+    );
+    await button.click();
+    const response = await started;
+    expect(response.ok()).toBeTruthy();
+    const queue = await response.json();
+    expect(queue.isShuffled).toBe(shuffle);
+    return queue;
+  }
+  await page.goto("/library/songs");
+  const bar = page.getByRole("group", { name: "Library playback" });
+  const all = await start(bar.getByRole("button", { name: "Play" }), false);
+  expect(all.source.type).toBe("library");
+  expect(all.totalCount).toBeGreaterThan(2);
+  await page.getByLabel("Filter library items").fill("FLAC");
+  await expect(page.getByTestId("song-row")).toHaveCount(2);
+  const filtered = await start(
+    bar.getByRole("button", { name: "Shuffle" }),
+    true,
+  );
+  expect(filtered.totalCount).toBe(2);
+  await page.goto("/");
+  for (const shuffle of [true, false]) {
+    const queue = await start(
+      page.getByRole("button", {
+        name: `Entire Library ${shuffle ? "Shuffle" : "Play"} all songs`,
+      }),
+      shuffle,
+    );
+    expect(queue.source.type).toBe("library");
+    expect(queue.totalCount).toBe(all.totalCount);
+  }
+});
 
 test.describe.serial("Queue Management", () => {
   // Reset all server state before each test for isolation

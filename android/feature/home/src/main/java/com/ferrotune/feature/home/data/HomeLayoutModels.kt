@@ -20,6 +20,7 @@ import kotlinx.serialization.json.intOrNull
 
 enum class HomeTileKind(val apiValue: String) {
     FAVORITES("favorites"),
+    LIBRARY("library"),
     HISTORY("history"),
     FORGOTTEN_FAVORITES("forgottenFavorites"),
     MOST_PLAYED_RECENTLY("mostPlayedRecently"),
@@ -76,7 +77,7 @@ data class HomeTileConfig(
 
 fun defaultHomeTileAction(kind: HomeTileKind): HomeTileActionMode? = when (kind) {
     HomeTileKind.ACCOUNT_SWITCH -> null
-    HomeTileKind.PLAYLIST -> HomeTileActionMode.PLAY
+    HomeTileKind.LIBRARY, HomeTileKind.PLAYLIST -> HomeTileActionMode.PLAY
     else -> HomeTileActionMode.OPEN
 }
 
