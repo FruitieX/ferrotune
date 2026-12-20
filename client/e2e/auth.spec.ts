@@ -468,7 +468,9 @@ test.describe("Authentication", () => {
     const freshDiscoverTitle = `Discover Fresh ${Date.now()}`;
     let homeVariant: "cached" | "fresh" = "cached";
 
-    await page.route("**/api/home*", async (route) => {
+    // /api/home/rediscover can finish before the Discover cards arrive.
+    const isHome = (url: URL) => url.pathname === "/api/home";
+    await page.route(isHome, async (route) => {
       const response = await route.fetch();
       const homeResponse: {
         discover: { album: Array<{ name: string }> };
@@ -503,11 +505,16 @@ test.describe("Authentication", () => {
       (response) =>
         response.request().method() === "GET" &&
         response.status() === 200 &&
-        response.url().includes("/api/home"),
+        isHome(new URL(response.url())),
     );
 
     await page.reload();
     await refreshedHomeResponse;
+    await expect
+      .poll(() => persistedQueryBlobIncludes(page, freshDiscoverTitle), {
+        timeout: 30000,
+      })
+      .toBe(true);
 
     await expect(page.getByText(cachedDiscoverTitle).first()).toBeVisible({
       timeout: 15000,
