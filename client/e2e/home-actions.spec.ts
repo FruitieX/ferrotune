@@ -8,7 +8,7 @@ test("Home shows six sections by default and restores removed sections through t
   await resetState(page, server);
   await page.goto("/settings");
   const picker = page.getByRole("combobox", { name: "Section to add" });
-  await expect(picker).toBeVisible();
+  await expect(picker).toHaveCount(0);
   const remove = page.getByRole("button", { name: "Remove Daily mixes" });
   await expect(remove).toBeVisible();
   await expect(
@@ -16,6 +16,16 @@ test("Home shows six sections by default and restores removed sections through t
   ).toHaveCount(0);
   await remove.click();
   await expect(remove).toHaveCount(0);
+  const add = page.getByRole("button", { name: "Add Section" });
+  await add.click();
+  const dialog = page.getByRole("dialog");
+  await picker.click();
+  await page.getByRole("option", { name: "Playlist songs" }).click();
+  await expect(
+    dialog.getByRole("button", { name: "Add Section" }),
+  ).toBeDisabled();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await add.click();
   await picker.click();
   await page.getByRole("option", { name: "Most Liked", exact: true }).click();
   const saved = page.waitForRequest(
@@ -29,7 +39,7 @@ test("Home shows six sections by default and restores removed sections through t
             s.kind === "mostLiked" && s.enabled,
         ),
   );
-  await page.getByRole("button", { name: "Add Section" }).click();
+  await dialog.getByRole("button", { name: "Add Section" }).click();
   const sections = (await saved)
     .postDataJSON()
     .value.filter((s: { enabled: boolean }) => s.enabled);
@@ -175,9 +185,9 @@ test("Add Tile lets you choose a daily mix and a saved song filter", async ({
     ["Daily mix", "Daily mix", "Fresh finds"],
     ["Saved search", "Saved song search", "Jazz (songs)"],
   ]) {
+    await page.getByRole("button", { name: "Add Tile" }).click();
     await page.getByRole("combobox", { name: "Tile to add" }).click();
     await page.getByRole("option", { name: option, exact: true }).click();
-    await page.getByRole("button", { name: "Add Tile" }).click();
     await page.getByRole("combobox", { name: picker, exact: true }).click();
     const saved = page.waitForRequest(
       (r) =>
@@ -188,8 +198,11 @@ test("Add Tile lets you choose a daily mix and a saved song filter", async ({
           : r.postDataJSON().value.at(-1)?.savedView?.name === "Jazz"),
     );
     await page.getByRole("option", { name: selection, exact: true }).click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Add Tile" })
+      .click();
     await saved;
-    await page.getByRole("button", { name: "Done", exact: true }).click();
   }
   await page.goto("/");
   await expect(

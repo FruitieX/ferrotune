@@ -75,12 +75,14 @@ export function HomeSettings({ isReady }: { isReady: boolean }) {
   const songViews = views.filter(
     (v) => v.scope === "songs" || v.scope === "search",
   );
-  const [selectedSection, setSelectedSection] = useState("");
+
   const [savedAccounts] = useAtom(savedAccountsAtom);
   const [homeTiles, setHomeTiles] = useAtom(homeTilesAtom);
   const [homeSections, setHomeSections] = useAtom(homeSectionsAtom);
-  const [newTileKind, setNewTileKind] =
-    useState<HomeTileKind>("forgottenFavorites");
+  const [tileDraft, setTileDraft] = useState<HomeTileConfig | null>(null);
+  const [sectionDraft, setSectionDraft] = useState<HomeSectionConfig | null>(
+    null,
+  );
   const [editingHomeTileId, setEditingHomeTileId] = useState<string | null>(
     null,
   );
@@ -88,6 +90,23 @@ export function HomeSettings({ isReady }: { isReady: boolean }) {
     string | null
   >(null);
 
+  const normalizedHomeTiles = normalizeHomeTiles(homeTiles);
+  const normalizedHomeSections = normalizeHomeSections(homeSections);
+  const activeSections = normalizedHomeSections.filter((s) => s.enabled);
+  const availableSections = normalizedHomeSections.filter((s) => !s.enabled);
+  const editingHomeTile =
+    tileDraft ??
+    normalizedHomeTiles.find((tile) => tile.id === editingHomeTileId);
+  const editingHomeSection =
+    sectionDraft ??
+    normalizedHomeSections.find(
+      (section) => section.id === editingHomeSectionId,
+    );
+
+  const needsPlaylistChoices =
+    isReady &&
+    (editingHomeTile?.kind === "playlist" ||
+      editingHomeSection?.kind === "playlistSongs");
   const { data: playlistFoldersData } = useQuery({
     queryKey: ["playlistFolders", "homeTiles"],
     queryFn: async () => {
@@ -95,7 +114,7 @@ export function HomeSettings({ isReady }: { isReady: boolean }) {
       if (!client) throw new Error("Not connected");
       return client.getPlaylistFoldersWithStructure();
     },
-    enabled: isReady,
+    enabled: needsPlaylistChoices,
   });
 
   const { data: smartPlaylists } = useQuery({
@@ -106,7 +125,7 @@ export function HomeSettings({ isReady }: { isReady: boolean }) {
       const response = await client.getSmartPlaylists();
       return response.smartPlaylists ?? [];
     },
-    enabled: isReady,
+    enabled: needsPlaylistChoices,
   });
 
   const playlistChoices = [
@@ -126,31 +145,9 @@ export function HomeSettings({ isReady }: { isReady: boolean }) {
     })),
   ];
 
-  const normalizedHomeTiles = normalizeHomeTiles(homeTiles);
-  const normalizedHomeSections = normalizeHomeSections(homeSections);
-  const activeSections = normalizedHomeSections.filter((s) => s.enabled);
-  const availableSections = normalizedHomeSections.filter((s) => !s.enabled);
-  const sectionChoice =
-    availableSections.find((s) => s.id === selectedSection) ??
-    (selectedSection === "playlist" ? undefined : availableSections[0]);
-  const editingHomeTile = normalizedHomeTiles.find(
-    (tile) => tile.id === editingHomeTileId,
-  );
-  const editingHomeSection = normalizedHomeSections.find(
-    (section) => section.id === editingHomeSectionId,
-  );
-
-  const handleNewTileKindChange = (value: string) => {
-    if (!isHomeTileKind(value)) {
-      return;
-    }
-
-    hapticSelection();
-    setNewTileKind(value);
-  };
-
   const updateHomeTile = (tileId: string, patch: Partial<HomeTileConfig>) => {
     hapticSelection();
+    if (tileDraft) return setTileDraft({ ...tileDraft, ...patch });
     setHomeTiles((current) =>
       normalizeHomeTiles(current).map((tile) =>
         tile.id === tileId ? { ...tile, ...patch } : tile,
@@ -163,6 +160,7 @@ export function HomeSettings({ isReady }: { isReady: boolean }) {
     patch: Partial<HomeSectionConfig>,
   ) => {
     hapticSelection();
+    if (sectionDraft) return setSectionDraft({ ...sectionDraft, ...patch });
     setHomeSections((current) =>
       normalizeHomeSections(current).map((section) =>
         section.id === sectionId ? { ...section, ...patch } : section,
@@ -216,14 +214,10 @@ export function HomeSettings({ isReady }: { isReady: boolean }) {
   };
 
   const addHomeTile = () => {
+    if (!tileDraft) return;
     hapticTap();
-    const nextTile = createHomeTileConfig(newTileKind);
-    setHomeTiles((current) => [...normalizeHomeTiles(current), nextTile]);
-    if (
-      getSupportedHomeTileActions(newTileKind).length !== 1 ||
-      newTileKind === "dailyMix"
-    )
-      setEditingHomeTileId(nextTile.id);
+    setHomeTiles((current) => [...normalizeHomeTiles(current), tileDraft]);
+    setTileDraft(null);
   };
 
   const handleEditTileKindChange = (tile: HomeTileConfig, value: string) => {
@@ -297,15 +291,13 @@ export function HomeSettings({ isReady }: { isReady: boolean }) {
 
   const addHomeSection = () => {
     hapticTap();
-    const next = sectionChoice
-      ? { ...sectionChoice, enabled: true }
-      : createPlaylistHomeSectionConfig();
+    if (!sectionDraft) return;
+    const next = sectionDraft;
     setHomeSections((current) => [
       ...normalizeHomeSections(current).filter((s) => s.id !== next.id),
       next,
     ]);
-    if (next.kind === "playlistSongs") setEditingHomeSectionId(next.id);
-    setSelectedSection("");
+    setSectionDraft(null);
   };
 
   const removeHomeSection = (sectionId: string) => {
@@ -438,38 +430,29 @@ export function HomeSettings({ isReady }: { isReady: boolean }) {
 
             <Separator />
 
-            <div className="flex flex-col gap-3 sm:flex-row">
-              <Select
-                value={newTileKind}
-                onValueChange={handleNewTileKindChange}
-              >
-                <SelectTrigger aria-label="Tile to add" className="sm:max-w-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {HOME_TILE_OPTIONS.map((option) => (
-                    <SelectItem key={option.kind} value={option.kind}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-
-              <Button className="gap-2" onClick={addHomeTile}>
-                <Plus className="h-4 w-4" />
-                Add Tile
-              </Button>
-            </div>
-
+            <Button
+              className="gap-2"
+              onClick={() => {
+                hapticTap();
+                setTileDraft(createHomeTileConfig("forgottenFavorites"));
+              }}
+            >
+              <Plus className="h-4 w-4" /> Add Tile
+            </Button>
             <Dialog
               open={Boolean(editingHomeTile)}
               onOpenChange={(open) => {
-                if (!open) setEditingHomeTileId(null);
+                if (!open) {
+                  setEditingHomeTileId(null);
+                  setTileDraft(null);
+                }
               }}
             >
-              <DialogContent>
+              <DialogContent className="max-h-[90dvh] overflow-y-auto">
                 <DialogHeader>
-                  <DialogTitle>Edit Home Tile</DialogTitle>
+                  <DialogTitle>
+                    {tileDraft ? "Add Home Tile" : "Edit Home Tile"}
+                  </DialogTitle>
                   <DialogDescription>
                     Choose what this tile points at and what it does when
                     pressed.
@@ -486,7 +469,9 @@ export function HomeSettings({ isReady }: { isReady: boolean }) {
                           handleEditTileKindChange(editingHomeTile, value)
                         }
                       >
-                        <SelectTrigger>
+                        <SelectTrigger
+                          aria-label={tileDraft ? "Tile to add" : "Tile"}
+                        >
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -650,9 +635,23 @@ export function HomeSettings({ isReady }: { isReady: boolean }) {
                 ) : null}
 
                 <DialogFooter>
-                  <DialogClose asChild>
-                    <Button>Done</Button>
-                  </DialogClose>
+                  {tileDraft ? (
+                    <>
+                      <DialogClose asChild>
+                        <Button variant="outline">Cancel</Button>
+                      </DialogClose>
+                      <Button
+                        disabled={editingTilePresentation?.isIncomplete}
+                        onClick={addHomeTile}
+                      >
+                        Add Tile
+                      </Button>
+                    </>
+                  ) : (
+                    <DialogClose asChild>
+                      <Button>Done</Button>
+                    </DialogClose>
+                  )}
                 </DialogFooter>
               </DialogContent>
             </Dialog>
@@ -750,43 +749,36 @@ export function HomeSettings({ isReady }: { isReady: boolean }) {
 
             <Separator />
 
-            <div className="flex flex-wrap gap-2">
-              <Select
-                value={sectionChoice?.id ?? "playlist"}
-                onValueChange={setSelectedSection}
-              >
-                <SelectTrigger
-                  className="min-w-40 flex-1"
-                  aria-label="Section to add"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {availableSections.map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      {getHomeSectionPresentation(s).label}
-                    </SelectItem>
-                  ))}
-                  <SelectItem value="playlist">Playlist songs</SelectItem>
-                </SelectContent>
-              </Select>
-              <Button className="gap-2" onClick={addHomeSection}>
-                <Plus className="h-4 w-4" />
-                Add Section
-              </Button>
-            </div>
+            <Button
+              className="gap-2"
+              onClick={() => {
+                hapticTap();
+                setSectionDraft(
+                  availableSections[0]
+                    ? { ...availableSections[0], enabled: true }
+                    : createPlaylistHomeSectionConfig(),
+                );
+              }}
+            >
+              <Plus className="h-4 w-4" /> Add Section
+            </Button>
             <Dialog
               open={Boolean(editingHomeSection)}
               onOpenChange={(open) => {
-                if (!open) setEditingHomeSectionId(null);
+                if (!open) {
+                  setEditingHomeSectionId(null);
+                  setSectionDraft(null);
+                }
               }}
             >
-              <DialogContent>
+              <DialogContent className="max-h-[90dvh] overflow-y-auto">
                 <DialogHeader>
                   <DialogTitle>
-                    {editingSectionPresentation?.label ??
-                      editingSectionOption?.label ??
-                      "Edit Home Section"}
+                    {sectionDraft
+                      ? "Add Home Section"
+                      : (editingSectionPresentation?.label ??
+                        editingSectionOption?.label ??
+                        "Edit Home Section")}
                   </DialogTitle>
                   <DialogDescription>
                     Tune how this section chooses its items.
@@ -795,6 +787,45 @@ export function HomeSettings({ isReady }: { isReady: boolean }) {
 
                 {editingHomeSection ? (
                   <div className="space-y-4">
+                    {sectionDraft && (
+                      <div className="space-y-2">
+                        <Label>Section</Label>{" "}
+                        <Select
+                          value={
+                            sectionDraft.kind === "playlistSongs"
+                              ? "playlist"
+                              : sectionDraft.id
+                          }
+                          onValueChange={(value) => {
+                            const section = availableSections.find(
+                              (s) => s.id === value,
+                            );
+                            setSectionDraft(
+                              section
+                                ? { ...section, enabled: true }
+                                : createPlaylistHomeSectionConfig(),
+                            );
+                          }}
+                        >
+                          <SelectTrigger
+                            className="min-w-40 flex-1"
+                            aria-label="Section to add"
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {availableSections.map((s) => (
+                              <SelectItem key={s.id} value={s.id}>
+                                {getHomeSectionPresentation(s).label}
+                              </SelectItem>
+                            ))}
+                            <SelectItem value="playlist">
+                              Playlist songs
+                            </SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )}
                     {editingHomeSection.kind === "mostPlayedRecently" ? (
                       <div className="space-y-2">
                         <Label htmlFor="most-played-days">Days back</Label>
@@ -877,9 +908,23 @@ export function HomeSettings({ isReady }: { isReady: boolean }) {
                 ) : null}
 
                 <DialogFooter>
-                  <DialogClose asChild>
-                    <Button>Done</Button>
-                  </DialogClose>
+                  {sectionDraft ? (
+                    <>
+                      <DialogClose asChild>
+                        <Button variant="outline">Cancel</Button>
+                      </DialogClose>
+                      <Button
+                        disabled={!editingSectionPresentation?.isConfigured}
+                        onClick={addHomeSection}
+                      >
+                        Add Section
+                      </Button>
+                    </>
+                  ) : (
+                    <DialogClose asChild>
+                      <Button>Done</Button>
+                    </DialogClose>
+                  )}
                 </DialogFooter>
               </DialogContent>
             </Dialog>
