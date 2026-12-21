@@ -261,18 +261,6 @@ pub async fn remove_from_queue(
         .await?;
     match item {
         QueueDisplayItem::Source(source_index) => {
-            let queue =
-                ensure_materialized(&state, user.user_id, session_id, queue, live.take()).await?;
-            let (stored, shuffle) = if queue.is_shuffled {
-                let mut indices = queue_shuffle_indices(&queue, source_total);
-                let stored = shuffle_remove(&mut indices, source_index).ok_or_else(|| {
-                    FerrotuneApiError(Error::NotFound("Position not found in queue".to_string()))
-                })?;
-                (stored, Some(shuffle_json(&indices)?))
-            } else {
-                (source_index, None)
-            };
-
             new_source_total = source_total.saturating_sub(1);
             new_source_index = shifted_current_index_after_remove(
                 current_source_index,
@@ -284,20 +272,53 @@ pub async fn remove_from_queue(
                 .contains(&source_index)
                 .then(|| queue.played_count - 1);
 
-            repo::queue::apply_queue_edit(
-                &state.database,
-                user.user_id,
-                session_id,
-                repo::queue::QueueEdit {
-                    remove_entry_at: Some(stored as i64),
-                    current_index: new_source_index as i64,
-                    shuffle_indices_json: shuffle,
-                    played_count,
-                    ..Default::default()
-                },
-            )
-            .await?;
-            if queue.is_shuffled {
+            let mut change = repo::queue::QueueEdit {
+                current_index: new_source_index as i64,
+                played_count,
+                ..Default::default()
+            };
+            let mut hidden = false;
+            if let Some(list) = live.as_mut() {
+                let entries = list.ordered(&state.database, &queue, user.user_id).await?;
+                if entries.len() != source_total {
+                    return Err(Error::InvalidRequest("Queue changed before removal".into()).into());
+                }
+                let key = &entries[source_index].key;
+                if !key.starts_with("position:") {
+                    let mut moves = LiveMoves::load(&queue)?;
+                    moves.hide(key.clone());
+                    moves.save(&queue, &mut change)?;
+                    hidden = true;
+                    if source_index == current_source_index {
+                        let next = new_source_index + usize::from(new_source_index >= source_index);
+                        change.live_cursor = Some(entries.get(next).map(|e| e.key.clone()));
+                        change.position_ms = Some(0);
+                    }
+                }
+            }
+            let shuffled = queue.is_shuffled;
+            if !hidden {
+                let queue =
+                    ensure_materialized(&state, user.user_id, session_id, queue, live.take())
+                        .await?;
+                let (stored, shuffle) = if queue.is_shuffled {
+                    let mut indices = queue_shuffle_indices(&queue, source_total);
+                    let stored = shuffle_remove(&mut indices, source_index).ok_or_else(|| {
+                        FerrotuneApiError(Error::NotFound(
+                            "Position not found in queue".to_string(),
+                        ))
+                    })?;
+                    (stored, Some(shuffle_json(&indices)?))
+                } else {
+                    (source_index, None)
+                };
+
+                change.remove_entry_at = Some(stored as i64);
+                change.shuffle_indices_json = shuffle;
+            }
+            repo::queue::apply_queue_edit(&state.database, user.user_id, session_id, change)
+                .await?;
+            if !hidden && shuffled {
                 invalidate_shuffle_cache(&state, user.user_id).await;
             }
         }
@@ -386,8 +407,52 @@ pub async fn move_in_queue(
     }
     let moving_current = request.from_position == current_index;
 
-    let new_current_index = match (from_item, target) {
-        (QueueDisplayItem::UpNext(from), QueueDisplayItem::UpNext(to)) => {
+    let live_change = if let Some(list) = live.as_mut().filter(|_| {
+        !matches!(
+            (from_item, target),
+            (QueueDisplayItem::UpNext(_), QueueDisplayItem::UpNext(_))
+        )
+    }) {
+        let mut moves = LiveMoves::load(&queue)?;
+        let entries = list.ordered(&state.database, &queue, user.user_id).await?;
+        if entries.len() != source_total {
+            return Err(Error::InvalidRequest("Queue changed before move".into()).into());
+        }
+        match (from_item, target) {
+            (QueueDisplayItem::Source(from), _) => {
+                moves.record(&queue, entries, from, target, &layout)?
+            }
+            (QueueDisplayItem::UpNext(from), QueueDisplayItem::Source(to)) => {
+                let row = &layout.rows[from];
+                moves.insert_up_next(&queue, entries, to, std::slice::from_ref(row))?;
+                let mut change = repo::queue::QueueEdit {
+                    remove_up_next: vec![row.entry_id.clone()],
+                    ..Default::default()
+                };
+                moves.save(&queue, &mut change)?;
+                Some(change)
+            }
+            _ => None,
+        }
+    } else {
+        None
+    };
+
+    let new_current_index = match (from_item, target, live_change) {
+        (_, _, Some(mut change)) => {
+            let new_current = match target {
+                QueueDisplayItem::Source(to) if moving_current => to,
+                QueueDisplayItem::Source(to) => {
+                    current_without + usize::from(to <= current_without)
+                }
+                QueueDisplayItem::UpNext(_) => current_without,
+            };
+            change.current_index = new_current as i64;
+            repo::queue::apply_queue_edit(&state.database, user.user_id, session_id, change)
+                .await?;
+            new_current
+        }
+        (QueueDisplayItem::UpNext(from), QueueDisplayItem::UpNext(to), None) => {
             let mut order = layout.entry_ids();
             let moved = order.remove(from);
             order.insert(to.min(order.len()), moved);
@@ -400,7 +465,7 @@ pub async fn move_in_queue(
                 .await?;
             current_index
         }
-        (QueueDisplayItem::Source(from), QueueDisplayItem::Source(to)) => {
+        (QueueDisplayItem::Source(from), QueueDisplayItem::Source(to), None) => {
             let queue =
                 ensure_materialized(&state, user.user_id, session_id, queue, live.take()).await?;
             let new_current = if moving_current {
@@ -446,7 +511,7 @@ pub async fn move_in_queue(
             }
             new_current
         }
-        (QueueDisplayItem::Source(from), QueueDisplayItem::UpNext(to)) => {
+        (QueueDisplayItem::Source(from), QueueDisplayItem::UpNext(to), None) => {
             let queue =
                 ensure_materialized(&state, user.user_id, session_id, queue, live.take()).await?;
             let (stored, shuffle) = if queue.is_shuffled {
@@ -491,7 +556,7 @@ pub async fn move_in_queue(
             }
             current_without
         }
-        (QueueDisplayItem::UpNext(from), QueueDisplayItem::Source(to)) => {
+        (QueueDisplayItem::UpNext(from), QueueDisplayItem::Source(to), None) => {
             let queue =
                 ensure_materialized(&state, user.user_id, session_id, queue, live.take()).await?;
             let row = layout

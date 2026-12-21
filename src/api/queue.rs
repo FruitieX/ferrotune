@@ -39,7 +39,9 @@ pub(super) mod tools;
 
 mod autoplay;
 mod commands;
+mod live_moves;
 mod materialization;
+use live_moves::LiveMoves;
 mod reorder;
 mod window;
 

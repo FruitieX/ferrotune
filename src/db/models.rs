@@ -621,6 +621,8 @@ pub struct PlayQueue {
     pub current_entry_key: Option<String>,
     /// Live shuffled queues: key of the entry the shuffle starts from.
     pub shuffle_anchor_key: Option<String>,
+    /// Queue-local placements against stable live source keys.
+    pub live_moves_json: Option<String>,
     /// Entries right before the current one that were played since the queue
     /// started or was shuffled; see [`PlayQueue::history_start`].
     pub played_count: i64,

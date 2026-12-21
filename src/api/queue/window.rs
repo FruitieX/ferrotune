@@ -26,6 +26,22 @@ impl LiveList {
         user_id: i64,
     ) -> FerrotuneApiResult<Self> {
         let source = LiveSource::for_queue(queue, user_id)?;
+        if queue.live_moves_json.is_some() {
+            let moves = LiveMoves::load(queue)?;
+            let entries = if queue.is_shuffled {
+                let seed = queue.shuffle_seed.unwrap_or_default();
+                let mut entries = source.shuffle_entries(database, user_id).await?;
+                moves.include_added(&mut entries);
+                let mut ordered = shuffle_order(entries, seed, queue.shuffle_anchor_key.as_deref());
+                moves.apply_shuffled_entries(&mut ordered, seed);
+                ordered
+            } else {
+                let mut entries = source.entries(database, user_id, 0, None).await?;
+                moves.apply_source(&mut entries);
+                entries
+            };
+            return Ok(Self::new(source, entries.len(), Some(entries)));
+        }
         if queue.is_shuffled {
             let entries = source.shuffle_entries(database, user_id).await?;
             let mut list = Self::new(source, entries.len(), None);
@@ -137,23 +153,35 @@ pub(super) async fn resolve_queue(
         let index = queue.current_index.max(0) as usize;
         let at_cursor = live.at(database, &queue, user_id, index).await?;
         if at_cursor.map(|entry| entry.key) != Some(key.clone()) {
-            let found = live
-                .ordered(database, &queue, user_id)
-                .await?
-                .iter()
-                .position(|entry| entry.key == key);
-            if let Some(found) = found {
-                repo::queue::update_live_queue_cursor(
+            let ordered = live.ordered(database, &queue, user_id).await?;
+            let found = ordered.iter().position(|entry| entry.key == key);
+            // If the playing row vanished, use its successor or the new last
+            // entry. Never transfer an elapsed position to a different song.
+            let index = found.unwrap_or_else(|| index.min(ordered.len().saturating_sub(1)));
+            if let Some(entry) = ordered.get(index) {
+                let reset = found.is_none().then_some(0);
+                if !repo::queue::update_live_queue_cursor(
                     database,
                     session_id,
-                    found as i64,
-                    Some(&key),
-                    None,
-                    None,
+                    index as i64,
+                    &entry.key,
+                    reset,
+                    queue.version,
                 )
-                .await?;
-                queue.current_index = found as i64;
+                .await?
+                {
+                    return Err(Error::InvalidRequest(
+                        "Queue changed while following its source".into(),
+                    )
+                    .into());
+                }
+                queue.current_entry_key = Some(entry.key.clone());
+                queue.current_index = index as i64;
+                queue.position_ms = reset.unwrap_or(queue.position_ms);
                 queue.version += 1;
+            } else {
+                queue.current_index = 0;
+                queue.position_ms = 0;
             }
         }
     }
@@ -177,9 +205,8 @@ pub(super) async fn require_queue(
     resolve_queue(database, user_id, session_id, queue).await
 }
 
-/// Live queues read their list on demand and have no stored rows, so
-/// anything that edits the source list stores it first (as ids, in one
-/// statement). Returns the queue as it is afterwards.
+/// Freeze the live order, including any placements, for an edit that
+/// needs stored rows. Returns the queue as it is afterwards.
 pub(super) async fn ensure_materialized(
     state: &AppState,
     user_id: i64,
@@ -194,10 +221,15 @@ pub(super) async fn ensure_materialized(
         Some(live) => live,
         None => LiveList::load(&state.database, &queue, user_id).await?,
     };
-    let entries = live
+    let mut entries = live
         .source
         .entries(&state.database, user_id, 0, None)
         .await?;
+    let moves = LiveMoves::load(&queue)?;
+    let indices = moves.snapshot(&mut entries, &queue);
+    if entries.len() != live.total {
+        return Err(Error::InvalidRequest("Queue changed before edit".into()).into());
+    }
     if entries.len() > MAX_QUEUE_SIZE {
         return Err(FerrotuneApiError(Error::InvalidRequest(format!(
             "This queue has {} songs; queues of more than {} songs can't be edited",
@@ -205,16 +237,7 @@ pub(super) async fn ensure_materialized(
             MAX_QUEUE_SIZE
         ))));
     }
-    let shuffle = if queue.is_shuffled {
-        let indices = crate::api::queue_live::shuffled_positions(
-            &entries,
-            queue.shuffle_seed.unwrap_or_default(),
-            queue.shuffle_anchor_key.as_deref(),
-        );
-        Some(shuffle_json(&indices)?)
-    } else {
-        None
-    };
+    let shuffle = indices.as_deref().map(shuffle_json).transpose()?;
     let rows: Vec<(String, Option<String>)> = entries
         .into_iter()
         .map(|entry| (entry.song_id, entry.source_entry_id))

@@ -14,9 +14,9 @@
 //! rest keep their order.
 //!
 //! Songs the user disabled are left out of the list itself, so positions
-//! agree between counts, pages and lookups. Editing the source list (moving
-//! or removing a row, playing an up-next song) stores it as rows first
-//! (`queue::ensure_materialized`).
+//! agree between counts, pages and lookups. Queue moves are replayed by
+//! entry key (queue::live_moves). Autoplay and legacy rows can freeze that
+//! order in queue::ensure_materialized.
 
 use crate::api::common::search::{count_live_search_songs, live_search_song_ids, SearchParams};
 use crate::db::models::{PlayQueue, QueueSourceType};

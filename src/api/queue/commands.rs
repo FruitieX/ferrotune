@@ -837,7 +837,8 @@ pub async fn toggle_shuffle(
             };
             (shuffle, 0)
         } else {
-            let source_order = live.source.entries(database, user.user_id, 0, None).await?;
+            let mut source_order = live.source.entries(database, user.user_id, 0, None).await?;
+            LiveMoves::load(&queue)?.apply_source(&mut source_order);
             let index = current_key
                 .as_deref()
                 .and_then(|key| source_order.iter().position(|entry| entry.key == key))
@@ -1082,11 +1083,8 @@ pub async fn update_position(
         change.position_ms = Some(0);
         if let Some(live) = live.as_mut() {
             change.live_cursor = Some(
-                live.source
-                    .entries(&state.database, user.user_id, start, Some(1))
+                live.at(&state.database, &queue, user.user_id, start)
                     .await?
-                    .into_iter()
-                    .next()
                     .map(|entry| entry.key),
             );
         } else {
@@ -1114,33 +1112,41 @@ pub async fn update_position(
             }
             QueueDisplayItem::UpNext(index) => {
                 // Up Next entries passed by a jump become ordinary source history.
-                let queue =
-                    ensure_materialized(&state, user.user_id, session_id, queue, live.take())
-                        .await?;
-                let played: Vec<_> = layout.rows[..=index]
-                    .iter()
-                    .map(|row| (row.entry_id.clone(), row.song_id.clone()))
-                    .collect();
+                let played = &layout.rows[..=index];
                 let insert_at = current_source_index + 1;
-                let stored = if shuffled {
-                    let mut indices = queue_shuffle_indices(&queue, source_total);
-                    let stored = shuffle_insert(&mut indices, insert_at, played.len());
-                    change.shuffle_indices_json = Some(shuffle_json(&indices)?);
-                    stored
+                if let Some(list) = live.as_mut() {
+                    let entries = list.ordered(&state.database, &queue, user.user_id).await?;
+                    let mut moves = LiveMoves::load(&queue)?;
+                    let key = moves.insert_up_next(&queue, entries, insert_at, played)?;
+                    change.live_cursor = Some(Some(key));
+                    moves.save(&queue, &mut change)?;
                 } else {
-                    insert_at
-                };
+                    let stored = if shuffled {
+                        let mut indices = queue_shuffle_indices(&queue, source_total);
+                        let stored = shuffle_insert(&mut indices, insert_at, played.len());
+                        change.shuffle_indices_json = Some(shuffle_json(&indices)?);
+                        stored
+                    } else {
+                        insert_at
+                    };
+                    change.insert_entries = Some((
+                        stored as i64,
+                        played
+                            .iter()
+                            .map(|row| (row.entry_id.clone(), row.song_id.clone()))
+                            .collect(),
+                    ));
+                }
                 let index = current_source_index + played.len();
                 change.current_index = index as i64;
                 change.played_count = Some(queue.played_count_at(index));
-                change.remove_up_next = played.iter().map(|(id, _)| id.clone()).collect();
+                change.remove_up_next = played.iter().map(|row| row.entry_id.clone()).collect();
                 layout.rows.drain(..played.len());
-                change.insert_entries = Some((stored as i64, played));
             }
         }
     }
     let new_index = change.current_index as usize;
-    let changed_order = reshuffle || change.insert_entries.is_some();
+    let changed_order = reshuffle || !change.remove_up_next.is_empty();
     repo::queue::apply_playback_edit(&state.database, user.user_id, session_id, change, claim)
         .await?;
     if reshuffle || request.current_index != current_source_index {

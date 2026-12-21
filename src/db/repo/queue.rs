@@ -331,6 +331,7 @@ pub(crate) async fn replace_in(
         current_entry_key: Set(current_entry_key),
         shuffle_anchor_key: Set(shuffle_anchor_key),
         played_count: Set(0),
+        live_moves_json: Set(None),
     };
     model.insert(tx).await?;
     Ok(())
@@ -874,6 +875,7 @@ pub async fn materialize_live_queue_entries(
 
     entity::play_queues::Entity::update_many()
         .col_expr(Q::IsLazy, Expr::value(false))
+        .col_expr(Q::LiveMovesJson, Expr::value(Option::<String>::None))
         .col_expr(Q::CurrentEntryKey, Expr::value(Option::<String>::None))
         .col_expr(Q::ShuffleAnchorKey, Expr::value(Option::<String>::None))
         .col_expr(
@@ -890,30 +892,29 @@ pub async fn materialize_live_queue_entries(
 }
 
 /// Move a live queue's cursor to `current_index`, the entry `current_entry_key`.
-/// `position_ms` and `played_count` stay unless given.
+/// A concurrent move must not be overwritten by a stale window read.
 pub async fn update_live_queue_cursor(
     database: &Database,
     session_id: &str,
     current_index: i64,
-    current_entry_key: Option<&str>,
+    current_entry_key: &str,
     position_ms: Option<i64>,
-    played_count: Option<i64>,
+    expected_version: i64,
 ) -> crate::error::Result<bool> {
     use entity::play_queues::Column as Q;
     let mut update = entity::play_queues::Entity::update_many()
         .col_expr(Q::CurrentIndex, Expr::value(current_index))
         .col_expr(
             Q::CurrentEntryKey,
-            Expr::value(current_entry_key.map(String::from)),
+            Expr::value(current_entry_key.to_owned()),
         )
         .col_expr(Q::UpdatedAt, Expr::current_timestamp())
         .col_expr(Q::Version, Expr::col(Q::Version).add(1i64))
-        .filter(Q::SessionId.eq(session_id));
+        .filter(Q::SessionId.eq(session_id))
+        .filter(Q::IsLazy.eq(true))
+        .filter(Q::Version.eq(expected_version));
     if let Some(position_ms) = position_ms {
         update = update.col_expr(Q::PositionMs, Expr::value(position_ms));
-    }
-    if let Some(played_count) = played_count {
-        update = update.col_expr(Q::PlayedCount, Expr::value(played_count));
     }
     Ok(update.exec(database.conn()).await?.rows_affected > 0)
 }
@@ -984,6 +985,8 @@ pub async fn live_queue_sessions_for_source(
 /// shuffled order).
 #[derive(Debug, Default)]
 pub struct QueueEdit {
+    /// Expected version and new placements, committed with the cursor and Up Next.
+    pub live_moves: Option<(i64, String)>,
     /// For a live cursor move, set (or clear) the key together with the index.
     pub live_cursor: Option<Option<String>>,
     /// A repeat-all wrap replaces the shuffle seed and resets history.
@@ -1041,6 +1044,12 @@ pub(crate) async fn apply_playback_edit(
         .col_expr(Q::Version, Expr::col(Q::Version).add(1i64))
         .filter(Q::SessionId.eq(session_id))
         .filter(Q::UserId.eq(user_id));
+    if let Some((version, moves)) = edit.live_moves {
+        queue_update = queue_update
+            .filter(Q::IsLazy.eq(true))
+            .filter(Q::Version.eq(version))
+            .col_expr(Q::LiveMovesJson, Expr::value(moves));
+    }
     if let Some(key) = edit.live_cursor {
         if edit.reshuffle_seed.is_some() {
             queue_update = queue_update.col_expr(Q::ShuffleAnchorKey, Expr::value(key.clone()));
