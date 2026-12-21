@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { QueueSourceDisplay } from "./queue-source-display";
 import { useRef, useEffect, useLayoutEffect, useState } from "react";
 import { useAtom, useAtomValue } from "jotai";
 import {
@@ -9,21 +9,8 @@ import {
   animate,
   type PanInfo,
 } from "motion/react";
-import {
-  ListMusic,
-  X,
-  Disc3,
-  Radio,
-  User,
-  ListMusic as PlaylistIcon,
-  Music2,
-  Search,
-  Heart,
-  History,
-  Library,
-} from "lucide-react";
+import { ListMusic, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { getQueueSourceHref } from "@/lib/utils/source-links";
 import {
   releaseDragPointerCapture,
   stopMainScrollInertia,
@@ -51,87 +38,6 @@ import {
 import { QueueTools } from "./queue-tools";
 
 const SHEET_WIDTH = 400; // px
-
-// Queue source icon component - renders the appropriate icon based on source type
-function QueueSourceIcon({
-  type,
-  className,
-}: {
-  type: string;
-  className?: string;
-}) {
-  switch (type) {
-    case "library":
-      return <Library className={className} />;
-    case "album":
-      return <Disc3 className={className} />;
-    case "artist":
-      return <User className={className} />;
-    case "playlist":
-      return <PlaylistIcon className={className} />;
-    case "artistRadio":
-    case "albumRadio":
-    case "dailyRadio":
-    case "songRadio":
-      return <Radio className={className} />;
-    case "genre":
-      return <Music2 className={className} />;
-    case "search":
-      return <Search className={className} />;
-    case "favorites":
-      return <Heart className={className} />;
-    case "history":
-      return <History className={className} />;
-    default:
-      return <ListMusic className={className} />;
-  }
-}
-
-// Queue source display component
-function QueueSourceDisplay({ onNavigate }: { onNavigate?: () => void }) {
-  const queueState = useAtomValue(serverQueueStateAtom);
-
-  // Don't show if queue is empty or no meaningful source
-  if (
-    !queueState ||
-    queueState.totalCount === 0 ||
-    !queueState.source ||
-    queueState.source.type === "other"
-  ) {
-    return null;
-  }
-
-  const queueSource = queueState.source;
-  const link = getQueueSourceHref(queueSource);
-
-  const content = (
-    <div className="flex items-center gap-2 text-muted-foreground text-sm">
-      <QueueSourceIcon
-        type={queueSource.type}
-        className="w-3.5 h-3.5 shrink-0"
-      />
-      <span className="truncate">
-        Playing from{" "}
-        {queueSource.name ||
-          (queueSource.type === "library" ? "Library" : "Queue")}
-      </span>
-    </div>
-  );
-
-  if (link) {
-    return (
-      <Link
-        to={link}
-        className="block px-4 py-2 border-b border-border hover:bg-muted/50 transition-colors"
-        onClick={onNavigate}
-      >
-        {content}
-      </Link>
-    );
-  }
-
-  return <div className="px-4 py-2 border-b border-border">{content}</div>;
-}
 
 /**
  * Mobile queue sheet that slides in from the right and can be swiped to dismiss.

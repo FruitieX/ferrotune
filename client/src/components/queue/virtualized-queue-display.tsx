@@ -17,9 +17,11 @@ import {
   Loader2,
   GripVertical,
   ChevronRight,
+  History,
+  ListStart,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { queueHistory, queuePosition } from "@/lib/queue/queue-history";
+import { queueHistory, queueRow } from "@/lib/queue/queue-history";
 import { queueDropLabel } from "@/lib/queue/queue-move";
 import { hapticTap } from "@/lib/utils/haptic";
 import {
@@ -62,6 +64,7 @@ function debugLog(message: string, ...args: unknown[]) {
 
 // Item height for virtualization (px)
 const ITEM_HEIGHT = 56;
+const HISTORY_HEADER_HEIGHT = 40;
 // Section header (label + breathing room) rendered above the first row of a
 // section, e.g. "Up next" and "Next from <playlist>".
 const SECTION_HEADER_HEIGHT = 34;
@@ -503,24 +506,28 @@ export const VirtualizedQueueDisplay = forwardRef<
     : "Next from queue";
   const queueInstanceId = queueState?.source?.instanceId ?? null;
 
+  // The display is keyed by queue instance. Keep short histories visible,
+  // but open long queues with both controls in reach above the playing track.
   const [folds, setFolds] = useState({
-    instance: queueInstanceId,
-    earlier: false,
-    played: false,
+    earlier: currentIndex > OVERSCAN,
+    played: currentIndex > OVERSCAN,
   });
-  const hideEarlier = folds.instance === queueInstanceId && folds.earlier;
-  const hidePlayed = folds.instance === queueInstanceId && folds.played;
   const historyStart = queueState?.historyStart ?? currentIndex;
   const history = queueHistory(
     currentIndex,
     historyStart,
-    hideEarlier,
-    hidePlayed,
+    folds.earlier,
+    folds.played,
   );
-  const { currentRow, gap, hidden } = history;
-  const visibleCount = totalCount - hidden;
+  const { currentRow, gap, hidden, headerCount } = history;
+  const visibleCount = totalCount - hidden + headerCount;
+  const openingRow = currentRow - headerCount <= OVERSCAN ? 0 : currentRow;
+  const openingOffset = openingRow
+    ? (currentRow - headerCount) * ITEM_HEIGHT +
+      headerCount * HISTORY_HEADER_HEIGHT
+    : 0;
   const [autoplayExpanded, setAutoplayExpanded] = useState(true);
-  const reveal = useRef<"earlier" | "played" | "current" | null>(null);
+  const reveal = useRef<"earlier" | "played" | null>(null);
 
   // Reset the initial scroll offset whenever the queue instance changes so
   // an old offset doesn't outlive a new queue.
@@ -531,7 +538,7 @@ export const VirtualizedQueueDisplay = forwardRef<
     lastQueueInstanceIdRef.current !== queueInstanceId
   ) {
     lastQueueInstanceIdRef.current = queueInstanceId;
-    initialScrollOffsetRef.current = currentRow * ITEM_HEIGHT;
+    initialScrollOffsetRef.current = openingOffset;
   }
 
   // Memoize the songs array reference for stable dependencies
@@ -598,11 +605,13 @@ export const VirtualizedQueueDisplay = forwardRef<
   const virtualizer = useVirtualizer({
     count: visibleCount,
     getScrollElement: () => parentRef.current,
-    estimateSize: (index) =>
-      ITEM_HEIGHT +
-      (sectionLabelAtPosition(queuePosition(index, gap, hidden))
-        ? SECTION_HEADER_HEIGHT
-        : 0),
+    estimateSize: (index) => {
+      const row = queueRow(index, history);
+      if (typeof row !== "number") return HISTORY_HEADER_HEIGHT;
+      return (
+        ITEM_HEIGHT + (sectionLabelAtPosition(row) ? SECTION_HEADER_HEIGHT : 0)
+      );
+    },
     initialOffset: initialScrollOffsetRef.current,
     overscan: OVERSCAN,
   });
@@ -614,15 +623,18 @@ export const VirtualizedQueueDisplay = forwardRef<
     const section = reveal.current;
     if (section) {
       reveal.current = null;
-      // Folding a long history can otherwise leave the viewport far past
-      // the playing track. When opening, reveal the section's last row.
-      const row =
-        section === "current"
-          ? currentRow
-          : (section === "earlier" ? history.earlier : currentRow) - 1;
-      virtualizer.scrollToIndex(Math.max(0, row), { align: "center" });
+      const row = section === "earlier" ? 0 : history.playedHeader;
+      if (row >= 0) virtualizer.scrollToIndex(row, { align: "start" });
     }
-  }, [upNextStart, sourceStart, virtualizer, history.earlier, currentRow]);
+  }, [
+    upNextStart,
+    sourceStart,
+    virtualizer,
+    history.playedHeader,
+    currentRow,
+    headerCount,
+    folds,
+  ]);
 
   // Observe scroll container size changes and force the virtualizer to
   // re-measure. This is critical because the queue is rendered inside
@@ -659,7 +671,7 @@ export const VirtualizedQueueDisplay = forwardRef<
     () => ({
       scrollToNowPlaying: (behavior: "auto" | "smooth" = "smooth") => {
         if (totalCount === 0) return;
-        virtualizer.scrollToIndex(currentRow, { align: "start", behavior });
+        virtualizer.scrollToIndex(openingRow, { align: "start", behavior });
       },
       stopScrollInertia: () => {
         const element = virtualizer.scrollElement;
@@ -669,7 +681,7 @@ export const VirtualizedQueueDisplay = forwardRef<
         element.scrollTo({ top: element.scrollTop, behavior: "auto" });
       },
     }),
-    [totalCount, virtualizer, currentRow],
+    [totalCount, virtualizer, openingRow],
   );
 
   // Auto-scroll to now playing when track changes
@@ -769,12 +781,12 @@ export const VirtualizedQueueDisplay = forwardRef<
       prevSuspendWorkRef.current = false;
 
       // Reset initial scroll offset for the new queue
-      initialScrollOffsetRef.current = currentRow * ITEM_HEIGHT;
+      initialScrollOffsetRef.current = openingOffset;
 
       // Scroll to the current track position using virtualizer API
       // This ensures the virtualizer properly updates its internal state
       requestAnimationFrame(() => {
-        virtualizer.scrollToIndex(currentRow, {
+        virtualizer.scrollToIndex(openingRow, {
           align: "start",
           behavior: "auto",
         });
@@ -784,7 +796,8 @@ export const VirtualizedQueueDisplay = forwardRef<
     queueState?.source?.instanceId,
     isRestoring,
     virtualizer,
-    currentRow,
+    openingRow,
+    openingOffset,
     suspendWork,
   ]);
 
@@ -841,7 +854,8 @@ export const VirtualizedQueueDisplay = forwardRef<
       let fetchStart = -1;
 
       for (let i = checkStart; i <= checkEnd; i++) {
-        const position = queuePosition(i, gap, hidden);
+        const position = queueRow(i, history);
+        if (typeof position !== "number") continue;
         if (
           !currentSongsByPosition.has(position) ||
           (position === totalCount - 1 && needsTail)
@@ -920,8 +934,7 @@ export const VirtualizedQueueDisplay = forwardRef<
   }, [
     firstVisible,
     lastVisible,
-    gap,
-    hidden,
+    history,
     totalCount,
     fetchQueueRange,
     songs,
@@ -948,7 +961,8 @@ export const VirtualizedQueueDisplay = forwardRef<
       let lastMissingInViewport = -1;
 
       for (let i = firstVisible; i <= lastVisible; i++) {
-        const position = queuePosition(i, gap, hidden);
+        const position = queueRow(i, history);
+        if (typeof position !== "number") continue;
         // Never request an entire folded section between two visible rows.
         if (
           firstMissingInViewport !== -1 &&
@@ -991,8 +1005,7 @@ export const VirtualizedQueueDisplay = forwardRef<
   }, [
     firstVisible,
     lastVisible,
-    gap,
-    hidden,
+    history,
     totalCount,
     fetchQueueRange,
     suspendWork,
@@ -1059,39 +1072,6 @@ export const VirtualizedQueueDisplay = forwardRef<
 
   return (
     <div className="flex flex-col flex-1 min-h-0">
-      {/* Header with stats */}
-      <div className="px-4 py-2 flex items-center justify-between text-xs text-muted-foreground border-b border-border">
-        <span>
-          {totalCount} track{totalCount !== 1 ? "s" : ""}
-        </span>
-        {(["earlier", "played"] as const).map((section) => {
-          if (!history[section]) return null;
-          const hidden = section === "earlier" ? hideEarlier : hidePlayed;
-          return (
-            <button
-              key={section}
-              type="button"
-              aria-expanded={!hidden}
-              className="inline-flex items-center gap-1 rounded px-1 py-1 hover:bg-muted hover:text-foreground"
-              onClick={() => {
-                reveal.current = hidden ? section : "current";
-                setFolds({
-                  instance: queueInstanceId,
-                  earlier: hideEarlier,
-                  played: hidePlayed,
-                  [section]: !hidden,
-                });
-              }}
-            >
-              <ChevronRight className={cn("size-3", !hidden && "rotate-90")} />
-              {section === "earlier" ? "Earlier" : "Played"} ({history[section]}
-              )
-            </button>
-          );
-        })}
-        {isPending && <Loader2 className="w-3 h-3 animate-spin" />}
-      </div>
-
       {/* Virtualized list - touch-pan-y allows horizontal swipes to close mobile sheet */}
       <div
         data-media-list="rows"
@@ -1103,7 +1083,47 @@ export const VirtualizedQueueDisplay = forwardRef<
           style={{ height: virtualizer.getTotalSize() }}
         >
           {virtualItems.map((virtualItem) => {
-            const position = queuePosition(virtualItem.index, gap, hidden);
+            const position = queueRow(virtualItem.index, history);
+            const style = {
+              height: virtualItem.size,
+              transform: `translateY(${virtualItem.start}px)`,
+            };
+            if (typeof position !== "number") {
+              const section = position;
+              const expanded = !folds[section];
+              const Icon = section === "earlier" ? ListStart : History;
+              const label = section === "earlier" ? "Earlier" : "Played";
+              return (
+                <button
+                  key={section}
+                  type="button"
+                  aria-expanded={expanded}
+                  aria-label={`${label} (${history[section]})`}
+                  className="absolute inset-x-2 top-0 flex items-center gap-2 rounded-lg px-2 text-sm font-semibold hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+                  style={style}
+                  onClick={() => {
+                    reveal.current = section;
+                    setFolds((prev) => ({
+                      ...prev,
+                      [section]: !prev[section],
+                    }));
+                  }}
+                >
+                  <Icon className="size-4 text-muted-foreground" />
+                  {label}
+                  <span className="text-xs font-normal tabular-nums text-muted-foreground">
+                    {history[section]}{" "}
+                    {history[section] === 1 ? "track" : "tracks"}
+                  </span>
+                  <ChevronRight
+                    className={cn(
+                      "ml-auto size-4 text-muted-foreground",
+                      expanded && "rotate-90",
+                    )}
+                  />
+                </button>
+              );
+            }
             const entry = songsByPosition.get(position);
             const isCurrent = position === currentIndex;
             const isPlayed =
@@ -1116,10 +1136,7 @@ export const VirtualizedQueueDisplay = forwardRef<
               <div
                 key={itemKey}
                 className="absolute left-0 right-0 px-2"
-                style={{
-                  height: virtualItem.size,
-                  transform: `translateY(${virtualItem.start}px)`,
-                }}
+                style={style}
               >
                 {sectionLabel && <QueueSectionHeader label={sectionLabel} />}
                 {entry ? (

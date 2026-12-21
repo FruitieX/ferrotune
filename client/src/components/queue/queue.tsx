@@ -1,24 +1,10 @@
-import { Link } from "react-router-dom";
+import { QueueSourceDisplay } from "./queue-source-display";
 import { useRef, useEffect } from "react";
 import { useAtom, useAtomValue } from "jotai";
 import { motion, AnimatePresence } from "motion/react";
-import {
-  AudioLines,
-  ListMusic,
-  PanelRightClose,
-  Disc3,
-  Radio,
-  User,
-  ListMusic as PlaylistIcon,
-  Music2,
-  Search,
-  Heart,
-  History,
-  Library,
-} from "lucide-react";
+import { ListMusic, PanelRightClose } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { hapticTap } from "@/lib/utils/haptic";
-import { getQueueSourceHref } from "@/lib/utils/source-links";
 import { queuePanelOpenAtom } from "@/lib/store/ui";
 import {
   serverQueueStateAtom,
@@ -34,90 +20,6 @@ import {
 import { QueueTools } from "./queue-tools";
 
 const QUEUE_SIDEBAR_WIDTH = 360;
-
-// Queue source icon component - renders the appropriate icon based on source type
-function QueueSourceIcon({
-  type,
-  className,
-}: {
-  type: string;
-  className?: string;
-}) {
-  switch (type) {
-    case "library":
-      return <Library className={className} />;
-    case "album":
-      return <Disc3 className={className} />;
-    case "artist":
-      return <User className={className} />;
-    case "playlist":
-      return <PlaylistIcon className={className} />;
-    case "artistRadio":
-    case "albumRadio":
-    case "dailyRadio":
-    case "songRadio":
-      return <Radio className={className} />;
-    case "genre":
-      return <Music2 className={className} />;
-    case "search":
-      return <Search className={className} />;
-    case "favorites":
-      return <Heart className={className} />;
-    case "history":
-      return <History className={className} />;
-    case "similarTracks":
-      return <AudioLines className={className} />;
-    default:
-      return <ListMusic className={className} />;
-  }
-}
-
-// Queue source display component (desktop only - mobile version is in mobile-queue-sheet.tsx)
-function QueueSourceDisplay() {
-  const queueState = useAtomValue(serverQueueStateAtom);
-
-  // Don't show if queue is empty or no meaningful source
-  if (
-    !queueState ||
-    queueState.totalCount === 0 ||
-    !queueState.source ||
-    queueState.source.type === "other"
-  ) {
-    return null;
-  }
-
-  const queueSource = queueState.source;
-  const link = getQueueSourceHref(queueSource);
-
-  const content = (
-    <div
-      className={cn("flex items-center gap-2 text-muted-foreground text-xs")}
-    >
-      <QueueSourceIcon
-        type={queueSource.type}
-        className="w-3.5 h-3.5 shrink-0"
-      />
-      <span className="truncate">
-        Playing from{" "}
-        {queueSource.name ||
-          (queueSource.type === "library" ? "Library" : "Queue")}
-      </span>
-    </div>
-  );
-
-  if (link) {
-    return (
-      <Link
-        to={link}
-        className="block px-4 py-2 border-b border-border hover:bg-muted/50 active:bg-muted/70 transition-colors touch-manipulation"
-      >
-        {content}
-      </Link>
-    );
-  }
-
-  return <div className="px-4 py-2 border-b border-border">{content}</div>;
-}
 
 interface QueuePanelBodyProps {
   /** Whether the panel is showing (scrolls to now playing when it opens). */

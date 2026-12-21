@@ -17,7 +17,7 @@ import {
 import { openQueuePanel } from "./queue-helpers";
 import type { Locator, Page } from "@playwright/test";
 import cases from "../../tests/fixtures/queue/layout.json";
-import { queueHistory, queuePosition } from "../src/lib/queue/queue-history";
+import { queueHistory, queueRow } from "../src/lib/queue/queue-history";
 import { queueDropLabel, queueMoveResult } from "../src/lib/queue/queue-move";
 
 test("shared queue history and drop positions", () => {
@@ -30,10 +30,17 @@ test("shared queue history and drop positions", () => {
         const shown = positions.filter(
           (i) => i >= current || (i < start ? !hideEarlier : !hidePlayed),
         );
-        const positionAt = (row: number) =>
-          queuePosition(row, layout.gap, layout.hidden);
-        expect(shown.map((_, row) => positionAt(row))).toEqual(shown);
-        expect(positionAt(layout.currentRow)).toBe(current);
+        const rows = Array.from(
+          { length: shown.length + layout.headerCount },
+          (_, i) => queueRow(i, layout),
+        );
+        expect(rows.filter((row) => typeof row === "number")).toEqual(shown);
+        expect(rows[layout.currentRow]).toBe(current);
+        if (layout.earlier) expect(rows[0]).toBe("earlier");
+        if (layout.played)
+          expect(
+            rows[(layout.earlier ? 1 : 0) + (hideEarlier ? 0 : layout.earlier)],
+          ).toBe("played");
       }
     }
   }
@@ -236,11 +243,29 @@ test.describe.serial("Queue Management", () => {
       await expect(row(index)).toHaveAttribute("data-current", "true");
     };
     await play(42);
-    await panel.getByRole("button", { name: "Earlier (40)" }).click();
+    const list = panel.locator('[data-media-list="rows"]');
+    const earlier = list.getByRole("button", { name: "Earlier (40)" });
+    const played = list.getByRole("button", { name: "Played (2)" });
+    await expect(earlier).toHaveAttribute("aria-expanded", "false");
+    await expect(played).toHaveAttribute("aria-expanded", "false");
     await expect(row(42)).toBeInViewport();
+    await earlier.click();
+    await expect(row(0)).toBeInViewport();
+    await earlier.click();
     await expect(row(39)).toHaveCount(0);
+    await played.press("Enter");
     await expect(row(41)).toBeInViewport();
-    await panel.getByRole("button", { name: "Played (2)" }).click();
+    await expect(row(40)).toBeInViewport();
+    const bounds = await Promise.all(
+      [earlier, played, row(40), row(41), row(42)].map((el) =>
+        el.boundingBox(),
+      ),
+    );
+    for (let i = 1; i < bounds.length; i++)
+      expect(bounds[i]!.y).toBeGreaterThanOrEqual(
+        bounds[i - 1]!.y + bounds[i - 1]!.height - 1,
+      );
+    await played.click();
     await expect(row(41)).toHaveCount(0);
     await expect(row(42)).toBeInViewport();
     await play(43);
