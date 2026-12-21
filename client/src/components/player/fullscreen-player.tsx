@@ -61,6 +61,7 @@ import { SimpleProgressBar } from "./simple-progress-bar";
 import { WaveformProgressBar } from "@/components/player/waveform-progress-bar";
 import {
   fullscreenPlayerOpenAtom,
+  showLyricsAtom,
   fullscreenOpenDragY,
   queuePanelOpenAtom,
   fullscreenQueuePanelOpenAtom,
@@ -216,7 +217,7 @@ type AlbumArtPreviewDirection = "previous" | "next";
 export function FullscreenPlayer() {
   const [isOpen, setIsOpen] = useAtom(fullscreenPlayerOpenAtom);
   const currentTrack = useAtomValue(currentSongAtom);
-  const [showLyrics, setShowLyrics] = useState(false);
+  const [showLyrics, setShowLyrics] = useAtom(showLyricsAtom);
   const playbackState = useAtomValue(effectivePlaybackStateAtom);
   const currentTime = useAtomValue(currentTimeAtom);
   const [volume, setVolume] = useAtom(volumeAtom);

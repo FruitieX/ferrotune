@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useAtomValue } from "jotai";
+import { playerDialogAtom } from "@/lib/store/ui";
+import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { useQuery } from "@tanstack/react-query";
 import { AudioLines } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -133,34 +133,40 @@ function Details({ song }: { song: Song }) {
 }
 
 export function PlaybackInfoButton({ className }: { className?: string }) {
-  const [open, setOpen] = useState(false);
+  const setDialog = useSetAtom(playerDialogAtom);
   const song = useAtomValue(currentSongAtom);
   return (
-    <>
-      <Button
-        size="icon"
-        variant="ghost"
-        className={className}
-        title="Playback information"
-        aria-label="Playback information"
-        disabled={!song}
-        onClick={() => setOpen(true)}
+    <Button
+      size="icon"
+      variant="ghost"
+      className={className}
+      title="Playback information"
+      aria-label="Playback information"
+      disabled={!song}
+      onClick={() => setDialog("info")}
+    >
+      <AudioLines className="size-4" />
+    </Button>
+  );
+}
+
+export function PlaybackInfoDialog() {
+  const [dialog, setDialog] = useAtom(playerDialogAtom);
+  const open = dialog === "info";
+  const song = useAtomValue(currentSongAtom);
+  return (
+    <Dialog open={open && !!song} onOpenChange={() => setDialog(null)}>
+      <DialogContent
+        overlayClassName="z-[80]"
+        className="z-[81] max-h-[90dvh] overflow-y-auto sm:max-w-sm"
+        onClick={(e) => e.stopPropagation()}
       >
-        <AudioLines className="size-4" />
-      </Button>
-      <Dialog open={open && !!song} onOpenChange={setOpen}>
-        <DialogContent
-          overlayClassName="z-[80]"
-          className="z-[81] max-h-[90dvh] overflow-y-auto sm:max-w-sm"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <DialogTitle>Playback information</DialogTitle>
-          <DialogDescription className="truncate">
-            {song?.title} · {song?.artist}
-          </DialogDescription>
-          {open && song && <Details song={song} />}
-        </DialogContent>
-      </Dialog>
-    </>
+        <DialogTitle>Playback information</DialogTitle>
+        <DialogDescription className="truncate">
+          {song?.title} · {song?.artist}
+        </DialogDescription>
+        {open && song && <Details song={song} />}
+      </DialogContent>
+    </Dialog>
   );
 }

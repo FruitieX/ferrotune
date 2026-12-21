@@ -20,6 +20,8 @@ import type {
   SongSortField,
 } from "@/lib/api/generated";
 
+export const playerDialogAtom = atom<"timer" | "info" | null>(null);
+export const showLyricsAtom = atom(false);
 export const commandPaletteOpenAtom = atom(false);
 
 // Sidebar state

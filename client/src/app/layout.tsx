@@ -1,3 +1,5 @@
+import { PlaybackInfoDialog } from "@/components/player/playback-info";
+import { SleepTimerDialog } from "@/components/player/sleep-timer";
 import { useLocation } from "react-router-dom";
 import { Suspense } from "react";
 import { Providers } from "@/components/providers";
@@ -71,6 +73,8 @@ export default function RootLayout({
             {/* Fullscreen player - modal overlay */}
             <FullscreenPlayer />
             <CommandPalette />
+            <SleepTimerDialog />
+            <PlaybackInfoDialog />
           </div>
         )}
       </SetupGuard>

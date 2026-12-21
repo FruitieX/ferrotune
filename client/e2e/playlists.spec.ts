@@ -104,6 +104,41 @@ async function createRepeatedSongPlaylist({
   return getImportedPlaylistId(await response.json());
 }
 
+test("palette shuffles a saved playlist by id", async ({
+  authenticatedPage: page,
+  server,
+}) => {
+  const name = "Palette playlist " + Date.now();
+  const id = await createRepeatedSongPlaylist({
+    page,
+    server,
+    name,
+    songId: await fetchFirstSongId(page, server),
+    entryCount: 3,
+  });
+  await page.goto("/playlists");
+  await expect(page.getByText(name).first()).toBeVisible();
+  await page.keyboard.press("Control+k");
+  const dialog = page.getByRole("dialog", { name: "Command palette" });
+  await dialog.getByRole("combobox").fill("> shuffle playlist");
+  await dialog.getByRole("combobox").press("Enter");
+  const filter = dialog.getByPlaceholder("Find a playlist to shuffle…");
+  await expect(filter).toBeFocused();
+  await filter.fill(name);
+  await expect(dialog.getByRole("option", { name })).toBeVisible();
+  const started = page.waitForResponse((r) =>
+    r.url().endsWith("/api/queue/start"),
+  );
+  await filter.press("Enter");
+  const response = await started;
+  expect(response.ok()).toBe(true);
+  expect(response.request().postDataJSON()).toMatchObject({
+    sourceType: "playlist",
+    sourceId: id,
+    shuffle: true,
+  });
+});
+
 test.describe("Playlists", () => {
   test("can create a new playlist", async ({ authenticatedPage: page }) => {
     const playlistName = `Test Playlist ${Date.now()}`;

@@ -1019,6 +1019,35 @@ test.describe.serial("Multi-Session Playback", () => {
     }
   });
 
+  test("palette transfers playback to a selected session client", async ({
+    authenticatedPage: page,
+  }) => {
+    const target = {
+      clientId: "ferrotune-cast:palette",
+      clientName: "ferrotune-cast",
+      deviceLabel: "Studio TV",
+    };
+    try {
+      await waitForAuthenticatedHome(page);
+      await playFirstSongAndPause(page);
+      await connectSyntheticSessionClient(page, target);
+      await page.keyboard.press("Control+k");
+      const dialog = page.getByRole("dialog", { name: "Command palette" });
+      await dialog.getByRole("combobox").fill("> transfer");
+      await dialog.getByRole("combobox").press("Enter");
+      await dialog.getByRole("option", { name: /Studio TV/ }).click();
+      await expect
+        .poll(async () =>
+          (await getConnectedClients(page)).some(
+            (c) => c.clientId === target.clientId && c.isOwner,
+          ),
+        )
+        .toBe(true);
+    } finally {
+      await closeSyntheticSessionClients(page);
+    }
+  });
+
   test("Chromecast session client is listed and can become owner", async ({
     authenticatedPage: page,
   }) => {

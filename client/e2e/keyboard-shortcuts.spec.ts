@@ -3,9 +3,17 @@
  * focused widgets' way.
  */
 
+import { pausePlayback } from "./app-helpers";
 import { openQueuePanel } from "./queue-helpers";
 import type { Page } from "@playwright/test";
-import { test, expect, resetState, waitForLibraryContent } from "./fixtures";
+import {
+  test,
+  expect,
+  playFirstSong,
+  waitForPlayerReady,
+  resetState,
+  waitForLibraryContent,
+} from "./fixtures";
 
 function volumeThumb(page: Page) {
   return page
@@ -195,6 +203,135 @@ test.describe("Command palette and media focus", () => {
     await input.press("Enter");
     await expect(page).toHaveURL(/\/library\/albums\/details\?id=/);
     expect(searches).toEqual([]);
+  });
+
+  async function pausedQueue(page: Page) {
+    await playFirstSong(page);
+    await waitForPlayerReady(page);
+    await pausePlayback(page);
+  }
+
+  async function command(page: Page, name: string) {
+    await page.keyboard.press("Control+k");
+    const input = page
+      .getByRole("dialog", { name: "Command palette" })
+      .getByRole("combobox");
+    await input.fill("> " + name);
+    await input.press("Enter");
+  }
+
+  test("palette queues the highlighted song next or last without replacing playback", async ({
+    authenticatedPage: page,
+  }) => {
+    await pausedQueue(page);
+    await page.keyboard.press("Control+k");
+    const palette = page.getByRole("dialog", { name: "Command palette" });
+    const input = palette.getByRole("combobox");
+    for (const [title, shortcut, position] of [
+      ["FLAC Track One", "Shift+Enter", "next"],
+      ["FLAC Track Two", "Control+Enter", "end"],
+    ]) {
+      await input.fill(title);
+      const option = palette.getByRole("option", { name: "Play " + title });
+      await expect(option).toBeVisible();
+      await palette.getByRole("option", { name: /Search all music/ }).hover();
+      await input.press("ArrowDown");
+      await expect(option).toHaveAttribute("aria-selected", "true");
+      await expect(palette.getByText(/Shift\+Enter Play next/)).toBeVisible();
+      const added = page.waitForResponse((r) =>
+        r.url().endsWith("/api/queue/add"),
+      );
+      await input.press(shortcut);
+      const response = await added;
+      expect(response.ok()).toBe(true);
+      expect(response.request().postDataJSON()).toMatchObject({
+        position,
+        songIds: [(await option.getAttribute("data-value"))!.slice(5)],
+      });
+      await expect(input).toBeFocused();
+    }
+    await input.press("Escape");
+    await expect(page.getByTestId("player-bar")).toContainText("First Song");
+    await expect(
+      page
+        .getByTestId("player-bar")
+        .getByRole("button", { name: "Play", exact: true }),
+    ).toBeVisible();
+    const rows = (await openQueuePanel(page)).getByTestId("queue-item");
+    await expect(rows.nth(1)).toContainText("FLAC Track One");
+    await expect(rows.nth(2)).toContainText("FLAC Track Two");
+  });
+
+  test("palette distinguishes Favorites navigation from Shuffle favorites", async ({
+    authenticatedPage: page,
+  }) => {
+    await command(page, "Favorites");
+    await expect(page).toHaveURL(/\/favorites/);
+    await pausedQueue(page);
+    const liked = page.waitForResponse((r) => r.url().endsWith("/like"));
+    await command(page, "Like current song");
+    expect((await liked).ok()).toBe(true);
+    const started = page.waitForResponse((r) =>
+      r.url().endsWith("/api/queue/start"),
+    );
+    await command(page, "Shuffle favorites");
+    const response = await started;
+    expect(response.ok()).toBe(true);
+    expect(response.request().postDataJSON()).toMatchObject({
+      sourceType: "favorites",
+      shuffle: true,
+    });
+  });
+
+  test("palette shuffles the library and can undo the replacement", async ({
+    authenticatedPage: page,
+  }) => {
+    await pausedQueue(page);
+    const started = page.waitForResponse((r) =>
+      r.url().endsWith("/api/queue/start"),
+    );
+    await command(page, "Shuffle library");
+    const response = await started;
+    expect(response.ok()).toBe(true);
+    expect(response.request().postDataJSON()).toMatchObject({
+      sourceType: "library",
+      shuffle: true,
+    });
+    await expect(
+      page.getByRole("button", { name: "Undo", exact: true }),
+    ).toBeVisible();
+    const restored = page.waitForResponse((r) =>
+      r.url().endsWith("/api/queue/undo"),
+    );
+    await command(page, "Undo last queue edit");
+    expect((await restored).ok()).toBe(true);
+    await expect(page.getByTestId("player-bar")).toContainText("First Song");
+  });
+
+  test("palette opens playback information, timer and fullscreen lyrics", async ({
+    authenticatedPage: page,
+  }) => {
+    await pausedQueue(page);
+    for (const name of ["Playback information", "Sleep timer"]) {
+      await command(page, name);
+      const dialog = page.getByRole("dialog", { name, exact: true });
+      await expect(dialog).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+    }
+    await command(page, "Sleep timer");
+    const timer = page.getByRole("dialog", { name: "Sleep timer" });
+    await timer.getByRole("button", { name: "30 min" }).click();
+    await expect(timer).toBeHidden();
+    await command(page, "Sleep timer");
+    await timer
+      .getByRole("button", { name: /Cancel timer · (30|29):/ })
+      .click();
+    await expect(timer).toBeHidden();
+    await command(page, "Show lyrics");
+    await expect(
+      page.getByRole("button", { name: "Lyrics", exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
   });
 
   test("slash keeps search focus and the palette can replace an existing search", async ({

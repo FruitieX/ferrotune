@@ -300,6 +300,7 @@ export const trackChangeSignalAtom = atom<number>(0);
 // Clear only client-side queue state. Account switches use this before the
 // newly selected account has an effective server session to talk to.
 export const resetLocalQueueAtom = atom(null, (_get, set) => {
+  set(queueUndoReceiptAtom, null);
   pendingPlaybackPositionMs.value = 0;
   set(isQueueLoadingAtom, false);
   set(isQueueOperationPendingAtom, false);
@@ -1181,6 +1182,7 @@ export const toggleShuffleAtom = atom(null, async (get, set) => {
       return;
     }
 
+    set(queueUndoReceiptAtom, null);
     // Fetch new window since order has changed
     const queueResponse = await readCurrentWindow(get, client, sessionId);
     if (!isCurrentSession(get, sessionId)) {
@@ -1286,6 +1288,7 @@ export const addToQueueAtom = atom(
           return { success: false, addedCount: 0 };
         }
 
+        set(queueUndoReceiptAtom, null);
         set(serverQueueStateAtom, queueStateFromResponse(response));
         set(queueWindowAtom, response.window);
         set(trackChangeSignalAtom, get(trackChangeSignalAtom) + 1);
@@ -1308,6 +1311,7 @@ export const addToQueueAtom = atom(
         return { success: false, addedCount: 0 };
       }
 
+      set(queueUndoReceiptAtom, null);
       // Update total count
       if (
         state &&
@@ -1343,8 +1347,42 @@ export const addToQueueAtom = atom(
   },
 );
 
-// Keep the receipt on the action that produced it. A delayed click must
-// never undo another edit or target a newly selected account or session.
+// The toast and the command palette must both refer to the exact edit
+// they offered, even if a newer receipt arrives before selection.
+interface QueueUndoReceipt {
+  sessionId: string;
+  client: FerrotuneClient;
+  token: string;
+}
+
+const queueUndoReceiptAtom = atom<QueueUndoReceipt | null>(null);
+export const availableQueueUndoAtom = atom((get) => {
+  const receipt = get(queueUndoReceiptAtom);
+  return receipt && isCurrentSession(get, receipt.sessionId) ? receipt : null;
+});
+
+export const undoQueueEditAtom = atom(
+  null,
+  async (get, set, receipt: QueueUndoReceipt) => {
+    const { client, sessionId, token } = receipt;
+    if (receipt !== get(availableQueueUndoAtom) || client !== getClient()) {
+      toast.error("Queue or playback session changed");
+      return;
+    }
+    set(queueUndoReceiptAtom, null);
+    toast.dismiss("queue-undo");
+    try {
+      await client.undoQueueEdit(sessionId, token);
+      if (client === getClient() && isCurrentSession(get, sessionId))
+        await set(fetchQueueAtom);
+    } catch {
+      toast.error(
+        "Couldn’t restore the queue. It may have changed or undo expired.",
+      );
+    }
+  },
+);
+
 function offerQueueUndo(
   get: Getter,
   set: Setter,
@@ -1353,26 +1391,22 @@ function offerQueueUndo(
   message: string,
 ) {
   const client = getClient();
-  if (!sessionId || !client || !token) return;
+  if (!sessionId || !client || !token) {
+    set(queueUndoReceiptAtom, null);
+    return;
+  }
+  const receipt = { sessionId, client, token };
+  set(queueUndoReceiptAtom, receipt);
+  // Matches the server undo lifetime. The server verifies the snapshot too.
+  setTimeout(() => {
+    if (get(queueUndoReceiptAtom) === receipt) set(queueUndoReceiptAtom, null);
+  }, 30_000);
   toast.success(message, {
     id: "queue-undo",
     duration: 8000,
     action: {
       label: "Undo",
-      onClick: async () => {
-        if (!isCurrentSession(get, sessionId) || client !== getClient()) {
-          toast.error("Playback session changed");
-          return;
-        }
-        try {
-          await client.undoQueueEdit(sessionId, token);
-          if (isCurrentSession(get, sessionId)) await set(fetchQueueAtom);
-        } catch {
-          toast.error(
-            "Couldn’t restore the queue. It may have changed or undo expired.",
-          );
-        }
-      },
+      onClick: () => void set(undoQueueEditAtom, receipt),
     },
   });
 }
@@ -1532,6 +1566,7 @@ export const moveInQueueAtom = atom(
         return;
       }
 
+      set(queueUndoReceiptAtom, null);
       // Refresh window and metadata together; the refetch is authoritative.
       const queueResponse = await readCurrentWindow(get, client, sessionId);
       if (!isCurrentSession(get, sessionId)) {
@@ -1646,6 +1681,7 @@ export const stopPlaybackAtom = atom(null, async (get, set) => {
     if (!isCurrentSession(get, sessionId)) {
       return;
     }
+    set(queueUndoReceiptAtom, null);
     set(serverQueueStateAtom, null);
     set(queueWindowAtom, null);
   } catch (error) {
@@ -1689,6 +1725,7 @@ export const previewSongAtom = atom(null, async (get, set, song: Song) => {
       return;
     }
 
+    set(queueUndoReceiptAtom, null);
     set(serverQueueStateAtom, {
       ...queueStateFromResponse(response),
       // Start at 30% of the song duration

@@ -55,10 +55,7 @@ interface ConnectedClientsMenuItemsProps {
   showSeparator?: boolean;
 }
 
-export function ConnectedClientsMenuItems({
-  components: { Item, Separator },
-  showSeparator = false,
-}: ConnectedClientsMenuItemsProps) {
+export function usePlaybackTransfer() {
   const currentSessionId = useAtomValue(effectiveSessionIdAtom);
   const connectedClients = useAtomValue(connectedClientsAtom);
   const myClientId = useAtomValue(clientIdAtom);
@@ -119,6 +116,28 @@ export function ConnectedClientsMenuItems({
     }
   };
 
+  return {
+    connectedClients,
+    myClientId,
+    ownerClientId,
+    transferToClient,
+    localCurrentSong,
+    effectivePlaybackState,
+  };
+}
+
+export function ConnectedClientsMenuItems({
+  components: { Item, Separator },
+  showSeparator = false,
+}: ConnectedClientsMenuItemsProps) {
+  const {
+    connectedClients,
+    myClientId,
+    ownerClientId,
+    transferToClient,
+    localCurrentSong,
+    effectivePlaybackState,
+  } = usePlaybackTransfer();
   if (connectedClients.length === 0) return null;
 
   return (
