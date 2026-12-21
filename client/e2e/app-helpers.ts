@@ -220,3 +220,20 @@ export async function pausePlayback(page: Page): Promise<void> {
 
   await expect(playButton).toBeVisible({ timeout: 15000 });
 }
+
+export async function openPlayerMenu(page: Page, fullscreen = false) {
+  const player = fullscreen
+    ? page.locator('[data-fullscreen-player="true"]')
+    : page.getByTestId("player-bar");
+  await player
+    .getByRole("button", {
+      name: fullscreen ? "Now playing options" : "More options",
+      exact: true,
+    })
+    .click();
+  const menu = page
+    .getByRole("menu")
+    .filter({ has: page.getByRole("menuitem", { name: /^Sleep timer/ }) });
+  await expect(menu).toBeVisible();
+  return menu;
+}

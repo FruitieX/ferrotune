@@ -1,7 +1,6 @@
 import { playerDialogAtom } from "@/lib/store/ui";
 import { useState, useEffect } from "react";
-import { useAtom, useAtomValue, useSetAtom } from "jotai";
-import { Timer } from "lucide-react";
+import { useAtom, useAtomValue } from "jotai";
 import { sleepTimerAtom, type SleepTimer } from "@/lib/audio/sleep-timer";
 import { isRemoteControllingAtom } from "@/lib/store/session";
 import { currentSongAtom } from "@/lib/store/server-queue";
@@ -14,7 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { formatDuration } from "@/lib/utils/format";
 
-function useTimerLabel() {
+export function useTimerLabel() {
   const timer = useAtomValue(sleepTimerAtom);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -33,24 +32,6 @@ function useTimerLabel() {
             )
           : "";
   return label;
-}
-
-export function SleepTimerButton() {
-  const setDialog = useSetAtom(playerDialogAtom);
-  const label = useTimerLabel();
-  return (
-    <Button
-      variant="ghost"
-      size="sm"
-      className={label ? "text-primary" : ""}
-      aria-label={label ? "Sleep timer, " + label : "Sleep timer"}
-      title={label || "Sleep timer"}
-      onClick={() => setDialog("timer")}
-    >
-      <Timer />
-      <span className="hidden sm:inline">{label}</span>
-    </Button>
-  );
 }
 
 function TimerLabel() {

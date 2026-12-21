@@ -8,16 +8,8 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useAtomValue } from "jotai";
-import {
-  Minimize2,
-  Pause,
-  PictureInPicture2,
-  Play,
-  SkipBack,
-  SkipForward,
-} from "lucide-react";
+import { Minimize2, Pause, Play, SkipBack, SkipForward } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
 import { useAudioEngine } from "@/lib/audio/hooks";
 import { currentSongAtom } from "@/lib/store/server-queue";
 import {
@@ -242,22 +234,6 @@ export function CompactPlayerProvider({ children }: { children: ReactNode }) {
   );
 }
 
-export function CompactPlayerButton() {
-  const context = useContext(CompactContext);
-  const song = useAtomValue(currentSongAtom);
-  if (!context) return null;
-  const { open, opening } = context;
-  return (
-    <Button
-      size="icon"
-      variant="ghost"
-      className="hidden md:flex size-8"
-      title="Compact player"
-      aria-label="Compact player"
-      disabled={!song || opening}
-      onClick={open}
-    >
-      <PictureInPicture2 className="size-4" />
-    </Button>
-  );
+export function useCompactPlayer() {
+  return useContext(CompactContext);
 }

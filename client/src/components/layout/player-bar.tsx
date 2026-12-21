@@ -1,6 +1,5 @@
+import { PlayerMenuItems } from "@/components/player/player-menu-items";
 import { PlaybackControls } from "@/components/player/playback-controls";
-import { CompactPlayerButton } from "@/components/player/compact-player";
-import { PlaybackInfoButton } from "@/components/player/playback-info";
 import { Link, useLocation } from "react-router-dom";
 import {
   useEffect,
@@ -75,7 +74,6 @@ import {
 import { serverConnectionAtom } from "@/lib/store/auth";
 import { isOfflineModeAtom } from "@/lib/store/offline";
 import { useStarred } from "@/lib/store/starred";
-import { LikeButton } from "@/components/shared/like-button";
 import { getClient } from "@/lib/api/client";
 import type { Song } from "@/lib/api/types";
 import {
@@ -170,7 +168,11 @@ function NowPlayingInfo({ track, isEnded }: NowPlayingInfoProps) {
 
   // Desktop: links to album/artist pages
   return (
-    <SongContextMenu song={track} collisionPadding={{ bottom: 200 }}>
+    <SongContextMenu
+      extraItems={PlayerMenuItems}
+      song={track}
+      collisionPadding={{ bottom: 200 }}
+    >
       <div className="flex items-center gap-3 min-w-0">
         <motion.div
           key={track.id}
@@ -220,10 +222,7 @@ function NowPlayingInfo({ track, isEnded }: NowPlayingInfoProps) {
             className={cn("w-4 h-4", isStarred && "fill-red-500 text-red-500")}
           />
         </Button>
-        <LikeButton song={track} className="hidden lg:flex h-8" />
-        <div className="hidden lg:block">
-          <SongDropdownMenu song={track} />
-        </div>
+        <SongDropdownMenu song={track} extraItems={PlayerMenuItems} />
       </div>
     </SongContextMenu>
   );
@@ -698,6 +697,7 @@ function SwipeableNowPlaying({
 
   return (
     <SongContextMenu
+      extraItems={PlayerMenuItems}
       song={track}
       collisionPadding={{ bottom: 200 }}
       className="flex-1 min-w-0"
@@ -1303,8 +1303,6 @@ export function PlayerBar() {
           <CastButton />
           {/* Mobile more menu */}
           <MobileMoreMenu />
-          <PlaybackInfoButton className="hidden md:flex size-8" />
-          <CompactPlayerButton />
           <FullscreenButton />
         </div>
       </div>

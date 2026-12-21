@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { expect, Page, BrowserContext, Locator } from "@playwright/test";
 import {
   test,
+  isolatedTest,
   waitForPlayerReady,
   resetState,
   ServerInfo,
@@ -20,6 +21,7 @@ import {
 } from "./fixtures";
 import {
   gotoAppPath,
+  openPlayerMenu,
   pausePlayback,
   seedSavedAccountsForNextLoad,
   setStoredConnection,
@@ -1207,12 +1209,18 @@ test.describe.serial("Multi-Session Playback", () => {
       await bar
         .getByRole("button", { name: "Fullscreen", exact: true })
         .click();
-      const sleep = page.getByRole("button", { name: /^Sleep timer/ });
-      await sleep.click();
+      const sleep = async () =>
+        (await openPlayerMenu(page, true)).getByRole("menuitem", {
+          name: /^Sleep timer/,
+        });
+      await (await sleep()).click();
       await page
         .getByRole("button", { name: "End of track", exact: true })
         .click();
-      await expect(sleep).toHaveAccessibleName("Sleep timer, End of track");
+      await expect(await sleep()).toHaveAccessibleName(
+        "Sleep timer End of track",
+      );
+      await page.keyboard.press("Escape");
       await page
         .getByRole("button", { name: "Close fullscreen player" })
         .click();
@@ -1228,7 +1236,8 @@ test.describe.serial("Multi-Session Playback", () => {
       const fullscreenPlayer = page.locator('[data-fullscreen-player="true"]');
       await expect(fullscreenPlayer).toBeVisible({ timeout: 10000 });
       await waitForFullscreenPlayerSettled(fullscreenPlayer);
-      await expect(sleep).toHaveAccessibleName("Sleep timer");
+      await expect(await sleep()).toHaveAccessibleName("Sleep timer");
+      await page.keyboard.press("Escape");
       const sessionButton = fullscreenPlayer.getByRole("button", {
         name: /playing on chromecast/i,
       });
@@ -1445,27 +1454,40 @@ test.describe.serial("Multi-Session Playback", () => {
     await expect.poll(() => getAudioPauseProbeCount(page)).toBe(0);
   });
 
-  test("switching accounts isolates likes for the same song", async ({
-    authenticatedPage: page,
-    server,
-  }) => {
-    const secondary = await createSecondaryUser(page, server);
-    await addSecondarySavedAccount(page, server, secondary);
-    await waitForAuthenticatedHome(page);
-    await playAlbumTrackAndPause(page, "Test Album", "First Song");
-    const like = page.getByTestId("player-bar").getByTestId("like-button");
-    await like.click();
-    await expect(like).toHaveAttribute("aria-pressed", "true");
-    await switchToSavedAccount(
-      page,
-      /testadmin@/i,
-      secondary.label,
-      secondary.username,
-    );
-    await playAlbumTrackAndPause(page, "Test Album", "First Song");
-    await expect(like).toHaveAttribute("aria-pressed", "false");
-    await expect(like.getByTestId("like-count")).toHaveCount(0);
-  });
+  isolatedTest(
+    "switching accounts isolates likes for the same song",
+    async ({ authenticatedPage: page, server }) => {
+      const secondary = await createSecondaryUser(page, server);
+      await addSecondarySavedAccount(page, server, secondary);
+      await waitForAuthenticatedHome(page);
+      await playAlbumTrackAndPause(page, "Test Album", "First Song");
+      await (
+        await openPlayerMenu(page)
+      )
+        .getByRole("menuitem", { name: "Like", exact: true })
+        .click();
+      await expect(
+        (await openPlayerMenu(page)).getByRole("menuitem", {
+          name: "Undo Like (1)",
+          exact: true,
+        }),
+      ).toBeVisible();
+      await page.keyboard.press("Escape");
+      await switchToSavedAccount(
+        page,
+        /testadmin@/i,
+        secondary.label,
+        secondary.username,
+      );
+      await playAlbumTrackAndPause(page, "Test Album", "First Song");
+      await expect(
+        (await openPlayerMenu(page)).getByRole("menuitem", {
+          name: "Like",
+          exact: true,
+        }),
+      ).toBeVisible();
+    },
+  );
 
   test("switching accounts restores each user's loaded queue", async ({
     authenticatedPage: page,

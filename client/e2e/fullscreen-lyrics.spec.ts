@@ -5,7 +5,7 @@ import {
   waitForPlayerReady,
   resetState,
 } from "./fixtures";
-import { pausePlayback } from "./app-helpers";
+import { openPlayerMenu, pausePlayback } from "./app-helpers";
 import type { Page } from "@playwright/test";
 
 async function openPlayer(page: Page) {
@@ -51,9 +51,12 @@ test("fullscreen lyrics follow the clock, seek, switch sources and reset with th
     });
   });
   const player = await openPlayer(page);
-  const toggle = player.getByRole("button", { name: "Lyrics", exact: true });
   expect(first).toBe("");
-  await toggle.click();
+  await (
+    await openPlayerMenu(page, true)
+  )
+    .getByRole("menuitem", { name: "Show lyrics" })
+    .click();
   const timeline = player.getByRole("group", { name: "Timed lyrics" });
   const line = timeline.getByRole("button", { name: /Verse 15$/ });
   await line.click();
@@ -87,7 +90,11 @@ test("fullscreen lyrics follow the clock, seek, switch sources and reset with th
   await player.getByRole("button", { name: "Next", exact: true }).click();
   await expect(player.getByText("Next track lyrics")).toBeVisible();
   await expect(player.getByText("A plain version")).toHaveCount(0);
-  await toggle.click();
+  await (
+    await openPlayerMenu(page, true)
+  )
+    .getByRole("menuitem", { name: "Hide lyrics" })
+    .click();
   await expect(player.getByRole("region", { name: "Lyrics" })).toHaveCount(0);
   expect(lookups).toBe(0);
 });
@@ -122,7 +129,11 @@ test("fullscreen lyrics handle errors, empty results and playback updates", asyn
     });
   });
   const player = await openPlayer(page);
-  await player.getByRole("button", { name: "Lyrics", exact: true }).click();
+  await (
+    await openPlayerMenu(page, true)
+  )
+    .getByRole("menuitem", { name: "Show lyrics" })
+    .click();
   await expect(player.getByText("Couldn’t load lyrics")).toBeVisible();
   await player.getByRole("button", { name: "Retry" }).click();
   await expect(player.getByText("No lyrics for this track")).toBeVisible();

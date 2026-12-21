@@ -680,6 +680,7 @@ function SongDialogs({
 // ===================================
 
 interface SongContextMenuProps {
+  extraItems?: React.ComponentType<{ components: MenuComponents }>;
   song: Song;
   children: React.ReactNode;
   queueSongs?: Song[];
@@ -707,6 +708,7 @@ interface SongContextMenuProps {
 }
 
 export function SongContextMenu({
+  extraItems: ExtraItems,
   song,
   children,
   queueSongs,
@@ -803,6 +805,7 @@ export function SongContextMenu({
       />
     ) : (
       <>
+        {ExtraItems && <ExtraItems components={components} />}
         <SongMenuItemsQueue
           components={components}
           handlers={{
@@ -955,6 +958,7 @@ export function SongContextMenu({
 // ===================================
 
 interface SongDropdownMenuProps {
+  extraItems?: React.ComponentType<{ components: MenuComponents }>;
   song: Song;
   queueSongs?: Song[];
   songIndex?: number;
@@ -976,6 +980,7 @@ interface SongDropdownMenuProps {
 }
 
 export function SongDropdownMenu({
+  extraItems: ExtraItems,
   song,
   queueSongs,
   songIndex,
@@ -1056,6 +1061,7 @@ export function SongDropdownMenu({
 
   const renderMenuContent = (components: MenuComponents) => (
     <>
+      {ExtraItems && <ExtraItems components={components} />}
       <SongMenuItemsQueue
         components={components}
         handlers={{

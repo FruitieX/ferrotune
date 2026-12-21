@@ -3,6 +3,7 @@
  * favorites it); a second tap within the server's 12-hour window undoes it.
  */
 
+import { openPlayerMenu, pausePlayback } from "./app-helpers";
 import type { Page } from "@playwright/test";
 import {
   test,
@@ -31,31 +32,34 @@ async function openSongContextMenu(page: Page, songTitle: string) {
 }
 
 test.describe("Song likes", () => {
-  test("player like button likes and favorites, a second tap undoes both", async ({
+  test("player song menu likes and favorites, a second tap undoes both", async ({
     authenticatedPage: page,
   }) => {
     await playTestAlbumSong(page, 2);
     await waitForPlayerReady(page);
 
     const playerBar = page.getByTestId("player-bar");
-    const likeButton = playerBar.getByTestId("like-button");
-    await expect(likeButton).toHaveAttribute("aria-pressed", "false");
+    await pausePlayback(page);
     await expect(
       playerBar.getByRole("button", { name: "Add to favorites" }),
     ).toBeVisible();
 
-    await likeButton.click();
+    await (
+      await openPlayerMenu(page)
+    )
+      .getByRole("menuitem", { name: "Like", exact: true })
+      .click();
     await expect(toast(page, /^Liked$/)).toBeVisible();
-    await expect(likeButton).toHaveAttribute("aria-pressed", "true");
-    await expect(likeButton.getByTestId("like-count")).toHaveText("1");
     await expect(
       playerBar.getByRole("button", { name: "Remove from favorites" }),
     ).toBeVisible();
 
-    await likeButton.click();
+    await (
+      await openPlayerMenu(page)
+    )
+      .getByRole("menuitem", { name: "Undo Like (1)", exact: true })
+      .click();
     await expect(toast(page, /like removed/i)).toBeVisible();
-    await expect(likeButton).toHaveAttribute("aria-pressed", "false");
-    await expect(likeButton.getByTestId("like-count")).toHaveCount(0);
     await expect(
       playerBar.getByRole("button", { name: "Add to favorites" }),
     ).toBeVisible();

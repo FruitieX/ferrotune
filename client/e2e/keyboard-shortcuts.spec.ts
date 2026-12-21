@@ -334,8 +334,8 @@ test.describe("Command palette and media focus", () => {
     await expect(timer).toBeHidden();
     await command(page, "Show lyrics");
     await expect(
-      page.getByRole("button", { name: "Lyrics", exact: true }),
-    ).toHaveAttribute("aria-pressed", "true");
+      page.getByRole("region", { name: "Lyrics", exact: true }),
+    ).toBeVisible();
   });
 
   test("slash keeps search focus and the palette can replace an existing search", async ({

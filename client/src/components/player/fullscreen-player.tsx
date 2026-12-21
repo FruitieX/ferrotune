@@ -1,5 +1,5 @@
+import { PlayerMenuItems } from "./player-menu-items";
 import { FullscreenLyrics } from "./fullscreen-lyrics";
-import { PlaybackInfoButton } from "./playback-info";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
   motion,
@@ -22,7 +22,6 @@ import {
   Volume2,
   VolumeX,
   ListMusic,
-  MicVocal,
   Heart,
   MoreHorizontal,
   Cast,
@@ -56,7 +55,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { CoverImage } from "@/components/shared/cover-image";
-import { SleepTimerButton } from "./sleep-timer";
 import { SimpleProgressBar } from "./simple-progress-bar";
 import { WaveformProgressBar } from "@/components/player/waveform-progress-bar";
 import {
@@ -83,7 +81,6 @@ import {
   isMutedAtom,
 } from "@/lib/store/player";
 import { useStarred } from "@/lib/store/starred";
-import { LikeButton } from "@/components/shared/like-button";
 import { useAudioEngine } from "@/lib/audio/hooks";
 import { formatDuration } from "@/lib/utils/format";
 import {
@@ -217,7 +214,7 @@ type AlbumArtPreviewDirection = "previous" | "next";
 export function FullscreenPlayer() {
   const [isOpen, setIsOpen] = useAtom(fullscreenPlayerOpenAtom);
   const currentTrack = useAtomValue(currentSongAtom);
-  const [showLyrics, setShowLyrics] = useAtom(showLyricsAtom);
+  const showLyrics = useAtomValue(showLyricsAtom);
   const playbackState = useAtomValue(effectivePlaybackStateAtom);
   const currentTime = useAtomValue(currentTimeAtom);
   const [volume, setVolume] = useAtom(volumeAtom);
@@ -1390,22 +1387,8 @@ export function FullscreenPlayer() {
                     </>
                   )}
                 </div>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Lyrics"
-                  title="Lyrics"
-                  aria-pressed={showLyrics}
-                  className={cn(
-                    "rounded-full",
-                    showLyrics && "bg-foreground/15 text-primary",
-                  )}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={() => setShowLyrics(!showLyrics)}
-                >
-                  <MicVocal className="w-5 h-5" />
-                </Button>
                 <SongDropdownMenu
+                  extraItems={PlayerMenuItems}
                   song={currentTrack}
                   onNavigate={handleMenuNavigate}
                   trigger={
@@ -1421,7 +1404,7 @@ export function FullscreenPlayer() {
                       onTouchStart={(e) => e.stopPropagation()}
                     >
                       <MoreHorizontal className="w-5 h-5" />
-                      <span className="sr-only">More options</span>
+                      <span className="sr-only">Now playing options</span>
                     </Button>
                   }
                 />
@@ -1585,11 +1568,6 @@ export function FullscreenPlayer() {
                     )}
                   />
                 </Button>
-                <LikeButton
-                  song={currentTrack}
-                  className="h-10 rounded-full"
-                  iconClassName="w-6 h-6"
-                />
               </motion.div>
 
               {/* Progress */}
@@ -1733,8 +1711,6 @@ export function FullscreenPlayer() {
                   />
                 )}
 
-                <PlaybackInfoButton className="size-8" />
-                <SleepTimerButton />
                 {/* Queue button */}
                 <Button
                   variant="outline"

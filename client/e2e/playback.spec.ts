@@ -13,6 +13,7 @@ import {
 } from "./fixtures";
 import { setDocumentVisibility } from "./page-visibility";
 import {
+  openPlayerMenu,
   pausePlayback,
   setServerPreference,
   waitForAuthenticatedHome,
@@ -181,9 +182,9 @@ test.describe("Playback", () => {
       await playFirstSong(page);
       await waitForPlayerReady(page);
       await pausePlayback(page);
-      await page
-        .getByTestId("player-bar")
-        .getByRole("button", { name: "Playback information" })
+      const menu = await openPlayerMenu(page);
+      await menu
+        .getByRole("menuitem", { name: "Playback information" })
         .click();
       const panel = page.getByRole("dialog", { name: "Playback information" });
       await expect(panel).toContainText(
@@ -210,7 +211,11 @@ test.describe("Playback", () => {
     });
     const bar = page.getByTestId("player-bar");
     const opened = page.waitForEvent("popup");
-    await bar.getByRole("button", { name: "Compact player" }).click();
+    await (
+      await openPlayerMenu(page)
+    )
+      .getByRole("menuitem", { name: "Compact player" })
+      .click();
     const popup = await opened;
     await expect(
       popup.getByRole("button", { name: "Play", exact: true }),
@@ -245,6 +250,41 @@ test.describe("Playback", () => {
     await expect(bar).toContainText("Second Song");
   });
 
+  test("now playing opens lyrics in fullscreen and keeps secondary controls in the song menu", async ({
+    authenticatedPage: page,
+  }) => {
+    await playFirstSong(page);
+    await waitForPlayerReady(page);
+    await pausePlayback(page);
+    const bar = page.getByTestId("player-bar");
+    await expect(
+      bar.getByRole("button", {
+        name: /Playback information|Compact player|Sleep timer|Like/,
+      }),
+    ).toHaveCount(0);
+    await bar
+      .getByText("First Song", { exact: true })
+      .first()
+      .click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Sleep timer" }).click();
+    const dialog = page.getByRole("dialog", { name: "Sleep timer" });
+    await dialog.getByRole("button", { name: "End of album" }).click();
+    const menu = await openPlayerMenu(page);
+    await menu.getByRole("menuitem", { name: "Show lyrics" }).click();
+    const player = page.locator('[data-fullscreen-player="true"]');
+    await expect(player.getByRole("region", { name: "Lyrics" })).toBeVisible();
+    const fullMenu = await openPlayerMenu(page, true);
+    await expect(
+      fullMenu.getByRole("menuitem", { name: "Sleep timer End of album" }),
+    ).toBeVisible();
+    await fullMenu
+      .getByRole("menuitem", { name: "Playback information" })
+      .click();
+    await expect(
+      page.getByRole("dialog", { name: "Playback information" }),
+    ).toBeVisible();
+  });
+
   async function openTimer(page: Page) {
     await playFirstSong(page);
     await waitForPlayerReady(page);
@@ -254,9 +294,12 @@ test.describe("Playback", () => {
       .getByRole("button", { name: "Fullscreen", exact: true })
       .click();
     const fullscreen = page.locator('[data-fullscreen-player="true"]');
-    const timer = fullscreen.getByRole("button", { name: /^Sleep timer/ });
+    const timer = async () =>
+      (await openPlayerMenu(page, true)).getByRole("menuitem", {
+        name: /^Sleep timer/,
+      });
     const dialog = page.getByRole("dialog", { name: "Sleep timer" });
-    await timer.click();
+    await (await timer()).click();
     return {
       timer,
       dialog,
@@ -269,14 +312,19 @@ test.describe("Playback", () => {
   }) => {
     const { timer, dialog, play } = await openTimer(page);
     await dialog.getByRole("button", { name: "30 min" }).click();
-    await expect(timer).toHaveAccessibleName(/Sleep timer, (30|29):/);
-    await timer.click();
+    const running = await timer();
+    await expect(running).toHaveAccessibleName(/Sleep timer (30|29):/);
+    await running.click();
     await dialog.getByRole("button", { name: /Cancel timer/ }).click();
-    await expect(timer).toHaveAccessibleName("Sleep timer");
-    await timer.click();
+    const cancelled = await timer();
+    await expect(cancelled).toHaveAccessibleName("Sleep timer");
+    await cancelled.click();
     await dialog.getByRole("button", { name: "End of track" }).click();
     await play.click();
-    await expect(timer).toHaveAccessibleName("Sleep timer", { timeout: 10000 });
+    await expect(play).toBeHidden();
+    await expect(play).toBeVisible({ timeout: 10000 });
+    await expect(await timer()).toHaveAccessibleName("Sleep timer");
+    await page.keyboard.press("Escape");
     await expect(play).toBeVisible();
     await expect(page.getByTestId("player-bar")).toContainText("First Song");
     await expect
@@ -292,9 +340,14 @@ test.describe("Playback", () => {
     await play.click();
     const playerBar = page.getByTestId("player-bar");
     await expect(playerBar).toContainText("Second Song", { timeout: 10000 });
-    await expect(timer).toHaveAccessibleName("Sleep timer, End of album");
+    await expect(await timer()).toHaveAccessibleName(
+      "Sleep timer End of album",
+    );
+    await page.keyboard.press("Escape");
     await expect(playerBar).toContainText("Third Song", { timeout: 10000 });
-    await expect(timer).toHaveAccessibleName("Sleep timer", { timeout: 10000 });
+    await expect(play).toBeVisible({ timeout: 10000 });
+    await expect(await timer()).toHaveAccessibleName("Sleep timer");
+    await page.keyboard.press("Escape");
     await expect(play).toBeVisible();
     await expect(playerBar).toContainText("Third Song");
   });
@@ -310,7 +363,7 @@ test.describe("Playback", () => {
       .poll(async () => (await getAudioPlaybackSnapshot(page)).isPlaying)
       .toBe(true);
     await page.clock.fastForward(300_100);
-    await expect(timer).toHaveAccessibleName("Sleep timer");
+    await expect(await timer()).toHaveAccessibleName("Sleep timer");
     await expect
       .poll(async () => (await getAudioPlaybackSnapshot(page)).isPlaying)
       .toBe(false);

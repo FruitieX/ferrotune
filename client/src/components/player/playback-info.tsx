@@ -1,8 +1,6 @@
 import { playerDialogAtom } from "@/lib/store/ui";
-import { useAtom, useAtomValue, useSetAtom } from "jotai";
+import { useAtom, useAtomValue } from "jotai";
 import { useQuery } from "@tanstack/react-query";
-import { AudioLines } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -129,24 +127,6 @@ function Details({ song }: { song: Song }) {
         </div>
       ))}
     </dl>
-  );
-}
-
-export function PlaybackInfoButton({ className }: { className?: string }) {
-  const setDialog = useSetAtom(playerDialogAtom);
-  const song = useAtomValue(currentSongAtom);
-  return (
-    <Button
-      size="icon"
-      variant="ghost"
-      className={className}
-      title="Playback information"
-      aria-label="Playback information"
-      disabled={!song}
-      onClick={() => setDialog("info")}
-    >
-      <AudioLines className="size-4" />
-    </Button>
   );
 }
 

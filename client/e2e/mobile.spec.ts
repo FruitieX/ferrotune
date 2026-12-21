@@ -1502,7 +1502,11 @@ test("scrolling fullscreen lyrics keeps the player open on touch screens", async
   await swipePlayerBarFullscreenOpen(page, bar);
   const player = page.locator('[data-fullscreen-player="true"]');
   await waitForFullscreenPlayerSettled(player);
-  await player.getByRole("button", { name: "Lyrics", exact: true }).tap();
+  await player
+    .getByRole("button", { name: "Now playing options", exact: true })
+    .tap();
+  await page.getByRole("button", { name: "Show lyrics", exact: true }).tap();
+  await expect(page.locator('[data-slot="drawer-overlay"]')).toHaveCount(0);
   const lyrics = player.getByLabel("Plain lyrics");
   await expect(lyrics).toBeVisible();
   const box = (await lyrics.boundingBox())!;
