@@ -82,7 +82,11 @@ test.describe("Home continue listening", () => {
   test("default quick tiles link to favorites and history", async ({
     authenticatedPage: page,
   }) => {
+    // Finish the fixture's initial Home visit before counting requests.
+    await page.goto("/settings");
+    const batches: URL[] = [];
     await page.route("**/api/home*", async (route) => {
+      batches.push(new URL(route.request().url()));
       await route.fulfill({
         json: {
           continueListening: { entries: [], total: 0 },
@@ -97,6 +101,8 @@ test.describe("Home continue listening", () => {
     await routeHomeSongSections(page);
 
     await page.goto("/");
+    await expect.poll(() => batches.length).toBe(1);
+    expect(batches[0].searchParams.get("includeSimilarTracks")).toBe("false");
 
     await expect(
       page.getByRole("link", { name: /favorites open favorite songs/i }),
@@ -591,6 +597,8 @@ test.describe("Home continue listening", () => {
   test("similar tracks play all reuses the displayed discovery seed", async ({
     authenticatedPage: page,
   }) => {
+    // Finish the fixture's initial Home visit before counting requests.
+    await page.goto("/settings");
     const song = makeSong("similar-home-track", "Similar Home Track");
     const discoveryRequests: Array<Record<string, string>> = [];
 
@@ -650,6 +658,17 @@ test.describe("Home continue listening", () => {
     await expect(
       page.getByTestId("media-card").filter({ hasText: song.title }),
     ).toBeVisible();
+
+    await page
+      .getByRole("link", { name: "Library", exact: true })
+      .first()
+      .click();
+    await page.waitForURL("**/library/albums**");
+    await page.getByRole("link", { name: "Home", exact: true }).first().click();
+    await expect(
+      page.getByTestId("media-card").filter({ hasText: song.title }),
+    ).toBeVisible();
+    expect(discoveryRequests).toHaveLength(1);
 
     const queueRequest = page.waitForRequest(
       (request) =>

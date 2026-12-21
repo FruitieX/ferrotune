@@ -71,11 +71,14 @@ export function VirtualizedHorizontalScroll<T>({
   useEffect(() => {
     if (!fetchNextPage || !hasNextPage || isFetchingNextPage) return;
 
-    const lastVirtual = virtualItems[virtualItems.length - 1];
-    if (!lastVirtual) return;
-
-    // If we're within 3 items of the end of loaded data, fetch more
-    if (lastVirtual.index >= items.length - 3) {
+    const viewport = scrollRef.current;
+    if (!viewport?.clientWidth || !virtualItems.length) return;
+    // Overscan mounts cards that are still offscreen. Wait for actual scrolling
+    // unless the loaded page doesn't even fill the viewport.
+    const loadedWidth = paddingX + items.length * (itemWidth + gap) - gap;
+    if (viewport.scrollLeft <= 0 && loadedWidth > viewport.clientWidth) return;
+    const remaining = loadedWidth - viewport.scrollLeft - viewport.clientWidth;
+    if (remaining <= 2 * (itemWidth + gap)) {
       if (lastFetchedRef.current >= items.length) return;
       lastFetchedRef.current = items.length;
       fetchNextPage();
@@ -85,6 +88,9 @@ export function VirtualizedHorizontalScroll<T>({
     hasNextPage,
     isFetchingNextPage,
     virtualItems,
+    paddingX,
+    itemWidth,
+    gap,
     items.length,
   ]);
 

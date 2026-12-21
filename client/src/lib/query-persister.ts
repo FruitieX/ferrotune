@@ -11,8 +11,7 @@ import {
  * home page and library views can render immediately from cached data on
  * subsequent visits.
  *
- * Only queries whose first key segment is in PERSISTED_QUERY_PREFIXES
- * are written to disk; everything else stays in-memory only.
+ * Only persist the selected query families and Home-specific results.
  */
 
 /** Query key prefixes worth persisting across sessions. */
@@ -25,6 +24,7 @@ const PERSISTED_QUERY_PREFIXES = new Set([
   "smartPlaylists",
   "queue",
   "continue-listening",
+  "home-rediscover",
   "album",
   "artist",
   "smartPlaylist",
@@ -53,6 +53,13 @@ export const PERSIST_GC_TIME_MS = Math.min(
 
 export function shouldPersistQuery(queryKey: readonly unknown[]): boolean {
   const prefix = queryKey[0];
+  if (prefix === "most-liked" && queryKey[1] === "home") return true;
+  if (
+    prefix === "discovery" &&
+    queryKey[1] === "similar-songs" &&
+    queryKey[2] === "home"
+  )
+    return true;
   return typeof prefix === "string" && PERSISTED_QUERY_PREFIXES.has(prefix);
 }
 

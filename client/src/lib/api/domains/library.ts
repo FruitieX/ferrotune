@@ -289,6 +289,7 @@ export const library = defineDomain({
       includeRecentlyAdded?: boolean;
       includeForgottenFavorites?: boolean;
       includeDiscover?: boolean;
+      includeSimilarTracks?: boolean;
     } = {},
   ): Promise<HomePageResponse> {
     const endpoint = buildEndpoint("/api/home", params);

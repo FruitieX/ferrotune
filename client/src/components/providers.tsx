@@ -386,12 +386,31 @@ function AccountPersistenceBoundary({
           isRestoring: false,
         });
 
-        invalidationTimer = setTimeout(() => {
-          if (cancelled) return;
-          queryClient.invalidateQueries({
-            predicate: (query) => shouldPersistQuery(query.queryKey),
-          });
-        }, 250);
+        // Refresh restored data once the first frame has rendered. A cold load
+        // can finish in this interval, so never invalidate newly fetched pages.
+        const restored = new Map(
+          queryClient
+            .getQueryCache()
+            .getAll()
+            .filter(
+              (query) =>
+                query.state.status === "success" &&
+                shouldPersistQuery(query.queryKey),
+            )
+            .map((query) => [query, query.state.dataUpdatedAt]),
+        );
+        if (restored.size) {
+          invalidationTimer = setTimeout(() => {
+            if (cancelled) return;
+            void queryClient.invalidateQueries(
+              {
+                predicate: (query) =>
+                  restored.get(query) === query.state.dataUpdatedAt,
+              },
+              { cancelRefetch: false },
+            );
+          }, 250);
+        }
 
         unsubscribe = persistQueryClientSubscribe(persistOptions);
       });

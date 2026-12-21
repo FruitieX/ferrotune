@@ -1,6 +1,41 @@
 import { test, expect, resetState, loginForSession } from "./fixtures";
 import { setServerPreference } from "./app-helpers";
 
+test("a delayed Rediscover carousel reserves its space above Daily mixes", async ({
+  authenticatedPage: page,
+  server,
+}) => {
+  await resetState(page, server);
+  await setServerPreference(page, "home-sections-v1", [
+    { id: "never-played", kind: "neverPlayed", enabled: true },
+    { id: "daily-mixes", kind: "dailyMixes", enabled: true },
+  ]);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/home/rediscover?*", async (route) => {
+    await gate;
+    await route.continue();
+  });
+  const pending = page.waitForRequest("**/api/home/rediscover?*");
+  await page.goto("/");
+  await pending;
+  const mixes = page.getByRole("heading", { name: "Daily mixes" });
+  const position = () =>
+    mixes.evaluate((element) => element.getBoundingClientRect().top);
+  await expect(
+    page.getByRole("heading", { name: "Never played" }),
+  ).toBeVisible();
+  await page.evaluate(() => document.fonts.ready.then(() => true));
+  const top = await position();
+  release();
+  await expect(
+    page.getByRole("link", { name: "Never played", exact: true }),
+  ).toBeVisible();
+  expect(await position()).toBeCloseTo(top, 0);
+});
+
 test("Rediscover opens Never played and queues the displayed order", async ({
   authenticatedPage: page,
   server,

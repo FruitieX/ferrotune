@@ -100,7 +100,7 @@ import {
 } from "@/lib/utils/haptic";
 import type { Album, Song } from "@/lib/api/types";
 import type { ContinueListeningEntry } from "@/lib/api/generated/ContinueListeningEntry";
-import type { HomePageResponse } from "@/lib/api/generated/HomePageResponse";
+
 import { smartPlaylistSeed } from "@/lib/utils/smart-playlist-seed";
 
 // Maximum items per home page section to avoid tiny scrollbars
@@ -109,8 +109,7 @@ const MAX_SECTION_ITEMS = 100;
 // Compute page size based on viewport width to avoid loading too many items on mobile
 function getPageSize(viewportWidth: number, itemWidth: number, gap: number) {
   const itemsPerScreen = Math.ceil(viewportWidth / (itemWidth + gap));
-  // Load ~2 screenfuls per page for smooth scrolling
-  return Math.max(6, itemsPerScreen * 2);
+  return Math.max(6, itemsPerScreen + 2);
 }
 
 type ContinueListeningSourceItem = NonNullable<
@@ -252,7 +251,7 @@ function SectionHeader({
   );
 
   return (
-    <div className="flex items-center gap-2 px-3 sm:px-4 lg:px-6">
+    <div className="flex min-h-8 items-center gap-2 px-3 sm:px-4 lg:px-6">
       <Icon className="w-5 h-5 text-primary" />
       <h2 className="text-lg sm:text-xl font-bold">{titleContent}</h2>
       {hasItems && (
@@ -523,60 +522,65 @@ function HomePlaylistSongsSection({
       ? smartPlaylistSeed(playlistId)
       : undefined;
 
-  const { data, isLoading, hasNextPage, isFetchingNextPage, fetchNextPage } =
-    useInfiniteQuery({
-      queryKey: [
-        "home-playlist-songs",
-        currentAccountKey,
-        section.id,
-        playlistType,
-        playlistId,
-        pageSize,
-        randomSeed,
-      ],
-      queryFn: async ({ pageParam }) => {
-        const client = getClient();
-        if (!client || !playlistId) throw new Error("Not connected");
+  const {
+    data,
+    isPending: isLoading,
+    hasNextPage,
+    isFetchingNextPage,
+    fetchNextPage,
+  } = useInfiniteQuery({
+    queryKey: [
+      "home-playlist-songs",
+      currentAccountKey,
+      section.id,
+      playlistType,
+      playlistId,
+      pageSize,
+      randomSeed,
+    ],
+    queryFn: async ({ pageParam }) => {
+      const client = getClient();
+      if (!client || !playlistId) throw new Error("Not connected");
 
-        if (playlistType === "smartPlaylist") {
-          const response = await client.getSmartPlaylistSongs(playlistId, {
-            offset: pageParam,
-            count: pageSize,
-            inlineImages: "medium",
-            seed: randomSeed,
-          });
-          return {
-            songs: response.songs,
-            total: response.totalCount,
-            nextOffset: pageParam + pageSize,
-            pageSize,
-          };
-        }
-
-        const response = await client.getPlaylistSongs(playlistId, {
+      if (playlistType === "smartPlaylist") {
+        const response = await client.getSmartPlaylistSongs(playlistId, {
           offset: pageParam,
           count: pageSize,
-          entryType: "song",
           inlineImages: "medium",
+          seed: randomSeed,
         });
         return {
-          songs: response.entries
-            .map((entry) => entry.song)
-            .filter((song): song is Song => song !== null),
-          total: response.filteredCount,
+          songs: response.songs,
+          total: response.totalCount,
           nextOffset: pageParam + pageSize,
           pageSize,
         };
-      },
-      initialPageParam: 0,
-      getNextPageParam: (lastPage) => {
-        if (lastPage.nextOffset >= MAX_SECTION_ITEMS) return undefined;
-        if (lastPage.songs.length < lastPage.pageSize) return undefined;
-        const cap = Math.min(lastPage.total, MAX_SECTION_ITEMS);
-        return lastPage.nextOffset < cap ? lastPage.nextOffset : undefined;
-      },
-      enabled: isReady && isConfigured,
-    });
+      }
+
+      const response = await client.getPlaylistSongs(playlistId, {
+        offset: pageParam,
+        count: pageSize,
+        entryType: "song",
+        inlineImages: "medium",
+      });
+      return {
+        songs: response.entries
+          .map((entry) => entry.song)
+          .filter((song): song is Song => song !== null),
+        total: response.filteredCount,
+        nextOffset: pageParam + pageSize,
+        pageSize,
+      };
+    },
+    initialPageParam: 0,
+    getNextPageParam: (lastPage) => {
+      if (lastPage.nextOffset >= MAX_SECTION_ITEMS) return undefined;
+      if (lastPage.songs.length < lastPage.pageSize) return undefined;
+      const cap = Math.min(lastPage.total, MAX_SECTION_ITEMS);
+      return lastPage.nextOffset < cap ? lastPage.nextOffset : undefined;
+    },
+    enabled: isReady && isConfigured,
+  });
 
   if (!presentation.isConfigured) {
     return null;
@@ -852,19 +856,6 @@ export default function HomePage() {
   const discoverSeedRef = useRef<number | undefined>(undefined);
   // Store the random seed for Forgotten Favorites for consistent pagination
   const forgottenFavSeedRef = useRef<number | undefined>(undefined);
-  // Store the discovery seed/count/exclusion for Similar Tracks so playback queues
-  // match the rendered list.
-  const similarTracksSeedRef = useRef<number | undefined>(undefined);
-  const [similarTracksRequestSeed] = useState(() =>
-    Math.floor(Math.random() * Number.MAX_SAFE_INTEGER),
-  );
-  const similarTracksCountRef = useRef<number>(50);
-  const similarTracksExcludeRef = useRef<number>(7);
-  // Resolved seed song ID returned by the discovery API on the first fetch.
-  // Forwarded back when materializing playback queues so the rendered list
-  // matches even if the user's most-recent scrobble has changed since.
-  const similarTracksSeedSongIdRef = useRef<string | null>(null);
-
   // Responsive item dimensions
   const itemWidth = isSmallScreen ? 130 : 180;
   const itemGap = isSmallScreen ? 8 : 16;
@@ -1025,81 +1016,40 @@ export default function HomePage() {
     "similar-songs",
     "home",
     currentAccountKey,
-    similarTracksRequestSeed,
   ] as const;
-  const batchSectionsKey = [
-    isSectionEnabled("continueListening") ? "continue" : "no-continue",
-    isSectionEnabled("recentlyAdded") ? "newest" : "no-newest",
-    isSectionEnabled("discover") ? "discover" : "no-discover",
-  ].join("|");
-
-  // --- Batch fetch for initial home page load ---
-  // Initial page fetches for batch-backed sections go through one HTTP request.
-  // Configurable song sections use their own endpoints so custom filters are respected.
-  const batchPromiseRef = useRef<{
-    accountKey: string;
-    sectionsKey: string;
-    pageSize: number;
-    promise: Promise<HomePageResponse>;
-  } | null>(null);
-  const fetchBatch = (): Promise<HomePageResponse> => {
-    const cachedBatch = batchPromiseRef.current;
-    if (
-      !cachedBatch ||
-      cachedBatch.accountKey !== currentAccountKey ||
-      cachedBatch.sectionsKey !== batchSectionsKey ||
-      cachedBatch.pageSize !== pageSize
-    ) {
-      const client = getClient();
-      if (!client) throw new Error("Not connected");
-      const promise = client.getHomePage({
-        size: pageSize,
-        inlineImages: "medium",
-        includeContinueListening: isSectionEnabled("continueListening"),
-        includeMostPlayedRecently: false,
-        includeRecentlyAdded: isSectionEnabled("recentlyAdded"),
-        includeForgottenFavorites: false,
-        includeDiscover: isSectionEnabled("discover"),
-      });
-      batchPromiseRef.current = {
-        accountKey: currentAccountKey,
-        sectionsKey: batchSectionsKey,
-        pageSize,
-        promise,
-      };
-      // After the batch resolves, clear the ref so that future resets
-      // (e.g., account switch) create a fresh request
-      promise.finally(() => {
-        setTimeout(() => {
-          const activeBatch = batchPromiseRef.current;
-          if (
-            activeBatch?.accountKey === currentAccountKey &&
-            activeBatch.sectionsKey === batchSectionsKey &&
-            activeBatch.pageSize === pageSize &&
-            activeBatch.promise === promise
-          ) {
-            batchPromiseRef.current = null;
-          }
-        }, 100);
-      });
-    }
-    const activeBatch = batchPromiseRef.current;
-    if (!activeBatch) {
-      throw new Error("Home page batch request was not initialized");
-    }
-
-    return activeBatch.promise;
+  // Only deduplicate in-flight requests. Each carousel owns its cached pages.
+  const queryClient = useQueryClient();
+  const batchOptions = {
+    size: pageSize,
+    inlineImages: "medium" as const,
+    includeContinueListening:
+      isSectionEnabled("continueListening") &&
+      !queryClient.getQueryData(continueListeningQueryKey),
+    includeMostPlayedRecently: false,
+    includeRecentlyAdded: isSectionEnabled("recentlyAdded"),
+    includeForgottenFavorites: false,
+    includeDiscover: isSectionEnabled("discover"),
+    // Similar tracks has its own seeded, independently cached query.
+    includeSimilarTracks: false,
   };
-
-  useEffect(() => {
-    batchPromiseRef.current = null;
-  }, [currentAccountKey, batchSectionsKey, pageSize]);
+  const fetchBatch = () =>
+    queryClient.fetchQuery({
+      queryKey: ["home-batch", currentAccountKey, batchOptions],
+      queryFn: () => {
+        const client = getClient();
+        if (!client) throw new Error("Not connected");
+        return client.getHomePage(batchOptions);
+      },
+      staleTime: 0,
+      gcTime: 0,
+      retry: false,
+    });
 
   // --- Infinite queries for album sections ---
 
   const {
     data: newestData,
-    isLoading: loadingNewest,
+    isPending: loadingNewest,
     hasNextPage: hasNextNewest,
     isFetchingNextPage: fetchingNextNewest,
     fetchNextPage: fetchNextNewest,
@@ -1149,7 +1099,7 @@ export default function HomePage() {
 
   const {
     data: randomData,
-    isLoading: loadingRandom,
+    isPending: loadingRandom,
     hasNextPage: hasNextRandom,
     isFetchingNextPage: fetchingNextRandom,
     fetchNextPage: fetchNextRandom,
@@ -1208,7 +1158,7 @@ export default function HomePage() {
 
   const {
     data: mostPlayedRecentlyData,
-    isLoading: loadingMostPlayedRecently,
+    isPending: loadingMostPlayedRecently,
     hasNextPage: hasNextMostPlayedRecently,
     isFetchingNextPage: fetchingNextMostPlayedRecently,
     fetchNextPage: fetchNextMostPlayedRecently,
@@ -1265,7 +1215,7 @@ export default function HomePage() {
 
   const {
     data: mostLikedData,
-    isLoading: loadingMostLiked,
+    isPending: loadingMostLiked,
     hasNextPage: hasNextMostLiked,
     isFetchingNextPage: fetchingNextMostLiked,
     fetchNextPage: fetchNextMostLiked,
@@ -1296,7 +1246,7 @@ export default function HomePage() {
   // --- Forgotten Favorites: songs played a lot long ago but not recently ---
   const {
     data: forgottenFavData,
-    isLoading: loadingForgottenFav,
+    isPending: loadingForgottenFav,
     hasNextPage: hasNextForgottenFav,
     isFetchingNextPage: fetchingNextForgottenFav,
     fetchNextPage: fetchNextForgottenFav,
@@ -1350,14 +1300,14 @@ export default function HomePage() {
   // --- Continue Listening: unified endpoint with albums + playlists ---
   const {
     data: continueListeningData,
-    isLoading: loadingContinueListening,
+    isPending: loadingContinueListening,
     hasNextPage: hasNextContinueListening,
     isFetchingNextPage: fetchingNextContinueListening,
     fetchNextPage: fetchNextContinueListening,
   } = useInfiniteQuery({
     queryKey: continueListeningQueryKey,
     queryFn: async ({ pageParam }) => {
-      if (pageParam === 0) {
+      if (pageParam === 0 && batchOptions.includeContinueListening) {
         const batch = await fetchBatch();
         return {
           entries: batch.continueListening.entries,
@@ -1386,12 +1336,17 @@ export default function HomePage() {
       const cap = Math.min(lastPage.total, MAX_SECTION_ITEMS);
       return lastPage.nextOffset < cap ? lastPage.nextOffset : undefined;
     },
+    // Keep an open dashboard current without replaying long scroll sessions.
+    refetchInterval: (query) =>
+      query.state.data?.pages.length === 1 ? 5 * 60_000 : false,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
     enabled: shouldFetchOnlineHome && isSectionEnabled("continueListening"),
   });
 
   const {
     data: topAlbumsData,
-    isLoading: loadingTopAlbums,
+    isPending: loadingTopAlbums,
     hasNextPage: hasNextTopAlbums,
     isFetchingNextPage: fetchingNextTopAlbums,
     fetchNextPage: fetchNextTopAlbums,
@@ -1433,7 +1388,7 @@ export default function HomePage() {
 
   const {
     data: recentAlbumsData,
-    isLoading: loadingRecentAlbums,
+    isPending: loadingRecentAlbums,
     hasNextPage: hasNextRecentAlbums,
     isFetchingNextPage: fetchingNextRecentAlbums,
     fetchNextPage: fetchNextRecentAlbums,
@@ -1475,7 +1430,7 @@ export default function HomePage() {
   // --- Similar Tracks: discovery based on listening history ---
   const {
     data: similarTracksData,
-    isLoading: loadingSimilarTracks,
+    isPending: loadingSimilarTracks,
     hasNextPage: hasNextSimilarTracks,
     isFetchingNextPage: fetchingNextSimilarTracks,
     fetchNextPage: fetchNextSimilarTracks,
@@ -1486,37 +1441,46 @@ export default function HomePage() {
       if (!client) throw new Error("Not connected");
       const response = await client.getDiscoverySimilarSongs({
         size: pageSize,
-        offset: pageParam,
+        offset: pageParam.offset,
         inlineImages: "medium",
-        seed: similarTracksRequestSeed,
+        seed:
+          pageParam.seed ?? Math.floor(Math.random() * Number.MAX_SAFE_INTEGER),
+        seedSongId: pageParam.seedSongId,
         // Background section prefetch: a seed without bliss analysis is a
         // normal condition, not something to interrupt the user with.
         silent: true,
       });
-      similarTracksSeedRef.current = response.seed;
-      similarTracksCountRef.current = response.count;
-      similarTracksExcludeRef.current = response.excludeRecentDays;
-      similarTracksSeedSongIdRef.current = response.seedSongId ?? null;
       return {
         songs: response.song ?? [],
         total: response.total,
-        nextOffset: pageParam + pageSize,
-        pageSize,
+        nextOffset: pageParam.offset + pageSize,
+        filters: {
+          seed: response.seed,
+          count: response.count,
+          excludeRecentDays: response.excludeRecentDays,
+          seedSongId: response.seedSongId ?? undefined,
+        },
       };
     },
-    initialPageParam: 0,
+    staleTime: 5 * 60_000,
+    retry: false,
+    initialPageParam: {
+      offset: 0,
+      seed: undefined as number | undefined,
+      seedSongId: undefined as string | undefined,
+    },
     getNextPageParam: (lastPage) => {
-      if (lastPage.nextOffset >= MAX_SECTION_ITEMS) return undefined;
-      const cap =
-        lastPage.total != null
-          ? Math.min(lastPage.total, MAX_SECTION_ITEMS)
-          : MAX_SECTION_ITEMS;
-      if (lastPage.total == null) {
-        return lastPage.songs.length >= lastPage.pageSize
-          ? lastPage.nextOffset
-          : undefined;
-      }
-      return lastPage.nextOffset < cap ? lastPage.nextOffset : undefined;
+      if (
+        lastPage.nextOffset >=
+          Math.min(lastPage.total ?? MAX_SECTION_ITEMS, MAX_SECTION_ITEMS) ||
+        !lastPage.songs.length
+      )
+        return undefined;
+      return {
+        offset: lastPage.nextOffset,
+        seed: lastPage.filters.seed,
+        seedSongId: lastPage.filters.seedSongId,
+      };
     },
     enabled: shouldFetchOnlineHome && isSectionEnabled("similarTracks"),
   });
@@ -1581,6 +1545,7 @@ export default function HomePage() {
     recentAlbumsData?.pages[0]?.total != null
       ? Math.min(recentAlbumsData.pages[0].total, MAX_SECTION_ITEMS)
       : undefined;
+  const similarFilters = similarTracksData?.pages[0]?.filters;
   const similarTracksSongs =
     similarTracksData?.pages.flatMap((p) => p.songs) ?? [];
   const similarTracksTotal =
@@ -1672,7 +1637,7 @@ export default function HomePage() {
 
   // Always render the same loading state on server and during hydration
   // This prevents hydration mismatches
-  if (!isMounted || authLoading) {
+  if (!isMounted || (authLoading && !connection)) {
     return (
       <div className="min-h-dvh">
         {/* Header */}
@@ -1766,6 +1731,27 @@ export default function HomePage() {
       const result = rediscover.data?.sections.find(
         (s) => s.kind === section.kind,
       );
+      if (rediscover.isPending)
+        return (
+          <section key={section.id} className="space-y-2 sm:space-y-4">
+            <SectionHeader
+              title={sectionOption.label}
+              icon={sectionOption.icon}
+              isLoading
+              hasItems={false}
+            />
+            <VirtualizedHorizontalScroll
+              items={[]}
+              itemWidth={itemWidth}
+              gap={itemGap}
+              paddingX={paddingX}
+              isLoading
+              getItemKey={(_, i) => i}
+              renderItem={() => null}
+              renderSkeleton={() => <SongCardSkeleton />}
+            />
+          </section>
+        );
       if (!result || (!result.songs.length && !result.albums.length))
         return null;
       const context =
@@ -2152,12 +2138,7 @@ export default function HomePage() {
                   sourceName: sectionOption.label,
                   startIndex: 0,
                   shuffle: false,
-                  filters: {
-                    seed: similarTracksSeedRef.current,
-                    count: similarTracksCountRef.current,
-                    excludeRecentDays: similarTracksExcludeRef.current,
-                    seedSongId: similarTracksSeedSongIdRef.current ?? undefined,
-                  },
+                  filters: similarFilters,
                 })
               }
               onShuffleAll={() =>
@@ -2166,20 +2147,10 @@ export default function HomePage() {
                   sourceName: sectionOption.label,
                   startIndex: 0,
                   shuffle: true,
-                  filters: {
-                    seed: similarTracksSeedRef.current,
-                    count: similarTracksCountRef.current,
-                    excludeRecentDays: similarTracksExcludeRef.current,
-                    seedSongId: similarTracksSeedSongIdRef.current ?? undefined,
-                  },
+                  filters: similarFilters,
                 })
               }
-              viewAllHref={getHomeSectionHref(section, {
-                seed: similarTracksSeedRef.current,
-                count: similarTracksCountRef.current,
-                excludeRecentDays: similarTracksExcludeRef.current,
-                seedSongId: similarTracksSeedSongIdRef.current ?? undefined,
-              })}
+              viewAllHref={getHomeSectionHref(section, similarFilters)}
             />
             <VirtualizedHorizontalScroll<Song>
               items={similarTracksSongs}
@@ -2199,13 +2170,7 @@ export default function HomePage() {
                   queueSource={{
                     type: "similarTracks",
                     name: sectionOption.label,
-                    filters: {
-                      seed: similarTracksSeedRef.current,
-                      count: similarTracksCountRef.current,
-                      excludeRecentDays: similarTracksExcludeRef.current,
-                      seedSongId:
-                        similarTracksSeedSongIdRef.current ?? undefined,
-                    },
+                    filters: similarFilters,
                   }}
                   inlineImagesRequested
                   className="ring-0"
