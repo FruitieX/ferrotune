@@ -316,6 +316,10 @@ test.describe("Command palette and media focus", () => {
       await command(page, name);
       const dialog = page.getByRole("dialog", { name, exact: true });
       await expect(dialog).toBeVisible();
+      // The outgoing palette handles Escape until its exit animation finishes.
+      await expect(
+        page.locator('[data-slot="dialog-content"][data-state="closed"]'),
+      ).toHaveCount(0);
       await page.keyboard.press("Escape");
       await expect(dialog).toBeHidden();
     }
