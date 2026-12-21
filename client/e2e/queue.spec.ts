@@ -17,31 +17,35 @@ import {
 import { openQueuePanel } from "./queue-helpers";
 import type { Locator, Page } from "@playwright/test";
 import cases from "../../tests/fixtures/queue/layout.json";
+import { formatQueueDuration } from "../src/lib/utils/format";
 import { queueHistory, queueRow } from "../src/lib/queue/queue-history";
 import { queueDropLabel, queueMoveResult } from "../src/lib/queue/queue-move";
 
+test("whole-library duration uses days and drops seconds", () => {
+  expect(formatQueueDuration(86399)).toBe("23:59:59");
+  expect(formatQueueDuration(86400)).toBe("1d");
+  expect(formatQueueDuration(93780)).toBe("1d 2h 3m");
+  expect(formatQueueDuration(4321074)).toBe("50d 17m");
+});
+
 test("shared queue history and drop positions", () => {
   for (const { current, played, start } of cases.history) {
-    for (const hideEarlier of [false, true]) {
-      for (const hidePlayed of [false, true]) {
-        const layout = queueHistory(current, start, hideEarlier, hidePlayed);
-        expect(layout.played).toBe(Math.min(current, played));
-        const positions = Array.from({ length: current + 3 }, (_, i) => i);
-        const shown = positions.filter(
-          (i) => i >= current || (i < start ? !hideEarlier : !hidePlayed),
-        );
-        const rows = Array.from(
-          { length: shown.length + layout.headerCount },
-          (_, i) => queueRow(i, layout),
-        );
-        expect(rows.filter((row) => typeof row === "number")).toEqual(shown);
-        expect(rows[layout.currentRow]).toBe(current);
-        if (layout.earlier) expect(rows[0]).toBe("earlier");
-        if (layout.played)
-          expect(
-            rows[(layout.earlier ? 1 : 0) + (hideEarlier ? 0 : layout.earlier)],
-          ).toBe("played");
-      }
+    for (const expanded of [false, true]) {
+      const layout = queueHistory(current, start, expanded);
+      expect(layout.played).toBe(Math.min(current, played));
+      expect(layout.earlier).toBe(start);
+      const positions = Array.from({ length: current }, (_, i) => i);
+      const rows = Array.from(
+        { length: current + 3 - layout.hidden + layout.headerCount },
+        (_, i) => queueRow(i, layout),
+      );
+      expect(rows).toEqual([
+        current,
+        ...(current ? ["history"] : []),
+        ...(expanded ? positions : []),
+        current + 1,
+        current + 2,
+      ]);
     }
   }
   for (const { from, to, current, upNext, slot } of cases.moves) {
@@ -186,10 +190,7 @@ test.describe.serial("Queue Management", () => {
     const earlier = panel
       .getByTestId("queue-item")
       .filter({ hasText: "FLAC Track One" });
-    await expect(earlier).toBeVisible();
-    await expect(earlier).not.toHaveClass(/opacity-55/);
-    const toggle = panel.getByRole("button", { name: "Earlier (1)" });
-    await toggle.click();
+    const toggle = panel.getByRole("button", { name: "Before start (1)" });
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(earlier).toHaveCount(0);
     await expect(panel.getByTestId("queue-item")).toHaveAttribute(
@@ -198,6 +199,7 @@ test.describe.serial("Queue Management", () => {
     );
     await toggle.click();
     await expect(earlier).toBeVisible();
+    await expect(earlier).not.toHaveClass(/opacity-55/);
     const more = earlier.getByRole("button", { name: "More options" });
     await page.mouse.move(0, 0);
     await page.keyboard.press("Tab");
@@ -251,27 +253,24 @@ test.describe.serial("Queue Management", () => {
     ).toBeVisible();
     await pausePlayback(page);
     const list = panel.locator('[data-media-list="rows"]');
-    const earlier = list.getByRole("button", { name: "Earlier (40)" });
-    const played = list.getByRole("button", { name: "Played (2)" });
-    await expect(earlier).toHaveAttribute("aria-expanded", "false");
+    const played = list.getByRole("button", {
+      name: "Played (2), 40 before start",
+    });
     await expect(played).toHaveAttribute("aria-expanded", "false");
     await expect(row(42)).toBeInViewport();
-    await earlier.click();
-    await expect(row(0)).toBeInViewport();
-    await earlier.click();
-    await expect(row(39)).toHaveCount(0);
+    await expect(row(43)).toBeInViewport();
     await played.press("Enter");
-    await expect(row(41)).toBeInViewport();
+    await expect(row(0)).toBeInViewport();
+    await expect(list.getByText("Before start", { exact: true })).toBeVisible();
+    await expect(row(0)).not.toHaveClass(/opacity-55/);
+    await list.evaluate((element) => {
+      element.scrollTop = 40 * 56;
+    });
     await expect(row(40)).toBeInViewport();
-    const bounds = await Promise.all(
-      [earlier, played, row(40), row(41), row(42)].map((el) =>
-        el.boundingBox(),
-      ),
-    );
-    for (let i = 1; i < bounds.length; i++)
-      expect(bounds[i]!.y).toBeGreaterThanOrEqual(
-        bounds[i - 1]!.y + bounds[i - 1]!.height - 1,
-      );
+    await expect(row(41)).toHaveClass(/opacity-55/);
+    await list.evaluate((element) => {
+      element.scrollTop = 0;
+    });
     await played.click();
     await expect(row(41)).toHaveCount(0);
     await expect(row(42)).toBeInViewport();
@@ -354,6 +353,7 @@ test.describe.serial("Queue Management", () => {
     await expect(
       panel.getByTestId("queue-item").filter({ hasText: "FLAC Track Two" }),
     ).toHaveAttribute("data-current", "true");
+    await panel.getByRole("button", { name: "Before start (1)" }).click();
     await expect(
       panel.getByTestId("queue-item").filter({ hasText: "FLAC Track One" }),
     ).toBeVisible();
@@ -387,6 +387,18 @@ test.describe.serial("Queue Management", () => {
 
     const queuePanel = await openQueuePanel(page);
 
+    await expect(
+      queuePanel.getByText("Now playing", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      queuePanel.getByRole("link", { name: "Next from Test Album" }),
+    ).toBeVisible();
+    await expect(
+      queuePanel.getByText("2 songs", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      queuePanel.getByRole("button", { name: "Shuffle", exact: true }),
+    ).toHaveCount(0);
     // Queue should show all Test Album tracks
     await expect(queuePanel.getByText("First Song")).toBeVisible();
     await expect(queuePanel.getByText("Second Song")).toBeVisible();
@@ -487,6 +499,9 @@ test.describe.serial("Queue Management", () => {
     const currentRow = rows.filter({ hasText: "First Song" }).first();
     await expect(currentRow).toHaveAttribute("data-queue-position", "1");
     await expect(currentRow).toHaveAttribute("data-current", "true");
+    await queuePanel
+      .getByRole("button", { name: /Before start|Played/ })
+      .click();
     await expect(
       rows.filter({ hasText: "Third Song" }).first(),
     ).toHaveAttribute("data-queue-position", "0");
@@ -711,7 +726,6 @@ test.describe.serial("Queue Management", () => {
 
     await expect(page.locator("footer")).toContainText("Third Song");
     const played = queuePanel.getByRole("button", { name: "Played (2)" });
-    await played.click();
     await expect(queuePanel.getByTestId("queue-item")).toHaveCount(1);
     await expect(thirdQueueItem).toHaveAttribute("data-current", "true");
     await played.click();
@@ -798,6 +812,9 @@ test.describe.serial("Queue Management", () => {
     await playFilteredFlacTrack(page, "FLAC Track Two");
 
     queuePanel = await openQueuePanel(page);
+    await queuePanel
+      .getByRole("button", { name: /Before start|Played/ })
+      .click();
     await expect(
       queuePanel
         .locator('[data-testid="queue-item"]')
@@ -817,6 +834,7 @@ test.describe.serial("Queue Management", () => {
     await expect(playerBar).toContainText("Second Song");
 
     const queuePanel = await openQueuePanel(page);
+    await queuePanel.getByRole("button", { name: "Played (1)" }).click();
     const firstQueueItem = queuePanel
       .locator('[data-testid="queue-item"]')
       .filter({ hasText: "First Song" })

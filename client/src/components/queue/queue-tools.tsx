@@ -26,7 +26,7 @@ import {
   serverQueueStateAtom,
   type ServerQueueState,
 } from "@/lib/store/server-queue";
-import { formatDuration } from "@/lib/utils/format";
+import { formatQueueDuration } from "@/lib/utils/format";
 
 type Props = { session: string; queue: ServerQueueState };
 
@@ -74,13 +74,13 @@ function QueueTime(props: Props) {
   return (
     <div className="min-w-0 flex-1 text-xs tabular-nums text-muted-foreground [&>div]:truncate">
       <div>
-        {formatDuration(remaining)} left
+        {formatQueueDuration(remaining)} left
         {playing && !autoplay && props.queue.repeatMode === "off" && (
           <> · Ends {ends}</>
         )}
       </div>
       {props.queue.upNextCount > 0 && (
-        <div>Up next · {formatDuration(data.upNextSeconds)}</div>
+        <div>Up next · {formatQueueDuration(data.upNextSeconds)}</div>
       )}
     </div>
   );

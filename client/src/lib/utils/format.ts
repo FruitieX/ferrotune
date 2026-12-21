@@ -1,3 +1,15 @@
+/** Keep queue totals readable even for whole-library playback. */
+export function formatQueueDuration(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 86400)
+    return formatDuration(seconds);
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor(seconds / 3600) % 24;
+  const minutes = Math.floor(seconds / 60) % 60;
+  return [days + "d", hours && hours + "h", minutes && minutes + "m"]
+    .filter(Boolean)
+    .join(" ");
+}
+
 /**
  * Format duration in seconds to mm:ss or hh:mm:ss
  */

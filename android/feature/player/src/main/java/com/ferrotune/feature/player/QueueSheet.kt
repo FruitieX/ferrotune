@@ -537,11 +537,11 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
                         if (state.currentIndex in 1 until entries.itemCount) {
                             val played = state.currentIndex - historyStart
                             QueueSectionToggle(
-                                label = if (played > 0) "Played" else earlierLabel(sourceLabel),
+                                label = if (played > 0) "Played" else "Before start",
                                 detail = when {
                                     played == 0 -> formatCount(historyStart, "song")
                                     historyStart == 0 -> formatCount(played, "song")
-                                    else -> "${formatCount(played, "song")} · $historyStart earlier"
+                                    else -> "${formatCount(played, "song")} · $historyStart before start"
                                 },
                                 expanded = historyExpanded,
                                 onToggle = { historyExpanded = !historyExpanded },
@@ -596,7 +596,7 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
                             }
                         }
                         fun sectionLabel(section: QueueSection): String = when (section) {
-                            QueueSection.EARLIER -> earlierLabel(sourceLabel)
+                            QueueSection.EARLIER -> "Before start"
                             QueueSection.PLAYED -> "Played"
                             QueueSection.NOW_PLAYING -> "Now playing"
                             QueueSection.UP_NEXT -> "Up next"
@@ -938,8 +938,6 @@ private fun QueueNowPlaying(
         )
     }
 }
-
-private fun earlierLabel(sourceName: String?): String = sourceName?.let { "Earlier in $it" } ?: "Earlier in queue"
 
 /**
  * The folded songs before the current track, above the list so it stays in

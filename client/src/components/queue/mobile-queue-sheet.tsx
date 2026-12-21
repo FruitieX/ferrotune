@@ -1,4 +1,3 @@
-import { QueueSourceDisplay } from "./queue-source-display";
 import { useRef, useEffect, useLayoutEffect, useState } from "react";
 import { useAtom, useAtomValue } from "jotai";
 import {
@@ -425,14 +424,8 @@ export function MobileQueueSheet() {
               </div>
             </div>
 
-            <QueueSourceDisplay
-              onNavigate={() => {
-                setIsOpen(false);
-                setIsFullscreen(false);
-              }}
-            />
-
             <VirtualizedQueueDisplay
+              variant="mobile"
               ref={queueDisplayRef}
               key={queueState?.source?.instanceId ?? "no-queue"}
               suspendWork={!isSheetSettled || isClosingViaGesture}

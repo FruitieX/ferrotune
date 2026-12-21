@@ -1,4 +1,3 @@
-import { QueueSourceDisplay } from "./queue-source-display";
 import { useRef, useEffect } from "react";
 import { useAtom, useAtomValue } from "jotai";
 import { motion, AnimatePresence } from "motion/react";
@@ -29,7 +28,7 @@ interface QueuePanelBodyProps {
   variant?: "sidebar" | "fullscreen";
 }
 
-/** Header, "Playing from" and the virtualized queue list. */
+/** Header and the virtualized queue list. */
 function QueuePanelBody({
   isOpen,
   onClose,
@@ -108,8 +107,6 @@ function QueuePanelBody({
           </Button>
         </div>
       </div>
-
-      <QueueSourceDisplay />
 
       <VirtualizedQueueDisplay
         ref={queueDisplayRef}

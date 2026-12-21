@@ -194,11 +194,12 @@ test.describe("Context Menus", () => {
     const queuePanel = await openQueuePanel(page);
     const queueItems = queuePanel.locator('[data-testid="queue-item"]');
 
-    await expect(queueItems.nth(0)).toContainText("First Song");
-    await expect(queueItems.nth(1)).toContainText("Second Song");
-    await expect(queueItems.nth(2)).toContainText("FLAC Track Two");
-    await expect(queueItems.nth(3)).toContainText("FLAC Track One");
-    await expect(queueItems.nth(4)).toContainText("Third Song");
+    await expect(queueItems.nth(0)).toContainText("Second Song");
+    await expect(queueItems.nth(1)).toContainText("FLAC Track Two");
+    await expect(queueItems.nth(2)).toContainText("FLAC Track One");
+    await expect(queueItems.nth(3)).toContainText("Third Song");
+    await queuePanel.getByRole("button", { name: "Played (1)" }).click();
+    await expect(queueItems.nth(1)).toContainText("First Song");
   });
 
   test("play next inserts immediately after the current song when shuffle is enabled", async ({

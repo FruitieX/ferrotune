@@ -157,7 +157,7 @@ test("queue options and playback settings share endless autoplay", async ({
   await Promise.all([saved(true), option.click()]);
 
   await expect(preview.getByRole("listitem").first()).toBeVisible();
-  await expect(panel.getByText("3 tracks", { exact: true })).toBeVisible();
+  await expect(panel.getByTestId("queue-item")).toHaveCount(3);
   await page.goto("/settings");
   const toggle = page.getByRole("switch", { name: "Endless autoplay" });
   await expect(toggle).toBeChecked();

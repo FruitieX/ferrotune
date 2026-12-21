@@ -10,6 +10,14 @@ class QueueContractTest {
     )
 
     @Test
+    fun longQueueDurations() {
+        assertEquals("23:59:59", formatQueueDuration(86_399_000L))
+        assertEquals("1d", formatQueueDuration(86_400_000L))
+        assertEquals("1d 2h 3m", formatQueueDuration(93_780_000L))
+        assertEquals("50d 17m", formatQueueDuration(4_321_074_000L))
+    }
+
+    @Test
     fun sharedHistory() {
         for (row in cases.getValue("history")) {
             val current = row.getValue("current")

@@ -23,6 +23,8 @@ export function getQueueSourceHref(source: {
   name?: string | null;
 }): string | null {
   switch (source.type) {
+    case "library":
+      return "/library/songs";
     case "album":
       return source.id
         ? `/library/albums/details?id=${encodeURIComponent(source.id)}`

@@ -729,6 +729,15 @@ test.describe("Mobile Tests", () => {
     // Verify queue has content
     await expect(queueSheet.getByText("First Song")).toBeVisible();
 
+    for (const name of ["Shuffle", "Previous", "Next", "Repeat"]) {
+      await expect(
+        queueSheet.getByRole("button", { name, exact: true }),
+      ).toBeVisible();
+    }
+    await expect(
+      queueSheet.getByRole("button", { name: /^(Play|Pause)$/ }),
+    ).toBeVisible();
+
     // Escape belongs to the topmost dialog, then the underlying queue.
     await queueSheet.getByRole("button", { name: "Search queue" }).click();
     const search = page.getByRole("dialog", {

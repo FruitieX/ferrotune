@@ -33,6 +33,17 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+internal fun formatQueueDuration(durationMs: Long): String {
+    val minutes = durationMs / 60_000
+    if (minutes < 1440) return formatClockDuration(durationMs)
+    val hours = minutes / 60 % 24
+    return buildList {
+        add("${minutes / 1440}d")
+        if (hours > 0) add("${hours}h")
+        if (minutes % 60 > 0) add("${minutes % 60}m")
+    }.joinToString(" ")
+}
+
 @Composable
 internal fun QueueToolsBar(
     session: String,
@@ -75,9 +86,9 @@ private fun QueueTime(totals: QueueToolsResponse, player: PlayerViewModel, showF
         val flags = DateUtils.FORMAT_SHOW_TIME or (if (DateUtils.isToday(end)) 0 else DateUtils.FORMAT_SHOW_DATE)
         " · Ends " + DateUtils.formatDateTime(context, end, flags)
     } else ""
-    Text("${formatClockDuration(remaining)} left$finish", style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Text("${formatQueueDuration(remaining)} left$finish", style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
     if (totals.upNextSeconds > 0) {
-        Text("Up next · ${formatClockDuration(totals.upNextSeconds * 1000)}", style = MaterialTheme.typography.bodySmall)
+        Text("Up next · ${formatQueueDuration(totals.upNextSeconds * 1000)}", style = MaterialTheme.typography.bodySmall)
     }
 }
 

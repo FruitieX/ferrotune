@@ -1,36 +1,24 @@
-/** Compact only the visible rows. Server positions never change when folding history. */
+/** The playing card leads the list. Only the history rows can be folded. */
 export function queueHistory(
   current: number,
   historyStart: number,
-  hideEarlier: boolean,
-  hidePlayed: boolean,
+  expanded: boolean,
 ) {
   const earlier = Math.max(0, Math.min(historyStart, current));
-  const played = current - earlier;
-  // The two sections are adjacent, so folding either or both leaves one gap.
-  const gap = hideEarlier ? 0 : earlier;
-  const hidden = (hideEarlier ? earlier : 0) + (hidePlayed ? played : 0);
-  const headerCount = Number(earlier > 0) + Number(played > 0);
-  const playedHeader =
-    played > 0 ? Number(earlier > 0) + (hideEarlier ? 0 : earlier) : -1;
   return {
+    current,
     earlier,
-    played,
-    gap,
-    hidden,
-    headerCount,
-    playedHeader,
-    currentRow: current - hidden + headerCount,
+    played: current - earlier,
+    hidden: expanded ? 0 : current,
+    headerCount: Number(current > 0),
   };
 }
 
-/** Headers participate in scrolling, never in queue requests or drag positions. */
+/** Translate virtual rows to server positions without building a queue-sized array. */
 export function queueRow(row: number, layout: ReturnType<typeof queueHistory>) {
-  if (layout.earlier && row === 0) return "earlier";
-  if (row === layout.playedHeader) return "played";
-  const song =
-    row -
-    Number(layout.earlier > 0) -
-    Number(layout.playedHeader >= 0 && row > layout.playedHeader);
-  return song < layout.gap ? song : song + layout.hidden;
+  if (row === 0) return layout.current;
+  if (!layout.headerCount) return row;
+  if (row === 1) return "history";
+  const position = row - 2 + layout.hidden;
+  return position < layout.current ? position : position + 1;
 }
