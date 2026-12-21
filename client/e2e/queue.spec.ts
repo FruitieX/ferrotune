@@ -243,6 +243,13 @@ test.describe.serial("Queue Management", () => {
       await expect(row(index)).toHaveAttribute("data-current", "true");
     };
     await play(42);
+    // Keep the short fixture on this row while the history sections change.
+    await expect(
+      page
+        .getByTestId("player-bar")
+        .getByRole("button", { name: "Pause", exact: true }),
+    ).toBeVisible();
+    await pausePlayback(page);
     const list = panel.locator('[data-media-list="rows"]');
     const earlier = list.getByRole("button", { name: "Earlier (40)" });
     const played = list.getByRole("button", { name: "Played (2)" });
