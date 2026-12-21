@@ -64,6 +64,50 @@ jsonpath "$.id" == "{{playlist_id}}"
 jsonpath "$.name" == "Test Smart Playlist"
 jsonpath "$.songCount" >= 0
 
+# Continue Listening must honor maxSongs even when the rules match every song.
+PUT {{base_url}}/api/smart-playlists/{{playlist_id}}
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{ "maxSongs": 1 }
+HTTP 204
+
+GET {{base_url}}/api/smart-playlists/{{playlist_id}}/songs
+Authorization: Basic {{auth_basic}}
+HTTP 200
+[Captures]
+recent_song: jsonpath "$.songs[0].id"
+
+POST {{base_url}}/api/scrobbles
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{
+  "id": "{{recent_song}}",
+  "submission": true,
+  "queueSourceType": "smartPlaylist",
+  "queueSourceId": "{{playlist_id}}"
+}
+HTTP 204
+
+GET {{base_url}}/api/continue-listening
+Authorization: Basic {{auth_basic}}
+HTTP 200
+[Asserts]
+jsonpath "$.entries[0].playlist.id" == "{{playlist_id}}"
+jsonpath "$.entries[0].playlist.songCount" == 1
+
+# Materialization treats a nonpositive limit as unlimited.
+PUT {{base_url}}/api/smart-playlists/{{playlist_id}}
+Authorization: Basic {{auth_basic}}
+Content-Type: application/json
+{ "maxSongs": 0 }
+HTTP 204
+
+GET {{base_url}}/api/continue-listening
+Authorization: Basic {{auth_basic}}
+HTTP 200
+[Asserts]
+jsonpath "$.entries[0].playlist.songCount" > 1
+
 # ============================================================================
 # UPDATE SMART PLAYLIST
 # ============================================================================
@@ -74,6 +118,7 @@ Authorization: Basic {{auth_basic}}
 Content-Type: application/json
 {
   "name": "Updated Smart Playlist",
+  "maxSongs": 50,
   "rules": {
     "logic": "or",
     "conditions": [

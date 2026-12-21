@@ -426,12 +426,6 @@ pub struct PlaylistSummary {
     pub duration: i64,
 }
 
-#[derive(Debug, Clone)]
-pub struct NamedId {
-    pub id: String,
-    pub name: String,
-}
-
 /// Count scrobbles per album for the given user (and optional since cutoff),
 /// then sort visible albums by scrobble count descending (0 if no scrobbles)
 /// and paginate.
@@ -1125,26 +1119,20 @@ pub async fn list_playlist_summaries(
         .collect())
 }
 
-/// Fetch minimal (id, name) rows for the requested smart playlist ids.
-pub async fn list_smart_playlist_named_ids(
+/// Load visible smart playlist definitions in one read for Continue Listening.
+pub async fn continue_listening_smart_playlists(
     database: &Database,
     ids: &[String],
-) -> Result<Vec<NamedId>> {
-    if ids.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    let rows = entity::smart_playlists::Entity::find()
-        .select_only()
-        .column(entity::smart_playlists::Column::Id)
-        .column(entity::smart_playlists::Column::Name)
-        .filter(entity::smart_playlists::Column::Id.is_in(ids.iter().cloned()))
-        .into_tuple::<(String, String)>()
+    user_id: i64,
+) -> Result<Vec<entity::smart_playlists::Model>> {
+    use entity::smart_playlists::{Column, Entity};
+    Ok(Entity::find()
+        .filter(Column::Id.is_in(ids.iter().cloned()))
+        .filter(
+            Condition::any()
+                .add(Column::OwnerId.eq(user_id))
+                .add(Column::IsPublic.eq(true)),
+        )
         .all(database.conn())
-        .await?;
-
-    Ok(rows
-        .into_iter()
-        .map(|(id, name)| NamedId { id, name })
-        .collect())
+        .await?)
 }

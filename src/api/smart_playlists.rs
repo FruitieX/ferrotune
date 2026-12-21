@@ -702,7 +702,7 @@ pub async fn materialize_smart_playlist(
 // ============================================================================
 
 /// Count songs matching the smart playlist rules (respecting max_songs if set)
-async fn count_matching_songs(
+pub(crate) async fn count_matching_songs(
     database: &Database,
     rules: &SmartPlaylistRulesApi,
     user_id: i64,
@@ -747,7 +747,7 @@ async fn count_matching_songs(
         execute_smart_playlist_scalar_query(database, &query, where_args, user_id, 5).await?;
 
     // Apply max_songs limit if set
-    let effective_count = match max_songs {
+    let effective_count = match max_songs.filter(|value| *value > 0) {
         Some(max) => count.min(max),
         None => count,
     };
@@ -1120,7 +1120,7 @@ async fn count_matching_songs_filtered(
         execute_smart_playlist_scalar_query(database, &query, where_args, user_id, 5).await?;
 
     // Apply max_songs limit if set
-    let effective_count = match max_songs {
+    let effective_count = match max_songs.filter(|value| *value > 0) {
         Some(max) => count.min(max),
         None => count,
     };

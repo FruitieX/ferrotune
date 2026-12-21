@@ -1307,19 +1307,25 @@ pub async fn get_continue_listening_logic(
     // Step 6: Batch-fetch smart playlist details
     let smart_playlist_map: std::collections::HashMap<String, ContinueListeningPlaylist> =
         if !smart_playlist_ids.is_empty() {
-            let rows =
-                lists_repo::list_smart_playlist_named_ids(database, &smart_playlist_ids).await?;
+            let rows = lists_repo::continue_listening_smart_playlists(
+                database,
+                &smart_playlist_ids,
+                user_id,
+            )
+            .await?;
             let mut map = std::collections::HashMap::with_capacity(rows.len());
             for row in rows {
-                // Smart playlists have no stored song count, so materialize the
-                // rule-matched songs to report the real count. A failure to
-                // evaluate one playlist must not sink the whole section.
-                let song_count = match crate::api::smart_playlists::get_smart_playlist_songs_by_id(
-                    database, &row.id, user_id, None, None, None,
-                )
-                .await
-                {
-                    Ok(songs) => Some(songs.len() as i64),
+                // A failed rule must not hide the rest of Continue Listening.
+                // Count in SQL without sorting or loading the matching songs.
+                let song_count = match serde_json::from_str(&row.rules_json) {
+                    Ok(rules) => crate::api::smart_playlists::count_matching_songs(
+                        database,
+                        &rules,
+                        user_id,
+                        row.max_songs,
+                    )
+                    .await
+                    .ok(),
                     Err(_) => None,
                 };
                 let id = row.id;
