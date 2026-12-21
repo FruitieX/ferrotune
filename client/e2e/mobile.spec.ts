@@ -1407,11 +1407,10 @@ test.describe("Mobile Tests", () => {
 
     // On mobile, the context menu opens as a bottom drawer
     const drawer = page.locator("[data-vaul-drawer]");
-    if (await drawer.isVisible({ timeout: 3000 }).catch(() => false)) {
-      await expect(
-        page.locator("button", { hasText: /^play$/i }),
-      ).toBeVisible();
-    }
+    await expect(drawer).toBeVisible();
+    await expect(
+      drawer.getByRole("button", { name: "Play", exact: true }),
+    ).toBeVisible();
   });
 
   test("can star a song", async ({ authenticatedPage: page }) => {
