@@ -2,7 +2,23 @@ import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, Disc, Mic, Play, Search, Zap } from "lucide-react";
+import {
+  ArrowRight,
+  ListMusic,
+  Maximize,
+  Pause,
+  Play,
+  Repeat,
+  Search,
+  Shuffle,
+  SkipBack,
+  SkipForward,
+  ThumbsUp,
+  Undo2,
+  Volume2,
+  VolumeX,
+  type LucideIcon,
+} from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -16,6 +32,9 @@ import {
   CommandList,
   CommandItem,
 } from "@/components/ui/command";
+import { CoverImage } from "@/components/shared/cover-image";
+import { useSongLike } from "@/lib/store/likes";
+import { getQueueSourceHref, getSongRadioHref } from "@/lib/utils/source-links";
 import { getClient } from "@/lib/api/client";
 import {
   useAudioEngine,
@@ -77,10 +96,36 @@ export function CommandPalette() {
   );
 }
 
+function ResultArt({
+  type,
+  name,
+  data,
+}: {
+  type: "artist" | "album" | "song";
+  name: string;
+  data: string | null;
+}) {
+  return (
+    <span aria-hidden="true" className="shrink-0">
+      <CoverImage
+        type={type}
+        alt=""
+        colorSeed={name}
+        inlineData={data}
+        size="sm"
+        className={
+          type === "artist" ? "h-6 w-6 rounded-full" : "h-6 w-6 rounded-sm"
+        }
+      />
+    </span>
+  );
+}
+
 function PaletteContents({ close }: { close: () => void }) {
   const navigate = useNavigate();
   const [input, setInput] = useState("");
-  const query = input.trim();
+  const commandsOnly = input.trimStart().startsWith(">");
+  const query = commandsOnly ? input.trim().slice(1).trim() : input.trim();
   const debounced = useDebounce(query, 200);
   const offline = useAtomValue(isOfflineModeAtom);
   const song = useAtomValue(currentSongAtom);
@@ -92,7 +137,7 @@ function PaletteContents({ close }: { close: () => void }) {
   const startQueue = useSetAtom(startQueueAtom);
   const [queueOpen, setQueueOpen] = useAtom(queuePanelOpenAtom);
   const setFullscreen = useSetAtom(fullscreenPlayerOpenAtom);
-  const search = query.length >= 2 && !offline;
+  const search = !commandsOnly && query.length >= 2 && !offline;
   const ready = search && query === debounced;
   const results = useQuery({
     queryKey: ["palette", debounced],
@@ -105,6 +150,7 @@ function PaletteContents({ close }: { close: () => void }) {
           artistCount: 3,
           albumCount: 3,
           songCount: 5,
+          inlineImages: "small",
         })
       ).searchResult3;
     },
@@ -113,21 +159,45 @@ function PaletteContents({ close }: { close: () => void }) {
     gcTime: 30000,
   });
   const music = ready ? results.data : undefined;
-  const actions: [string, () => void][] = [
-    [queueOpen ? "Close queue" : "Open queue", () => setQueueOpen(!queueOpen)],
-    [isMuted ? "Unmute" : "Mute", toggleMute],
+  const { recentlyLiked, toggleLike } = useSongLike(song);
+  const actions: [string, LucideIcon, () => void][] = [
+    [
+      queueOpen ? "Close queue" : "Open queue",
+      ListMusic,
+      () => setQueueOpen(!queueOpen),
+    ],
+    [isMuted ? "Unmute" : "Mute", isMuted ? Volume2 : VolumeX, toggleMute],
   ];
-  if (song)
+  const pages = [...destinations];
+  if (song) {
     actions.push(
-      [playing ? "Pause" : "Play", togglePlayPause],
-      ["Next track", next],
-      ["Previous track", previous],
-      [isShuffled ? "Disable shuffle" : "Enable shuffle", toggleShuffle],
-      ["Cycle repeat mode", cycleRepeatMode],
-      ["Open fullscreen player", () => setFullscreen(true)],
+      [playing ? "Pause" : "Play", playing ? Pause : Play, togglePlayPause],
+      ["Next track", SkipForward, next],
+      ["Previous track", SkipBack, previous],
+      [
+        isShuffled ? "Disable shuffle" : "Enable shuffle",
+        Shuffle,
+        toggleShuffle,
+      ],
+      ["Cycle repeat mode", Repeat, cycleRepeatMode],
+      ["Open fullscreen player", Maximize, () => setFullscreen(true)],
     );
-  const matches = ([name]: [string, unknown]) =>
-    name.toLowerCase().includes(query.toLowerCase());
+    if (!offline) {
+      actions.push([
+        recentlyLiked ? "Undo like on current song" : "Like current song",
+        recentlyLiked ? Undo2 : ThumbsUp,
+        toggleLike,
+      ]);
+      const album = getQueueSourceHref({ type: "album", id: song.albumId });
+      const artist = getQueueSourceHref({ type: "artist", id: song.artistId });
+      if (album) pages.push(["Current album", album]);
+      if (artist) pages.push(["Current artist", artist]);
+      pages.push(["Radio from current song", getSongRadioHref(song.id)]);
+    }
+  }
+  const terms = query.toLowerCase().split(/\s+/);
+  const matches = ([name]: [string, ...unknown[]]) =>
+    terms.every((term) => name.toLowerCase().includes(term));
   const run = (action: () => void) => {
     close();
     action();
@@ -137,7 +207,7 @@ function PaletteContents({ close }: { close: () => void }) {
       setFullscreen(false);
       navigate(path);
     });
-  const links = destinations.filter(matches);
+  const links = pages.filter(matches);
   const commands = actions.filter(matches);
   let status = "";
   if (search) {
@@ -150,9 +220,11 @@ function PaletteContents({ close }: { close: () => void }) {
     )
       status = "No music found";
   } else if (!commands.length && !links.length) {
-    status = offline
-      ? "Music search is offline"
-      : "Type at least two characters to search music";
+    status = commandsOnly
+      ? "No matching commands"
+      : offline
+        ? "Music search is offline"
+        : "Type at least two characters to search music";
   }
   return (
     <Command
@@ -170,9 +242,9 @@ function PaletteContents({ close }: { close: () => void }) {
       <CommandList className="max-h-[min(55dvh,28rem)] p-1">
         {commands.length > 0 && (
           <CommandGroup heading="Actions">
-            {commands.map(([name, action]) => (
+            {commands.map(([name, Icon, action]) => (
               <CommandItem key={name} value={name} onSelect={() => run(action)}>
-                <Zap />
+                <Icon />
                 {name}
               </CommandItem>
             ))}
@@ -214,9 +286,19 @@ function PaletteContents({ close }: { close: () => void }) {
                   )
                 }
               >
-                <Play />
+                <ResultArt
+                  type="song"
+                  name={track.title}
+                  data={track.coverArtData}
+                />
                 <span className="truncate">
                   Play {track.title} · {track.artist}
+                </span>
+                <span
+                  aria-hidden="true"
+                  className="ml-auto shrink-0 text-xs text-muted-foreground"
+                >
+                  Song
                 </span>
               </CommandItem>
             ))}
@@ -231,9 +313,19 @@ function PaletteContents({ close }: { close: () => void }) {
                   )
                 }
               >
-                <Disc />
+                <ResultArt
+                  type="album"
+                  name={album.name}
+                  data={album.coverArtData}
+                />
                 <span className="truncate">
                   {album.name} · {album.artist}
+                </span>
+                <span
+                  aria-hidden="true"
+                  className="ml-auto shrink-0 text-xs text-muted-foreground"
+                >
+                  Album
                 </span>
               </CommandItem>
             ))}
@@ -248,8 +340,18 @@ function PaletteContents({ close }: { close: () => void }) {
                   )
                 }
               >
-                <Mic />
+                <ResultArt
+                  type="artist"
+                  name={artist.name}
+                  data={artist.coverArtData}
+                />
                 <span className="truncate">{artist.name}</span>
+                <span
+                  aria-hidden="true"
+                  className="ml-auto shrink-0 text-xs text-muted-foreground"
+                >
+                  Artist
+                </span>
               </CommandItem>
             ))}
           </CommandGroup>
@@ -262,7 +364,7 @@ function PaletteContents({ close }: { close: () => void }) {
         </div>
       </CommandList>
       <div className="border-t px-3 py-2 text-xs text-muted-foreground">
-        ↑ ↓ Move · Enter Select · Esc Close
+        ↑ ↓ Move · Enter Select · Esc Close · &gt; Commands only
       </div>
     </Command>
   );

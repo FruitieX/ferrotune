@@ -151,11 +151,50 @@ test.describe("Command palette and media focus", () => {
     ).toHaveCount(0);
     const result = palette.getByRole("option", { name: /Play First Song/ });
     await expect(result).toBeVisible();
+    await expect(result.locator("img")).toHaveAttribute(
+      "src",
+      /^data:image\/jpeg;base64,/,
+    );
+    await expect(result.locator("img")).toHaveCSS("width", "24px");
     await input.press("ArrowDown");
     await expect(result).toHaveAttribute("aria-selected", "true");
     await input.press("Enter");
     await expect(page.getByTestId("player-bar")).toContainText("First Song");
     await expect(palette).toBeHidden();
+  });
+
+  test("filters current song commands without a music search", async ({
+    authenticatedPage: page,
+  }) => {
+    const first = page
+      .getByTestId("song-row")
+      .first()
+      .locator("[data-media-primary]");
+    const title = await first.getAttribute("aria-description");
+    await first.press("Enter");
+    await expect(page.getByTestId("player-bar")).toContainText(title!);
+    const searches: string[] = [];
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/api/search")
+        searches.push(request.url());
+    });
+    await page.keyboard.press("Control+k");
+    const palette = page.getByRole("dialog", { name: "Command palette" });
+    const input = palette.getByRole("combobox");
+    await input.fill("> current");
+    for (const name of [
+      "Current album",
+      "Current artist",
+      "Radio from current song",
+      /like.*current song/i,
+    ]) {
+      await expect(palette.getByRole("option", { name })).toBeVisible();
+    }
+    await expect(palette.getByText(/Search all music/)).toHaveCount(0);
+    await input.fill("> album current");
+    await input.press("Enter");
+    await expect(page).toHaveURL(/\/library\/albums\/details\?id=/);
+    expect(searches).toEqual([]);
   });
 
   test("slash keeps search focus and the palette can replace an existing search", async ({
