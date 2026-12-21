@@ -99,6 +99,9 @@ function QueueItemPlaceholder() {
   );
 }
 
+const coverOverlay =
+  "absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 group-hover/cover:opacity-100 focus-visible:opacity-100 active:opacity-100 active:bg-black/60 transition-opacity rounded cursor-pointer";
+
 /** Only mounted as the end of the virtual list comes into range. */
 function AutoplayPreview({
   retry,
@@ -161,13 +164,25 @@ function AutoplayPreview({
                   }
                   className="group flex w-full items-center gap-2 rounded-lg p-2 text-left hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-primary"
                 >
-                  <CoverImage
-                    inlineData={song.coverArtData}
-                    alt=""
-                    colorSeed={song.album ?? undefined}
-                    type="song"
-                    size="sm"
-                  />
+                  <span className="group/cover relative shrink-0 touch-feedback active:brightness-75">
+                    <CoverImage
+                      inlineData={song.coverArtData}
+                      alt=""
+                      colorSeed={song.album ?? undefined}
+                      type="song"
+                      size="sm"
+                    />
+                    <span
+                      aria-hidden="true"
+                      data-testid="autoplay-play-overlay"
+                      className={cn(
+                        coverOverlay,
+                        "group-focus-visible:opacity-100",
+                      )}
+                    >
+                      <Play className="w-4 h-4 ml-0.5 text-white" />
+                    </span>
+                  </span>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">{song.title}</p>
                     <p className="truncate text-xs text-muted-foreground">
@@ -365,7 +380,7 @@ function VirtualQueueItem({
             type="button"
             data-media-primary
             aria-label={coverButtonLabel}
-            className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 group-hover/cover:opacity-100 focus-visible:opacity-100 active:opacity-100 active:bg-black/60 transition-opacity rounded cursor-pointer"
+            className={coverOverlay}
             onClick={(event) => {
               event.stopPropagation();
               hapticTap();
@@ -589,12 +604,6 @@ export const VirtualizedQueueDisplay = forwardRef<
         count: totalCount - sourceStart,
         href: source && getQueueSourceHref(source),
       };
-    if (history.earlier && history.played) {
-      if (position === 0)
-        return { label: "Before start", count: history.earlier };
-      if (position === history.earlier)
-        return { label: "Played", count: history.played };
-    }
     return null;
   };
   const upNextGroupAt = (position: number): UpNextGroupPosition | null => {
@@ -1018,23 +1027,15 @@ export const VirtualizedQueueDisplay = forwardRef<
               transform: `translateY(${virtualItem.start}px)`,
             };
             if (typeof position !== "number") {
-              const label = history.played ? "Played" : "Before start";
-              const count = history.played || history.earlier;
+              const label = "Played";
+              const count = currentIndex;
               return (
                 <button
                   key="history"
                   type="button"
                   aria-expanded={historyExpanded}
-                  aria-label={
-                    label +
-                    " (" +
-                    count +
-                    ")" +
-                    (history.played && history.earlier
-                      ? ", " + history.earlier + " before start"
-                      : "")
-                  }
-                  title="Before start means songs before the first track you chose. Played includes tracks skipped along the way."
+                  aria-label={label + " (" + count + ")"}
+                  title="All songs before the current song, including skipped songs."
                   className="absolute inset-x-2 top-0 flex items-center gap-2 rounded-lg px-2 text-sm font-semibold hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
                   style={style}
                   onClick={() => setHistoryExpanded((prev) => !prev)}
@@ -1043,9 +1044,6 @@ export const VirtualizedQueueDisplay = forwardRef<
                   {label}
                   <span className="truncate text-xs font-normal tabular-nums text-muted-foreground">
                     {formatCount(count, "song")}
-                    {history.played > 0 &&
-                      history.earlier > 0 &&
-                      " · " + history.earlier + " before start"}
                   </span>
                   <ChevronRight
                     className={cn(

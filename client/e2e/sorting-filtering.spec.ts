@@ -251,15 +251,15 @@ test.describe("Sorting and Filtering", () => {
     await byAlbumCount;
 
     // The albums tab still has its own (default) sort
-    const albumsByName = page.waitForRequest((request) => {
+    const recommendedAlbums = page.waitForRequest((request) => {
       const url = new URL(request.url());
       return (
         url.pathname === "/api/search" &&
-        url.searchParams.get("albumSort") === "name"
+        url.searchParams.get("albumSort") === "recommended"
       );
     });
     await page.goto("/library/albums");
-    await albumsByName;
+    await recommendedAlbums;
     await page.getByRole("button", { name: /sort options/i }).click();
     await expect(
       page.getByRole("menuitem", { name: "Album Count", exact: true }),
@@ -451,10 +451,11 @@ test.describe("Sorting and Filtering", () => {
     const requestedOffsets: string[] = [];
     await page.route("**/api/history?*", async (route) => {
       const url = new URL(route.request().url());
-      requestedOffsets.push(url.searchParams.get("offset") ?? "");
       const response = await route.fetch();
       const body = (await response.json()) as { total: number | null };
       await route.fulfill({ response, json: { ...body, total: 150 } });
+      // Wait until the route finishes before the test can dispose the response.
+      requestedOffsets.push(url.searchParams.get("offset") ?? "");
     });
 
     await page.goto("/history");

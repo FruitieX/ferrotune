@@ -6,6 +6,7 @@ import {
   test,
   expect,
   playFirstSong,
+  playTestAlbumSong,
   waitForPlayerReady,
   resetState,
 } from "./fixtures";
@@ -153,6 +154,7 @@ test("library playback bar and entire library tiles queue the right scope", asyn
   const bar = page.getByRole("group", { name: "Library playback" });
   const all = await start(bar.getByRole("button", { name: "Play" }), false);
   expect(all.source.type).toBe("library");
+  expect(all.source.sort.field).toBe("recommended");
   expect(all.totalCount).toBeGreaterThan(2);
   await page.getByLabel("Filter library items").fill("FLAC");
   await expect(page.getByTestId("song-row")).toHaveCount(2);
@@ -181,6 +183,35 @@ test.describe.serial("Queue Management", () => {
     await page.reload();
   });
 
+  test("starting at album track two keeps track one available via Previous", async ({
+    authenticatedPage: page,
+  }) => {
+    // Already playing the same recording from another source must still
+    // replace that queue with the complete album.
+    await page.goto("/library/songs");
+    await page
+      .getByTestId("song-row")
+      .filter({ hasText: "Second Song" })
+      .first()
+      .dblclick();
+    await waitForPlayerReady(page);
+    await pausePlayback(page);
+    await playTestAlbumSong(page, 1);
+    await pausePlayback(page);
+    const panel = await openQueuePanel(page);
+    await panel.getByRole("button", { name: "Played (1)" }).click();
+    const previous = panel.locator('[data-queue-position="0"]');
+    await expect(previous).toBeVisible();
+    await page
+      .getByTestId("player-bar")
+      .getByRole("button", { name: "Previous", exact: true })
+      .click();
+    await expect(panel.getByRole("button", { name: "Played (1)" })).toHaveCount(
+      0,
+    );
+    await expect(page.getByTestId("player-bar")).toContainText("First Song");
+  });
+
   test("a mid-list start leaves earlier tracks undimmed and failed clears preserve the queue", async ({
     authenticatedPage: page,
   }) => {
@@ -190,7 +221,7 @@ test.describe.serial("Queue Management", () => {
     const earlier = panel
       .getByTestId("queue-item")
       .filter({ hasText: "FLAC Track One" });
-    const toggle = panel.getByRole("button", { name: "Before start (1)" });
+    const toggle = panel.getByRole("button", { name: "Played (1)" });
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(earlier).toHaveCount(0);
     await expect(panel.getByTestId("queue-item")).toHaveAttribute(
@@ -254,14 +285,16 @@ test.describe.serial("Queue Management", () => {
     await pausePlayback(page);
     const list = panel.locator('[data-media-list="rows"]');
     const played = list.getByRole("button", {
-      name: "Played (2), 40 before start",
+      name: "Played (42)",
     });
     await expect(played).toHaveAttribute("aria-expanded", "false");
     await expect(row(42)).toBeInViewport();
     await expect(row(43)).toBeInViewport();
     await played.press("Enter");
     await expect(row(0)).toBeInViewport();
-    await expect(list.getByText("Before start", { exact: true })).toBeVisible();
+    await expect(list.getByText("Before start", { exact: true })).toHaveCount(
+      0,
+    );
     await expect(row(0)).not.toHaveClass(/opacity-55/);
     await list.evaluate((element) => {
       element.scrollTop = 40 * 56;
@@ -353,7 +386,7 @@ test.describe.serial("Queue Management", () => {
     await expect(
       panel.getByTestId("queue-item").filter({ hasText: "FLAC Track Two" }),
     ).toHaveAttribute("data-current", "true");
-    await panel.getByRole("button", { name: "Before start (1)" }).click();
+    await panel.getByRole("button", { name: "Played (1)" }).click();
     await expect(
       panel.getByTestId("queue-item").filter({ hasText: "FLAC Track One" }),
     ).toBeVisible();
@@ -499,9 +532,7 @@ test.describe.serial("Queue Management", () => {
     const currentRow = rows.filter({ hasText: "First Song" }).first();
     await expect(currentRow).toHaveAttribute("data-queue-position", "1");
     await expect(currentRow).toHaveAttribute("data-current", "true");
-    await queuePanel
-      .getByRole("button", { name: /Before start|Played/ })
-      .click();
+    await queuePanel.getByRole("button", { name: /Played/ }).click();
     await expect(
       rows.filter({ hasText: "Third Song" }).first(),
     ).toHaveAttribute("data-queue-position", "0");
@@ -812,9 +843,7 @@ test.describe.serial("Queue Management", () => {
     await playFilteredFlacTrack(page, "FLAC Track Two");
 
     queuePanel = await openQueuePanel(page);
-    await queuePanel
-      .getByRole("button", { name: /Before start|Played/ })
-      .click();
+    await queuePanel.getByRole("button", { name: /Played/ }).click();
     await expect(
       queuePanel
         .locator('[data-testid="queue-item"]')

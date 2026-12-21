@@ -236,27 +236,19 @@ internal data class QueueListLayout(
 
 internal data class QueueHeaderItem(val position: Int, val section: QueueSection)
 
-/**
- * Queue sections: songs before the play-through started (a playlist started
- * halfway; never played), the played ones, the playing track, up next right
- * after it, then the rest of the source list.
- */
-internal enum class QueueSection { EARLIER, PLAYED, NOW_PLAYING, UP_NEXT, SOURCE }
+/** The Played toggle handles every row before the playing track. */
+internal enum class QueueSection { NOW_PLAYING, UP_NEXT, SOURCE }
 
 internal fun queueListLayout(
     itemCount: Int,
     currentIndex: Int,
-    historyStart: Int,
     upNextCount: Int,
     historyExpanded: Boolean,
 ): QueueListLayout {
     if (currentIndex !in 0 until itemCount) return QueueListLayout(firstShown = 0, itemCount = itemCount)
-    val start = historyStart.coerceIn(0, currentIndex)
     val expanded = historyExpanded && currentIndex > 0
     val headers = buildList {
         if (expanded) {
-            if (start > 0) add(QueueHeaderItem(0, QueueSection.EARLIER))
-            if (start < currentIndex) add(QueueHeaderItem(start, QueueSection.PLAYED))
             add(QueueHeaderItem(currentIndex, QueueSection.NOW_PLAYING))
         }
         val upNextStart = currentIndex + 1
@@ -305,7 +297,6 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
     val layout = queueListLayout(
         itemCount = entries.itemCount,
         currentIndex = state.currentIndex,
-        historyStart = state.historyStart,
         upNextCount = state.upNextCount,
         historyExpanded = historyExpanded,
     )
@@ -535,14 +526,9 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
                         )
                         val historyStart = state.historyStart
                         if (state.currentIndex in 1 until entries.itemCount) {
-                            val played = state.currentIndex - historyStart
                             QueueSectionToggle(
-                                label = if (played > 0) "Played" else "Before start",
-                                detail = when {
-                                    played == 0 -> formatCount(historyStart, "song")
-                                    historyStart == 0 -> formatCount(played, "song")
-                                    else -> "${formatCount(played, "song")} · $historyStart before start"
-                                },
+                                label = "Played",
+                                detail = formatCount(state.currentIndex, "song"),
                                 expanded = historyExpanded,
                                 onToggle = { historyExpanded = !historyExpanded },
                             )
@@ -596,15 +582,11 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
                             }
                         }
                         fun sectionLabel(section: QueueSection): String = when (section) {
-                            QueueSection.EARLIER -> "Before start"
-                            QueueSection.PLAYED -> "Played"
                             QueueSection.NOW_PLAYING -> "Now playing"
                             QueueSection.UP_NEXT -> "Up next"
                             QueueSection.SOURCE -> sourceLabel?.let { "Next from $it" } ?: "Next in queue"
                         }
                         fun sectionDetail(header: QueueHeaderItem): String? = when (header.section) {
-                            QueueSection.EARLIER -> formatCount(historyStart, "song")
-                            QueueSection.PLAYED -> formatCount(state.currentIndex - historyStart, "song")
                             QueueSection.NOW_PLAYING -> null
                             QueueSection.UP_NEXT -> formatCount(state.upNextCount, "song")
                             QueueSection.SOURCE -> formatCount(entries.itemCount - header.position, "song")
@@ -939,11 +921,7 @@ private fun QueueNowPlaying(
     }
 }
 
-/**
- * The folded songs before the current track, above the list so it stays in
- * reach while scrolling: "Played", or "Earlier in <source>" when the queue
- * started partway through its list and nothing before the track was played.
- */
+/** Keep the toggle above the list so it stays in reach while scrolling. */
 @Composable
 internal fun QueueSectionToggle(label: String, detail: String, expanded: Boolean, onToggle: () -> Unit, icon: ImageVector = Icons.Filled.History) {
     Row(

@@ -13,18 +13,10 @@ import {
   columnVisibilityAtom,
   advancedFiltersAtom,
 } from "@/lib/store/ui";
-import {
-  startQueueAtom,
-  serverQueueStateAtom,
-  type QueueSourceType,
-} from "@/lib/store/server-queue";
+import { startQueueAtom, type QueueSourceType } from "@/lib/store/server-queue";
 import { getClient } from "@/lib/api/client";
 import type { Song } from "@/lib/api/types";
-import { getCurrentQueuePositionMatch } from "@/lib/queue/current-position";
-import {
-  isSearchTermExcludedFromQueue,
-  queueQueryValue,
-} from "@/lib/queue/source-filters";
+import { queueQueryValue } from "@/lib/queue/source-filters";
 import { SongRow, SongRowSkeleton } from "@/components/browse/song-row";
 import { VirtualizedList } from "@/components/shared/virtualized-grid";
 import { BulkActionsBar } from "@/components/shared/bulk-actions-bar";
@@ -45,7 +37,6 @@ export default function SongsPage() {
   const applySearchTermsToQueue = useAtomValue(applySearchTermsToQueueAtom);
   const debouncedFilter = useDebounce(filter, 300);
   const startQueue = useSetAtom(startQueueAtom);
-  const queueState = useAtomValue(serverQueueStateAtom);
 
   const {
     getInitialOffset,
@@ -111,24 +102,6 @@ export default function SongsPage() {
       field: sortConfig.field,
       direction: sortConfig.direction,
     },
-  };
-
-  const getIsCurrentQueuePosition = (index: number): boolean | undefined => {
-    if (
-      isSearchTermExcludedFromQueue(debouncedFilter, applySearchTermsToQueue)
-    ) {
-      return undefined;
-    }
-
-    return getCurrentQueuePositionMatch({
-      queueState,
-      expectedSource: {
-        type: queueSource.type,
-        filters: queueSource.filters,
-        sort: queueSource.sort,
-      },
-      displayIndex: index,
-    });
   };
 
   // Build search params for "select all" functionality
@@ -230,7 +203,6 @@ export default function SongsPage() {
                 song={song}
                 index={columnVisibility.trackNumber ? index : undefined}
                 songIndex={index}
-                isCurrentQueuePosition={getIsCurrentQueuePosition(index)}
                 showCover
                 inlineImagesRequested
                 showArtist={columnVisibility.artist}

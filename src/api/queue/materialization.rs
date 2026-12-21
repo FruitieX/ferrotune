@@ -356,18 +356,20 @@ pub(crate) async fn materialize_queue_songs(
         QueueSourceType::Album => {
             let album_id =
                 source_id.ok_or_else(|| Error::InvalidRequest("Album ID required".to_string()))?;
-            let songs =
-                repo::browse::get_songs_by_album_for_user(database, album_id, user_id).await?;
-            // Apply text filtering and sorting if provided
-            Ok(sorting::filter_and_sort_songs_for_user(
+            let sort = crate::api::browse::collection_song_sort(sort_field.as_deref())?;
+            let descending = crate::api::browse::collection_song_descending(sort_dir.as_deref())?;
+            Ok(repo::browse::page_album_songs_for_user(
                 database,
+                album_id,
                 user_id,
-                songs,
                 text_filter,
-                sort_field.as_deref(),
-                sort_dir.as_deref(),
+                sort,
+                descending,
+                0,
+                MAX_QUEUE_SIZE as u64,
             )
-            .await?)
+            .await?
+            .songs)
         }
         QueueSourceType::Artist => {
             let artist_id =

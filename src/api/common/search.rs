@@ -9,8 +9,10 @@
 //! bind-value order so the result-set shapes deserialise into the same
 //! `models::*` structs via `sea_orm::FromQueryResult`.
 
+mod recommended;
 use crate::api::common::sort_fields::{AlbumSortField, ArtistSortField, SortField};
 use crate::db::Database;
+use recommended::Kind;
 use sea_orm::Value;
 use serde::{Deserialize, Serialize};
 use strsim::normalized_levenshtein;
@@ -240,10 +242,6 @@ fn is_starred_sort(sort: Option<&String>) -> bool {
     matches!(sort.map(|value| value.as_str()), Some("starred"))
 }
 
-fn is_last_played_sort(sort: Option<&String>) -> bool {
-    matches!(sort.map(|value| value.as_str()), Some("lastPlayed"))
-}
-
 fn append_extra_join_with_user_binds(
     sql: &mut String,
     binds: &mut Vec<Value>,
@@ -336,6 +334,9 @@ async fn search_songs_unified<T: sea_orm::FromQueryResult>(
     push_bind(&mut sql, &mut binds, user_id, pg);
     sql.push_str(" GROUP BY song_id) lk ON s.id = lk.song_id");
 
+    if filter_conds.recommended_query.is_some() {
+        sql.push_str(&recommended::join(Kind::Song, user_id, pg));
+    }
     if filter_conds.has_rating_filter {
         sql.push_str(
             " LEFT JOIN ratings r ON r.item_id = s.id AND r.item_type = 'song' AND r.user_id = ",
@@ -387,7 +388,14 @@ async fn search_songs_unified<T: sea_orm::FromQueryResult>(
         }
     }
 
-    append_song_order(&mut sql, &mut binds, pg, song_order, limit_offset);
+    append_song_order(
+        &mut sql,
+        &mut binds,
+        pg,
+        song_order,
+        limit_offset,
+        filter_conds.recommended_query.as_deref(),
+    );
     Ok(query_all_for_backend::<T>(database, &sql, binds).await?)
 }
 
@@ -397,8 +405,12 @@ fn append_song_order(
     pg: bool,
     song_order: &str,
     limit_offset: Option<(i64, i64)>,
+    query: Option<&str>,
 ) {
     sql.push_str(" ORDER BY ");
+    if let Some(query) = query {
+        recommended::prioritize_name(sql, binds, pg, "s.title", query);
+    }
     if pg {
         sql.push_str(&sqlite_case_insensitive_sql_to_postgres(song_order));
     } else {
@@ -585,18 +597,6 @@ pub struct SearchParams {
     pub music_folder_id: Option<i64>,
 }
 
-/// Generate an hourly-rotating seed for pseudo-random ordering.
-/// Combines hour and day-of-year so the order changes every hour and varies across days.
-fn hour_seed() -> i64 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-    // Divide by 3600 to get an hour-resolution counter
-    (secs / 3600) as i64
-}
-
 /// Get ORDER BY clause for song sorting with FTS rank support.
 /// When `is_fts_query` is true and no explicit sort is specified, use FTS5 rank for relevance sorting.
 pub fn get_song_order_clause_for_search(
@@ -650,18 +650,7 @@ pub fn get_song_order_clause_for_search(
         Some("bitRate") => format!("s.bitrate {dir} NULLS LAST, s.title COLLATE NOCASE {dir}"),
         Some("format") => format!("s.file_format COLLATE NOCASE {dir}, s.title COLLATE NOCASE {dir}"),
         Some("dateAdded") => format!("s.created_at {dir}, s.title COLLATE NOCASE {dir}"),
-        Some("recommended") => {
-            let seed = hour_seed();
-            // Personalized score: recency (0-40) + frequency (0-25) + freshness (0-15) + random (0-20)
-            format!(
-                "(CASE WHEN pc.last_played IS NOT NULL \
-                  THEN MAX(0.0, (30.0 - (julianday('now') - julianday(pc.last_played))) / 30.0) * 40 \
-                  ELSE 0 END \
-                 + MIN(COALESCE(pc.play_count, 0) * 3, 25) \
-                 + MAX(0.0, (30.0 - (julianday('now') - julianday(s.created_at))) / 30.0) * 15 \
-                 + (ABS(s.id * {seed}) % 200) * 0.1) DESC"
-            )
-        }
+        Some("recommended") => recommended::order(Kind::Song),
         Some("relevance") => "fts.rank".to_string(), // explicit relevance sort
         None if is_fts_query => "fts.rank, s.title COLLATE NOCASE ASC".to_string(), // default to relevance for FTS
         _ => format!("s.title COLLATE NOCASE {dir}"),                               // default: name
@@ -678,7 +667,7 @@ pub struct AlbumOrderClause {
 }
 
 /// Get ORDER BY clause for album sorting.
-/// `user_id` is required for the "recommended" sort (personalized scoring).
+/// The last-played aggregate is scoped to the listener.
 pub fn get_album_order_clause(
     sort: Option<&String>,
     sort_dir: Option<&String>,
@@ -746,33 +735,11 @@ pub fn get_album_order_clause(
             extra_join: None,
             extra_join_user_ids: vec![],
         },
-        Some(AlbumSortField::Recommended) => {
-            let seed = hour_seed();
-            let uid = user_id.unwrap_or(0);
-            // Pre-aggregate album play stats in a JOIN instead of correlated subqueries
-            let extra_join = "LEFT JOIN (\
-                    SELECT si.album_id, \
-                           MAX(sc.played_at) AS last_album_play, \
-                           SUM(sc.play_count) AS total_album_plays \
-                    FROM scrobbles sc \
-                    JOIN songs si ON sc.song_id = si.id \
-                    WHERE sc.user_id = ? AND sc.submission = 1 \
-                    GROUP BY si.album_id\
-                ) _album_stats ON _album_stats.album_id = a.id"
-                .to_string();
-            // Score: recent plays (0-40) + total plays (0-25) + freshness (0-15) + random (0-20)
-            let order_by = format!(
-                "(COALESCE(MAX(0.0, (30.0 - (julianday('now') - julianday(_album_stats.last_album_play))) / 30.0) * 40, 0) \
-                 + MIN(COALESCE(_album_stats.total_album_plays, 0) * 2, 25) \
-                 + MAX(0.0, (30.0 - (julianday('now') - julianday(a.created_at))) / 30.0) * 15 \
-                 + (ABS(a.id * {seed}) % 200) * 0.1) DESC"
-            );
-            AlbumOrderClause {
-                order_by,
-                extra_join: Some(extra_join),
-                extra_join_user_ids: vec![uid],
-            }
-        }
+        Some(AlbumSortField::Recommended) => AlbumOrderClause {
+            order_by: recommended::order(Kind::Album),
+            extra_join: None,
+            extra_join_user_ids: vec![],
+        },
         Some(AlbumSortField::Name) | None => AlbumOrderClause {
             order_by: format!("a.name COLLATE NOCASE {dir}"),
             extra_join: None,
@@ -782,7 +749,7 @@ pub fn get_album_order_clause(
 }
 
 /// Get ORDER BY clause for artist sorting.
-/// `user_id` is required for the "recommended" sort (personalized scoring).
+/// The last-played aggregate is scoped to the listener.
 pub struct ArtistOrderClause {
     pub order_by: String,
     /// Extra JOIN clause to prepend (for pre-aggregated stats).
@@ -835,24 +802,11 @@ pub fn get_artist_order_clause(
             extra_join: None,
             extra_join_user_ids: vec![],
         },
-        Some(ArtistSortField::Recommended) => {
-            let seed = hour_seed();
-            // Score: recent plays of artist songs (0-40) + total plays (0-25) + random (0-20)
-            let order_by = format!(
-                "(COALESCE((SELECT MAX(0.0, (30.0 - (julianday('now') - julianday(MAX(sc.played_at)))) / 30.0) * 40 \
-                            FROM scrobbles sc JOIN songs si ON sc.song_id = si.id \
-                            WHERE si.artist_id = a.id AND sc.user_id = {user_id} AND sc.submission = 1), 0) \
-                 + MIN(COALESCE((SELECT SUM(sc2.play_count) \
-                                 FROM scrobbles sc2 JOIN songs si2 ON sc2.song_id = si2.id \
-                                 WHERE si2.artist_id = a.id AND sc2.user_id = {user_id} AND sc2.submission = 1), 0) * 2, 25) \
-                 + (ABS(a.id * {seed}) % 200) * 0.1) DESC"
-            );
-            ArtistOrderClause {
-                order_by,
-                extra_join: None,
-                extra_join_user_ids: vec![],
-            }
-        }
+        Some(ArtistSortField::Recommended) => ArtistOrderClause {
+            order_by: recommended::order(Kind::Artist),
+            extra_join: None,
+            extra_join_user_ids: vec![],
+        },
         Some(ArtistSortField::Name) | None => ArtistOrderClause {
             order_by: format!("a.name COLLATE NOCASE {dir}"),
             extra_join: None,
@@ -863,6 +817,7 @@ pub fn get_artist_order_clause(
 
 /// Build WHERE clause conditions for song filters
 pub struct SongFilterConditions {
+    recommended_query: Option<String>,
     has_user_filters: bool,
     pub conditions: Vec<String>,
     pub has_rating_filter: bool,
@@ -990,6 +945,7 @@ pub fn build_song_filter_conditions(params: &SearchParams, user_id: i64) -> Song
     let has_user_filters = !conditions.is_empty();
     conditions.push("s.marked_for_deletion_at IS NULL".to_string());
     SongFilterConditions {
+        recommended_query: None,
         has_user_filters,
         conditions,
         has_rating_filter,
@@ -1067,16 +1023,14 @@ pub async fn search_songs_for_queue(
     // If tokenisation produced no tokens, treat as wildcard (no predicate).
     let is_wildcard = is_wildcard_input || fts_query.is_none();
 
-    let filter_conds = build_song_filter_conditions(params, user_id);
+    let mut filter_conds = build_song_filter_conditions(params, user_id);
+    if params.song_sort.as_deref() == Some("recommended") {
+        filter_conds.recommended_query = Some(trimmed_query.to_owned());
+    }
     let pg = is_postgres(database);
-    if pg
-        && matches!(
-            params.song_sort.as_deref(),
-            Some("recommended" | "relevance")
-        )
-    {
+    if pg && matches!(params.song_sort.as_deref(), Some("relevance")) {
         return Err(crate::error::Error::InvalidRequest(
-            "recommended and relevance song sorting are not supported on PostgreSQL".to_string(),
+            "relevance song sorting is not supported on PostgreSQL".to_string(),
         ));
     }
     let song_order = if pg && !is_wildcard && params.song_sort.is_none() {
@@ -1160,15 +1114,9 @@ impl LiveSongSearch {
         }
         let is_wildcard = fts_query.is_none();
         let pg = is_postgres(database);
-        if pg
-            && matches!(
-                params.song_sort.as_deref(),
-                Some("recommended" | "relevance")
-            )
-        {
+        if pg && matches!(params.song_sort.as_deref(), Some("relevance")) {
             return Err(crate::error::Error::InvalidRequest(
-                "recommended and relevance song sorting are not supported on PostgreSQL"
-                    .to_string(),
+                "relevance song sorting is not supported on PostgreSQL".to_string(),
             ));
         }
         let song_order = if pg && !is_wildcard && params.song_sort.is_none() {
@@ -1185,6 +1133,9 @@ impl LiveSongSearch {
             )
         };
         let mut filter_conds = build_song_filter_conditions(params, user_id);
+        if params.song_sort.as_deref() == Some("recommended") {
+            filter_conds.recommended_query = Some(trimmed_query.to_owned());
+        }
         filter_conds.conditions.push(format!(
             "NOT EXISTS (SELECT 1 FROM disabled_songs ds \
              WHERE ds.song_id = s.id AND ds.user_id = {user_id})"
@@ -1223,6 +1174,28 @@ pub(crate) async fn unordered_library_ids(
     Ok(Some(library_ids(database, user_id, None, None).await?))
 }
 
+/// A stored recommended queue needs only the ordered ids. The inner
+/// recommendation join already scopes songs to enabled, accessible folders.
+/// Disabled tracks are removed by the caller, preserving an explicit start.
+pub(crate) async fn recommended_library_ids(
+    database: &Database,
+    user_id: i64,
+    params: &SearchParams,
+) -> crate::error::Result<Option<Vec<String>>> {
+    if params.song_sort.as_deref() != Some("recommended")
+        || build_song_filter_conditions(params, user_id).has_user_filters
+    {
+        return Ok(None);
+    }
+    let sql = format!(
+        "SELECT s.id FROM songs s {} ORDER BY {}, s.id ASC",
+        recommended::join(Kind::Song, user_id, is_postgres(database)),
+        recommended::order(Kind::Song)
+    );
+    let rows = query_all_for_backend::<SongIdRow>(database, &sql, vec![]).await?;
+    Ok(Some(rows.into_iter().map(|row| row.id).collect()))
+}
+
 /// Default library pages use the same narrow projection as shuffle. Keep
 /// their server-defined order and tie breaker, including on deep offsets.
 async fn library_ids(
@@ -1246,7 +1219,7 @@ async fn library_ids(
         WHERE ds.song_id = s.id AND ds.user_id = ula.user_id)",
     );
     if let Some(order) = order {
-        append_song_order(&mut sql, &mut binds, pg, order, page);
+        append_song_order(&mut sql, &mut binds, pg, order, page, None);
     }
     let rows = query_all_for_backend::<SongIdRow>(database, &sql, binds).await?;
     Ok(rows.into_iter().map(|row| row.id).collect())
@@ -1408,6 +1381,9 @@ pub async fn search_artists(
         }
 
         if !count_only {
+            if params.artist_sort.as_deref() == Some("recommended") {
+                sql.push_str(&recommended::join(Kind::Artist, user_id, pg));
+            }
             if let Some(ref extra_join) = artist_order_clause.extra_join {
                 append_extra_join_with_user_binds(
                     &mut sql,
@@ -1475,6 +1451,9 @@ pub async fn search_artists(
 
         if !count_only {
             sql.push_str(" ORDER BY ");
+            if params.artist_sort.as_deref() == Some("recommended") {
+                recommended::prioritize_name(&mut sql, &mut binds, pg, "a.name", trimmed_query);
+            }
             if pg {
                 sql.push_str(&sqlite_case_insensitive_sql_to_postgres(artist_order));
             } else {
@@ -1488,13 +1467,6 @@ pub async fn search_artists(
         }
         (sql, binds)
     };
-
-    let pg = is_postgres(database);
-    if pg && matches!(params.artist_sort.as_deref(), Some("recommended")) {
-        return Err(crate::error::Error::InvalidRequest(
-            "recommended artist sorting is not supported on PostgreSQL".to_string(),
-        ));
-    }
 
     let (artists, total) = if is_wildcard || fts_query.is_some() {
         let (sql, binds) = build_query(false);
@@ -1598,9 +1570,10 @@ pub async fn search_albums(
             sql.push_str("SELECT a.*, ar.name AS artist_name FROM albums a INNER JOIN artists ar ON a.artist_id = ar.id");
         }
 
-        // Recommended uses SQLite-only scoring; lastPlayed ordering needs the
-        // aggregate join on both backends.
-        if !count_only && (!pg || is_last_played_sort(params.album_sort.as_ref())) {
+        if !count_only {
+            if params.album_sort.as_deref() == Some("recommended") {
+                sql.push_str(&recommended::join(Kind::Album, user_id, pg));
+            }
             if let Some(ref extra_join) = album_order_clause.extra_join {
                 append_extra_join_with_user_binds(
                     &mut sql,
@@ -1666,6 +1639,9 @@ pub async fn search_albums(
 
         if !count_only {
             sql.push_str(" ORDER BY ");
+            if params.album_sort.as_deref() == Some("recommended") {
+                recommended::prioritize_name(&mut sql, &mut binds, pg, "a.name", trimmed_query);
+            }
             if pg {
                 sql.push_str(&sqlite_case_insensitive_sql_to_postgres(album_order));
             } else {
@@ -1679,12 +1655,6 @@ pub async fn search_albums(
         }
         (sql, binds)
     };
-
-    if pg && matches!(params.album_sort.as_deref(), Some("recommended")) {
-        return Err(crate::error::Error::InvalidRequest(
-            "recommended album sorting is not supported on PostgreSQL".to_string(),
-        ));
-    }
 
     let (albums, total) = if is_wildcard || fts_query.is_some() {
         let (sql, binds) = build_query(false);
@@ -1752,16 +1722,14 @@ pub async fn search_songs(
     };
     let is_wildcard = is_wildcard_input || fts_query.is_none();
 
-    let filter_conds = build_song_filter_conditions(params, user_id);
+    let mut filter_conds = build_song_filter_conditions(params, user_id);
+    if params.song_sort.as_deref() == Some("recommended") {
+        filter_conds.recommended_query = Some(trimmed_query.to_owned());
+    }
     let pg = is_postgres(database);
-    if pg
-        && matches!(
-            params.song_sort.as_deref(),
-            Some("recommended" | "relevance")
-        )
-    {
+    if pg && matches!(params.song_sort.as_deref(), Some("relevance")) {
         return Err(crate::error::Error::InvalidRequest(
-            "recommended and relevance song sorting are not supported on PostgreSQL".to_string(),
+            "relevance song sorting is not supported on PostgreSQL".to_string(),
         ));
     }
     let song_order = if pg && !is_wildcard && params.song_sort.is_none() {

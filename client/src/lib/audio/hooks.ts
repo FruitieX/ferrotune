@@ -490,7 +490,7 @@ export function useAudioEngine() {
       const realTime = audio
         ? audio.currentTime + getCurrentStreamTimeOffset()
         : 0;
-      if (audio && realTime > 3) {
+      if (audio && realTime > 3 && !queueState?.currentIndex) {
         seek(0);
         return;
       }

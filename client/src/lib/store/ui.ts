@@ -144,20 +144,21 @@ export interface SortConfig {
   direction: SortDirection;
 }
 
+const RECOMMENDED: SortConfig = { field: "recommended", direction: "asc" };
 const NAME_ASC: SortConfig = { field: "name", direction: "asc" };
 
 // Library tabs each keep their own sort
 export const librarySongSortAtom = atomWithServerStorage<SortConfig>(
   "library-song-sort",
-  NAME_ASC,
+  RECOMMENDED,
 );
 export const libraryAlbumSortAtom = atomWithServerStorage<SortConfig>(
   "library-album-sort",
-  NAME_ASC,
+  RECOMMENDED,
 );
 export const libraryArtistSortAtom = atomWithServerStorage<SortConfig>(
   "library-artist-sort",
-  NAME_ASC,
+  RECOMMENDED,
 );
 export const libraryGenreSortAtom = atomWithServerStorage<SortConfig>(
   "library-genre-sort",

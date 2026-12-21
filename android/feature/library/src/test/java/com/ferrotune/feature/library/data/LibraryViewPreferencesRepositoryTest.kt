@@ -15,15 +15,28 @@ import org.junit.Test
 class LibraryViewPreferencesRepositoryTest {
 
     @Test
-    fun `defaults to title asc when no preference is stored`() = runTest {
+    fun `defaults to recommended when no preference is stored`() = runTest {
         val repository = LibraryViewPreferencesRepository(testServerPreferences(FakePreferencesApi()))
 
         repository.ensureLoaded()
 
-        assertEquals(SongSortField.NAME, repository.sort.value.songSort())
+        assertEquals(SongSortField.RECOMMENDED, repository.sort.value.songSort())
         assertEquals(SortDir.ASC, repository.sort.value.songDir())
-        assertEquals(AlbumSortField.NAME, repository.sort.value.albumSort())
-        assertEquals(ArtistSortField.NAME, repository.sort.value.artistSort())
+        assertEquals(AlbumSortField.RECOMMENDED, repository.sort.value.albumSort())
+        assertEquals(ArtistSortField.RECOMMENDED, repository.sort.value.artistSort())
+    }
+
+    @Test
+    fun `explicit alphabetical order survives the new default`() = runTest {
+        val api = FakePreferencesApi().apply {
+            preferenceValues[LibraryViewPreferencesRepository.PREFERENCE_KEY] = JsonPrimitive(
+                """{"songs":{"field":"name","direction":"asc"}}""",
+            )
+        }
+        val repository = LibraryViewPreferencesRepository(testServerPreferences(api))
+        repository.ensureLoaded()
+        assertEquals(SongSortField.NAME, repository.sort.value.songSort())
+        assertEquals(AlbumSortField.RECOMMENDED, repository.sort.value.albumSort())
     }
 
     @Test
@@ -58,7 +71,7 @@ class LibraryViewPreferencesRepositoryTest {
 
         repository.ensureLoaded()
 
-        assertEquals(SongSortField.NAME, repository.sort.value.songSort())
+        assertEquals(SongSortField.RECOMMENDED, repository.sort.value.songSort())
     }
 
     @Test
@@ -73,10 +86,10 @@ class LibraryViewPreferencesRepositoryTest {
         repository.ensureLoaded()
 
         val sort = repository.sort.value
-        assertEquals(SongSortField.NAME.apiValue, sort.songs.field)
-        assertEquals(AlbumSortField.NAME.apiValue, sort.albums.field)
+        assertEquals(SongSortField.RECOMMENDED.apiValue, sort.songs.field)
+        assertEquals(AlbumSortField.RECOMMENDED.apiValue, sort.albums.field)
         assertEquals(SortDir.DESC, sort.albumDir())
-        assertEquals(ArtistSortField.NAME.apiValue, sort.artists.field)
+        assertEquals(ArtistSortField.RECOMMENDED.apiValue, sort.artists.field)
     }
 
     @Test
@@ -90,7 +103,7 @@ class LibraryViewPreferencesRepositoryTest {
 
         repository.ensureLoaded()
 
-        assertEquals(SongSortField.NAME, repository.sort.value.songSort())
+        assertEquals(SongSortField.RECOMMENDED, repository.sort.value.songSort())
         assertEquals(SortDir.ASC, repository.sort.value.songDir())
     }
 
@@ -128,7 +141,7 @@ class LibraryViewPreferencesRepositoryTest {
         val repository = LibraryViewPreferencesRepository(testServerPreferences(api))
 
         repository.ensureLoaded()
-        assertEquals(SongSortField.NAME, repository.sort.value.songSort())
+        assertEquals(SongSortField.RECOMMENDED, repository.sort.value.songSort())
         assertEquals(SortDir.ASC, repository.sort.value.songDir())
 
         repository.setSongSort(SongSortField.ALBUM, SortDir.DESC)

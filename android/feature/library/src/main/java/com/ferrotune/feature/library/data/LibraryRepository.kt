@@ -43,7 +43,7 @@ class LibraryRepository @Inject constructor(
 ) {
     fun songs(
         query: String = MATCH_ALL,
-        sort: SongSortField = SongSortField.NAME,
+        sort: SongSortField = SongSortField.RECOMMENDED,
         sortDir: SortDir = SortDir.ASC,
         starredOnly: Boolean = false,
         genre: String? = null,
@@ -64,7 +64,7 @@ class LibraryRepository @Inject constructor(
 
     fun albums(
         query: String = MATCH_ALL,
-        sort: AlbumSortField = AlbumSortField.NAME,
+        sort: AlbumSortField = AlbumSortField.RECOMMENDED,
         sortDir: SortDir = SortDir.ASC,
         starredOnly: Boolean = false,
         filters: LibraryFilters = LibraryFilters.NONE,
@@ -81,7 +81,7 @@ class LibraryRepository @Inject constructor(
 
     fun artists(
         query: String = MATCH_ALL,
-        sort: ArtistSortField = ArtistSortField.NAME,
+        sort: ArtistSortField = ArtistSortField.RECOMMENDED,
         sortDir: SortDir = SortDir.ASC,
         starredOnly: Boolean = false,
         filter: String? = null,

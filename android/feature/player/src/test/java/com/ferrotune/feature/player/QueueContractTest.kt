@@ -21,12 +21,10 @@ class QueueContractTest {
     fun sharedHistory() {
         for (row in cases.getValue("history")) {
             val current = row.getValue("current")
-            val start = row.getValue("start")
-            val layout = queueListLayout(current + 1, current, start, 0, true)
-            val headers = layout.headers.associate { it.section to it.position }
-            assertEquals(if (start > 0) 0 else null, headers[QueueSection.EARLIER])
-            val played = row.getValue("played").coerceAtMost(current)
-            assertEquals(if (played > 0) current - played else null, headers[QueueSection.PLAYED])
+            val layout = queueListLayout(current + 1, current, 0, true)
+            if (current > 0) assertEquals(0, layout.firstShown)
+            assertEquals(row.getValue("start"), current - row.getValue("played").coerceAtMost(current))
+            if (current > 0) assertEquals(current, layout.positionOf(layout.listIndexOf(current)))
         }
     }
 

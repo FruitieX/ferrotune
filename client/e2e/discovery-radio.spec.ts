@@ -275,7 +275,13 @@ test("jumping into autoplay plays the chosen suggestion and keeps the remaining 
   const rows = preview.getByRole("listitem");
   const title = await rows.nth(1).locator("p").first().innerText();
   const following = await rows.nth(2).locator("p").first().innerText();
-  await rows.nth(1).getByRole("button").click();
+  const suggestion = rows.nth(1).getByRole("button");
+  const overlay = suggestion.getByTestId("autoplay-play-overlay");
+  await suggestion.locator("p").first().hover();
+  await expect(overlay).toHaveCSS("opacity", "0");
+  await overlay.hover();
+  await expect(overlay).toHaveCSS("opacity", "1");
+  await overlay.click();
   await expect(page.getByTestId("player-bar")).toContainText(title);
   await expect(panel.getByRole("button", { name: "Played (4)" })).toBeVisible();
   await expect(rows.first()).toContainText(following);

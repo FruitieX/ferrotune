@@ -366,103 +366,127 @@ async fn start_stored_queue(
     // These are kept in sync with the songs vec through all transformations
     let mut playlist_entry_ids: Option<Vec<String>> = None;
 
-    // Get songs either from explicit IDs or by materializing from source
-    let songs = if let Some(ref song_ids) = request.song_ids {
-        // Use explicit song IDs provided by client
-        if song_ids.is_empty() {
-            return Err(FerrotuneApiError(Error::NotFound(
-                "No songs provided".to_string(),
-            )));
-        }
-        repo::browse::get_songs_by_ids_for_user(&state.database, song_ids, user_id).await?
-    } else if !request.sources.is_empty() {
-        materialize_queue_sources(&state.database, user_id, &request.sources).await?
-    } else if source_type == QueueSourceType::Playlist {
-        // For playlists, use the position-aware function to handle missing entries
-        let playlist_id = request
-            .source_id
-            .as_deref()
-            .ok_or_else(|| Error::InvalidRequest("Playlist ID required".to_string()))?;
-        let songs_with_positions = repo::playlist_entries::get_playlist_songs_with_positions(
-            &state.database,
-            playlist_id,
-            user_id,
-        )
-        .await?;
-
-        // Extract text filter from filters JSON
-        let text_filter = request
-            .filters
-            .as_ref()
-            .and_then(|f| f.get("filter"))
-            .and_then(|v| v.as_str());
-
-        // Check if custom sorting or filtering is requested
-        let has_custom_sort = request
-            .sort
-            .as_ref()
-            .and_then(|s| s.get("field"))
-            .and_then(|v| v.as_str())
-            .is_some();
-        let has_filter = text_filter.is_some();
-
-        // Build position-to-index mapping for start_index translation
-        // Only useful when using playlist's natural order (no custom sort or filter)
-        if !has_custom_sort && !has_filter {
-            let mut mapping = std::collections::HashMap::new();
-            for (idx, (position, _, _)) in songs_with_positions.iter().enumerate() {
-                mapping.insert(*position, idx);
+    let query = request
+        .filters
+        .as_ref()
+        .and_then(|f| f.get("query"))
+        .and_then(|v| v.as_str())
+        .or(request.source_id.as_deref())
+        .unwrap_or("*");
+    let ranked_ids = if source_type == QueueSourceType::Library
+        && request.song_ids.is_none()
+        && request.sources.is_empty()
+        && matches!(query, "" | "*")
+    {
+        let params = build_search_params_from_json(request.filters.as_ref(), request.sort.as_ref());
+        crate::api::common::search::recommended_library_ids(&state.database, user_id, &params)
+            .await?
+    } else {
+        None
+    };
+    let song_ids = if let Some(ids) = ranked_ids {
+        ids
+    } else {
+        // Get songs either from explicit IDs or by materializing from source
+        let songs = if let Some(ref song_ids) = request.song_ids {
+            // Use explicit song IDs provided by client
+            if song_ids.is_empty() {
+                return Err(FerrotuneApiError(Error::NotFound(
+                    "No songs provided".to_string(),
+                )));
             }
-            position_to_index_map = Some(mapping);
-        }
-
-        // A sorted or filtered view takes its order from the playlist page's
-        // query, so the queue matches the list the user saw
-        let sort_field = request
-            .sort
-            .as_ref()
-            .and_then(|s| s.get("field"))
-            .and_then(|v| v.as_str());
-        let sort_dir = request
-            .sort
-            .as_ref()
-            .and_then(|s| s.get("direction"))
-            .and_then(|v| v.as_str());
-        let paired: Vec<(String, crate::db::models::Song)> = if has_custom_sort || has_filter {
-            playlist_view_order(
+            repo::browse::get_songs_by_ids_for_user(&state.database, song_ids, user_id).await?
+        } else if !request.sources.is_empty() {
+            materialize_queue_sources(&state.database, user_id, &request.sources).await?
+        } else if source_type == QueueSourceType::Playlist {
+            // For playlists, use the position-aware function to handle missing entries
+            let playlist_id = request
+                .source_id
+                .as_deref()
+                .ok_or_else(|| Error::InvalidRequest("Playlist ID required".to_string()))?;
+            let songs_with_positions = repo::playlist_entries::get_playlist_songs_with_positions(
                 &state.database,
                 playlist_id,
                 user_id,
-                songs_with_positions,
-                sort_field,
-                sort_dir,
-                text_filter,
+            )
+            .await?;
+
+            // Extract text filter from filters JSON
+            let text_filter = request
+                .filters
+                .as_ref()
+                .and_then(|f| f.get("filter"))
+                .and_then(|v| v.as_str());
+
+            // Check if custom sorting or filtering is requested
+            let has_custom_sort = request
+                .sort
+                .as_ref()
+                .and_then(|s| s.get("field"))
+                .and_then(|v| v.as_str())
+                .is_some();
+            let has_filter = text_filter.is_some();
+
+            // Build position-to-index mapping for start_index translation
+            // Only useful when using playlist's natural order (no custom sort or filter)
+            if !has_custom_sort && !has_filter {
+                let mut mapping = std::collections::HashMap::new();
+                for (idx, (position, _, _)) in songs_with_positions.iter().enumerate() {
+                    mapping.insert(*position, idx);
+                }
+                position_to_index_map = Some(mapping);
+            }
+
+            // A sorted or filtered view takes its order from the playlist page's
+            // query, so the queue matches the list the user saw
+            let sort_field = request
+                .sort
+                .as_ref()
+                .and_then(|s| s.get("field"))
+                .and_then(|v| v.as_str());
+            let sort_dir = request
+                .sort
+                .as_ref()
+                .and_then(|s| s.get("direction"))
+                .and_then(|v| v.as_str());
+            let paired: Vec<(String, crate::db::models::Song)> = if has_custom_sort || has_filter {
+                playlist_view_order(
+                    &state.database,
+                    playlist_id,
+                    user_id,
+                    songs_with_positions,
+                    sort_field,
+                    sort_dir,
+                    text_filter,
+                )
+                .await?
+            } else {
+                songs_with_positions
+                    .into_iter()
+                    .map(|(_, entry_id, song)| (entry_id, song))
+                    .collect()
+            };
+
+            // Split into separate vecs
+            let (entry_ids, songs): (Vec<String>, Vec<crate::db::models::Song>) =
+                paired.into_iter().unzip();
+            playlist_entry_ids = Some(entry_ids);
+
+            songs
+        } else {
+            // Materialize songs from the source
+            materialize_queue_songs(
+                &state.database,
+                user_id,
+                source_type,
+                request.source_id.as_deref(),
+                request.filters.as_ref(),
+                request.sort.as_ref(),
             )
             .await?
-        } else {
-            songs_with_positions
-                .into_iter()
-                .map(|(_, entry_id, song)| (entry_id, song))
-                .collect()
         };
 
-        // Split into separate vecs
-        let (entry_ids, songs): (Vec<String>, Vec<crate::db::models::Song>) =
-            paired.into_iter().unzip();
-        playlist_entry_ids = Some(entry_ids);
-
-        songs
-    } else {
-        // Materialize songs from the source
-        materialize_queue_songs(
-            &state.database,
-            user_id,
-            source_type,
-            request.source_id.as_deref(),
-            request.filters.as_ref(),
-            request.sort.as_ref(),
-        )
-        .await?
+        songs.into_iter().map(|song| song.id).collect()
     };
 
     // Filter out disabled songs UNLESS:
@@ -479,46 +503,46 @@ async fn start_stored_queue(
         !is_direct_single_playback
     };
 
-    let songs = if should_filter_disabled {
+    let song_ids = if should_filter_disabled {
         // Get disabled song IDs for this user
         let disabled_ids = get_disabled_song_ids(&state.database, user_id).await?;
 
         if disabled_ids.is_empty() {
-            songs
+            song_ids
         } else {
             // Filter out disabled songs, but keep the start_song if it was explicitly requested
             let keep_song_id = request.start_song_id.as_ref();
 
-            // If we have playlist entry_ids, filter them in sync with songs
+            // If we have playlist entry_ids, filter them in sync with song_ids
             if let Some(ref mut entry_ids) = playlist_entry_ids {
-                let mut filtered_songs = Vec::new();
+                let mut filtered_song_ids = Vec::new();
                 let mut filtered_entry_ids = Vec::new();
-                for (song, eid) in songs.into_iter().zip(entry_ids.drain(..)) {
-                    if !disabled_ids.contains(&song.id) || Some(&song.id) == keep_song_id {
-                        filtered_songs.push(song);
+                for (song, eid) in song_ids.into_iter().zip(entry_ids.drain(..)) {
+                    if !disabled_ids.contains(&song) || Some(&song) == keep_song_id {
+                        filtered_song_ids.push(song);
                         filtered_entry_ids.push(eid);
                     }
                 }
                 *entry_ids = filtered_entry_ids;
-                filtered_songs
+                filtered_song_ids
             } else {
-                songs
+                song_ids
                     .into_iter()
-                    .filter(|s| !disabled_ids.contains(&s.id) || Some(&s.id) == keep_song_id)
+                    .filter(|s| !disabled_ids.contains(s) || Some(s) == keep_song_id)
                     .collect()
             }
         }
     } else {
-        songs
+        song_ids
     };
 
-    if songs.is_empty() {
+    if song_ids.is_empty() {
         return Err(FerrotuneApiError(Error::NotFound(
             "No songs found for this source".to_string(),
         )));
     }
 
-    let total_count = songs.len();
+    let total_count = song_ids.len();
 
     if total_count > MAX_QUEUE_SIZE {
         return Err(FerrotuneApiError(Error::InvalidRequest(format!(
@@ -526,8 +550,6 @@ async fn start_stored_queue(
             total_count, MAX_QUEUE_SIZE
         ))));
     }
-
-    let song_ids: Vec<String> = songs.iter().map(|s| s.id.clone()).collect();
 
     // Translate start_index for playlists with missing entries
     // The client sends the position in the full playlist (including gaps),

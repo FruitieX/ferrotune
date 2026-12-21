@@ -311,7 +311,7 @@ impl LiveSource {
 /// own activity don't: in a list sorted by last played each song jumps to
 /// the top once it plays, so a live queue would replay the same songs (or
 /// end early). Ratings, favorites and likes move the song being rated, and
-/// the recommended order changes every hour. Those lists are stored.
+/// recommendations respond to listening activity. Those lists are stored.
 fn order_holds_while_playing(sort_field: Option<&str>) -> bool {
     use crate::api::common::sort_fields::{SongSortField, SortField};
     !matches!(

@@ -7,7 +7,12 @@ import { useAuth } from "@/lib/hooks/use-auth";
 import { useIsMounted } from "@/lib/hooks/use-is-mounted";
 import { useDebounce } from "@/lib/hooks/use-debounce";
 import { useTrackSelection } from "@/lib/hooks/use-track-selection";
-import { startQueueAtom, type QueueSourceType } from "@/lib/store/server-queue";
+import { queueSourceMatchesView } from "@/lib/queue/current-position";
+import {
+  serverQueueStateAtom,
+  startQueueAtom,
+  type QueueSourceType,
+} from "@/lib/store/server-queue";
 import {
   applySearchTermsToQueueAtom,
   albumDetailSortAtom,
@@ -51,6 +56,7 @@ function AlbumDetailContent() {
     redirectToLogin: true,
   });
   const isMounted = useIsMounted();
+  const queueState = useAtomValue(serverQueueStateAtom);
   const startQueue = useSetAtom(startQueueAtom);
 
   // Filter state
@@ -146,6 +152,9 @@ function AlbumDetailContent() {
           }
         : undefined,
   };
+
+  // Choosing the same song from a different queue should start this album.
+  const playingAlbum = queueSourceMatchesView(queueState, albumQueueSource);
 
   const coverArtUrl = albumData?.coverArt
     ? getClient()?.getCoverArtUrl(albumData.coverArt, 400)
@@ -371,6 +380,7 @@ function AlbumDetailContent() {
               renderItem={(song, index) => (
                 <SongRow
                   song={song}
+                  songIndex={index}
                   index={columnVisibility.trackNumber ? index : undefined}
                   trackNumber={song.track}
                   discHeader={
@@ -398,6 +408,7 @@ function AlbumDetailContent() {
                   showFormat={columnVisibility.format}
                   showRating={columnVisibility.rating}
                   queueSource={albumQueueSource}
+                  isCurrentQueuePosition={playingAlbum ? undefined : false}
                   isSelected={selection.isSelected(song.id)}
                   isSelectionMode={selection.hasSelection}
                   onSelect={selection.handleSelect}

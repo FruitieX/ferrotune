@@ -18,21 +18,21 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 
 data class LibrarySortConfig(
-    val songs: SortConfig = SortConfig(SongSortField.NAME.apiValue, SortDir.ASC.apiValue),
-    val albums: SortConfig = SortConfig(AlbumSortField.NAME.apiValue, SortDir.ASC.apiValue),
-    val artists: SortConfig = SortConfig(ArtistSortField.NAME.apiValue, SortDir.ASC.apiValue),
+    val songs: SortConfig = SortConfig(SongSortField.RECOMMENDED.apiValue, SortDir.ASC.apiValue),
+    val albums: SortConfig = SortConfig(AlbumSortField.RECOMMENDED.apiValue, SortDir.ASC.apiValue),
+    val artists: SortConfig = SortConfig(ArtistSortField.RECOMMENDED.apiValue, SortDir.ASC.apiValue),
     val genres: SortConfig = SortConfig(GenreSortField.NAME.apiValue, SortDir.ASC.apiValue),
 ) {
     fun songSort(): SongSortField = sortFieldOf<SongSortField>(songs.field)
-        ?: SongSortField.NAME
+        ?: SongSortField.RECOMMENDED
     fun songDir(): SortDir = SortDir.entries.firstOrNull { it.apiValue == songs.direction }
         ?: SortDir.ASC
     fun albumSort(): AlbumSortField = sortFieldOf<AlbumSortField>(albums.field)
-        ?: AlbumSortField.NAME
+        ?: AlbumSortField.RECOMMENDED
     fun albumDir(): SortDir = SortDir.entries.firstOrNull { it.apiValue == albums.direction }
         ?: SortDir.ASC
     fun artistSort(): ArtistSortField = sortFieldOf<ArtistSortField>(artists.field)
-        ?: ArtistSortField.NAME
+        ?: ArtistSortField.RECOMMENDED
     fun artistDir(): SortDir = SortDir.entries.firstOrNull { it.apiValue == artists.direction }
         ?: SortDir.ASC
     fun genreSort(): GenreSortField = sortFieldOf<GenreSortField>(genres.field) ?: GenreSortField.NAME
@@ -104,9 +104,9 @@ class LibraryViewPreferencesRepository @Inject constructor(
     private fun parse(raw: String): LibrarySortConfig? = runCatching {
         val root = FerrotuneJson.parseToJsonElement(raw).jsonObject
         LibrarySortConfig(
-            songs = decodeSort(root["songs"]?.jsonObject, SongSortField.NAME.apiValue),
-            albums = decodeSort(root["albums"]?.jsonObject, AlbumSortField.NAME.apiValue),
-            artists = decodeSort(root["artists"]?.jsonObject, ArtistSortField.NAME.apiValue),
+            songs = decodeSort(root["songs"]?.jsonObject, SongSortField.RECOMMENDED.apiValue),
+            albums = decodeSort(root["albums"]?.jsonObject, AlbumSortField.RECOMMENDED.apiValue),
+            artists = decodeSort(root["artists"]?.jsonObject, ArtistSortField.RECOMMENDED.apiValue),
             genres = decodeSort(root["genres"]?.jsonObject, GenreSortField.NAME.apiValue),
         )
     }.getOrNull()
