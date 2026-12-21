@@ -956,6 +956,62 @@ test.describe.serial("Queue Management", () => {
     });
   });
 
+  async function dragQueueRow(page: Page, from: Locator, to: Locator) {
+    await from.hover();
+    const handle = from.getByRole("button", { name: /^Reorder / });
+    const handleBox = await handle.boundingBox();
+    const targetBox = await to.boundingBox();
+    if (!handleBox || !targetBox) throw new Error("queue rows not laid out");
+
+    const startY = handleBox.y + handleBox.height / 2;
+    await page.mouse.move(handleBox.x + handleBox.width / 2, startY);
+    await page.mouse.down();
+    // Move in steps so pointermove fires like a real drag.
+    const targetY = targetBox.y + targetBox.height / 2;
+    await page.mouse.move(handleBox.x + handleBox.width / 2, targetY, {
+      steps: 8,
+    });
+    await expect(page.getByTestId("reorder-drop-line")).toBeVisible();
+    const moved = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === "/api/queue/move" && response.ok(),
+    );
+    await page.mouse.up();
+    await moved;
+  }
+
+  for (const moveCurrent of [false, true]) {
+    test(
+      moveCurrent
+        ? "drag the first playing song forward without history"
+        : "drag a song before the first playing song without history",
+      async ({ authenticatedPage: page }) => {
+        await playFirstSong(page);
+        await waitForPlayerReady(page);
+        await pausePlayback(page);
+        const panel = await openQueuePanel(page);
+        const current = panel.locator(
+          '[data-current="true"][data-queue-position]',
+        );
+        const second = panel.locator('[data-queue-position="1"]');
+        const played = panel.getByRole("button", { name: /^Played \(/ });
+        await expect(played).toHaveCount(0);
+        await expect(current).toHaveAttribute("data-queue-position", "0");
+        await dragQueueRow(
+          page,
+          moveCurrent ? current : second,
+          moveCurrent ? second : current,
+        );
+        await expect(current).toHaveAttribute("data-queue-position", "1");
+        await expect(current).toContainText("First Song");
+        await played.click();
+        await expect(panel.locator('[data-queue-position="0"]')).toContainText(
+          "Second Song",
+        );
+      },
+    );
+  }
+
   test("dragging a queue row by its handle reorders the queue", async ({
     authenticatedPage: page,
   }) => {
@@ -968,27 +1024,7 @@ test.describe.serial("Queue Management", () => {
     await expect(rows).toHaveCount(3);
     const third = rows.filter({ hasText: "Third Song" });
     const second = rows.filter({ hasText: "Second Song" });
-    await third.hover();
-    const handle = third.getByRole("button", { name: "Reorder Third Song" });
-    const handleBox = await handle.boundingBox();
-    const secondBox = await second.boundingBox();
-    if (!handleBox || !secondBox) throw new Error("queue rows not laid out");
-
-    const startY = handleBox.y + handleBox.height / 2;
-    await page.mouse.move(handleBox.x + handleBox.width / 2, startY);
-    await page.mouse.down();
-    // Move in steps so pointermove fires like a real drag.
-    const targetY = secondBox.y + secondBox.height / 2;
-    await page.mouse.move(handleBox.x + handleBox.width / 2, targetY, {
-      steps: 8,
-    });
-    await expect(page.getByTestId("reorder-drop-line")).toBeVisible();
-    const moved = page.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname === "/api/queue/move" && response.ok(),
-    );
-    await page.mouse.up();
-    await moved;
+    await dragQueueRow(page, third, second);
 
     await expect(queuePanel.locator('[data-queue-position="1"]')).toContainText(
       "Third Song",

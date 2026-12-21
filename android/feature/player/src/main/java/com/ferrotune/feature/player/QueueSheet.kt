@@ -195,9 +195,9 @@ fun QueuePanelHost(
 }
 
 /**
- * How the panel lays the queue out: the playing track sits in the header
- * above the list, and the songs before it fold under the toggle above the
- * list until expanded. Sections start with sticky header items, so list
+ * Only tracks before the playing track fold under Played. The current row
+ * remains a drag source and drop target even with no history.
+ * Sections start with sticky header items, so list
  * indices map to queue positions through [positionOf] / [listIndexOf].
  */
 internal data class QueueListLayout(
@@ -246,18 +246,15 @@ internal fun queueListLayout(
     historyExpanded: Boolean,
 ): QueueListLayout {
     if (currentIndex !in 0 until itemCount) return QueueListLayout(firstShown = 0, itemCount = itemCount)
-    val expanded = historyExpanded && currentIndex > 0
     val headers = buildList {
-        if (expanded) {
-            add(QueueHeaderItem(currentIndex, QueueSection.NOW_PLAYING))
-        }
+        add(QueueHeaderItem(currentIndex, QueueSection.NOW_PLAYING))
         val upNextStart = currentIndex + 1
         if (upNextCount > 0 && upNextStart < itemCount) add(QueueHeaderItem(upNextStart, QueueSection.UP_NEXT))
         val sourceStart = upNextStart + upNextCount
         if (sourceStart < itemCount) add(QueueHeaderItem(sourceStart, QueueSection.SOURCE))
     }
     return QueueListLayout(
-        firstShown = if (expanded) 0 else currentIndex + 1,
+        firstShown = if (historyExpanded) 0 else currentIndex,
         itemCount = itemCount,
         headers = headers,
     )
@@ -442,11 +439,7 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
                         upNextCount = state.upNextCount,
                         onJumpToCurrent = {
                             scope.launch {
-                                val target = if (layout.firstShown > state.currentIndex) {
-                                    0
-                                } else {
-                                    layout.scrollTargetFor((state.currentIndex - 2).coerceAtLeast(0))
-                                }
+                                val target = layout.scrollTargetFor((state.currentIndex - 2).coerceAtLeast(layout.firstShown))
                                 listState.animateScrollToItem(target)
                             }
                         },

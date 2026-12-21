@@ -8,23 +8,22 @@ class QueueListLayoutTest {
     private fun QueueListLayout.sections() = headers.map { it.position to it.section }
 
     @Test
-    fun `folded, the list starts after the playing track with up next and the source list`() {
+    fun `folding history keeps the playing row available for reordering`() {
         val layout = queueListLayout(itemCount = 10, currentIndex = 3, upNextCount = 2, historyExpanded = false)
 
-        assertEquals(4, layout.firstShown)
-        assertEquals(6, layout.entryRows)
-        assertEquals(listOf(4 to QueueSection.UP_NEXT, 6 to QueueSection.SOURCE), layout.sections())
-        // Items: [Up next] 4 5 [Next from] 6 7 8 9
-        assertEquals(4, layout.positionOf(0))
-        assertEquals(4, layout.positionOf(1))
-        assertEquals(5, layout.positionOf(2))
-        assertEquals(6, layout.positionOf(3))
-        assertEquals(6, layout.positionOf(4))
-        assertEquals(9, layout.positionOf(7))
-        assertEquals(1, layout.listIndexOf(4))
-        assertEquals(4, layout.listIndexOf(6))
-        assertEquals(3, layout.headerIndexOf(6))
-        assertEquals(5, layout.headerIndexOf(7))
+        assertEquals(3, layout.firstShown)
+        assertEquals(7, layout.entryRows)
+        assertEquals(
+            listOf(3 to QueueSection.NOW_PLAYING, 4 to QueueSection.UP_NEXT, 6 to QueueSection.SOURCE),
+            layout.sections(),
+        )
+        // Items: [Now playing] 3 [Up next] 4 5 [Next from] 6 7 8 9
+        assertEquals(listOf(3, 3, 4, 4, 5, 6, 6, 7, 8, 9), (0..9).map(layout::positionOf))
+        assertEquals(1, layout.listIndexOf(3))
+        assertEquals(3, layout.listIndexOf(4))
+        assertEquals(6, layout.listIndexOf(6))
+        assertEquals(5, layout.headerIndexOf(6))
+        assertEquals(7, layout.headerIndexOf(7))
     }
 
     @Test
@@ -42,14 +41,22 @@ class QueueListLayoutTest {
     }
 
     @Test
-    fun `nothing to fold at the first song or without a playing track`() {
-        val first = queueListLayout(itemCount = 5, currentIndex = 0, upNextCount = 0, historyExpanded = true)
-        assertEquals(1, first.firstShown)
-        assertEquals(listOf(1 to QueueSection.SOURCE), first.sections())
+    fun `first song is a drag source and target without a Played toggle`() {
+        for (expanded in listOf(false, true)) {
+            val first = queueListLayout(itemCount = 5, currentIndex = 0, upNextCount = 0, historyExpanded = expanded)
+            assertEquals(0, first.firstShown)
+            assertEquals(listOf(0 to QueueSection.NOW_PLAYING, 1 to QueueSection.SOURCE), first.sections())
+            assertEquals(0, first.positionOf(1))
+            assertEquals(1, first.positionOf(3))
+            for (position in 0..4) assertEquals(position, first.positionOf(first.listIndexOf(position)))
+        }
+    }
 
+    @Test
+    fun `last song stays visible and an unknown position has no playing header`() {
         val last = queueListLayout(itemCount = 5, currentIndex = 4, upNextCount = 0, historyExpanded = false)
-        assertEquals(0, last.entryRows)
-        assertEquals(emptyList<Pair<Int, QueueSection>>(), last.sections())
+        assertEquals(1, last.entryRows)
+        assertEquals(listOf(4 to QueueSection.NOW_PLAYING), last.sections())
 
         val unknown = queueListLayout(itemCount = 5, currentIndex = -1, upNextCount = 0, historyExpanded = false)
         assertEquals(0, unknown.firstShown)

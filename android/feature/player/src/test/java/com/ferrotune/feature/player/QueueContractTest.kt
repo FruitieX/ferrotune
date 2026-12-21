@@ -22,9 +22,9 @@ class QueueContractTest {
         for (row in cases.getValue("history")) {
             val current = row.getValue("current")
             val layout = queueListLayout(current + 1, current, 0, true)
-            if (current > 0) assertEquals(0, layout.firstShown)
+            assertEquals(0, layout.firstShown)
             assertEquals(row.getValue("start"), current - row.getValue("played").coerceAtMost(current))
-            if (current > 0) assertEquals(current, layout.positionOf(layout.listIndexOf(current)))
+            assertEquals(current, layout.positionOf(layout.listIndexOf(current)))
         }
     }
 
