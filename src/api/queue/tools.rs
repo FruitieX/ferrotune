@@ -63,6 +63,9 @@ pub struct QueueMatch {
     pub title: String,
     pub artist: String,
     pub album: Option<String>,
+    pub cover_art: Option<String>,
+    #[ts(type = "number | null")]
+    pub duration: Option<i64>,
 }
 
 #[derive(Serialize, TS)]
@@ -105,6 +108,7 @@ pub async fn tools(
         if order.up_next.contains(&position) {
             result.up_next_seconds += song.duration;
         }
+        let duration = song.duration;
         let Some(song) = &song.labels else { continue };
         let text = format!(
             "{} {} {}",
@@ -120,6 +124,8 @@ pub async fn tools(
                     title: song.title.clone(),
                     artist: song.artist.clone(),
                     album: song.album.clone(),
+                    cover_art: Some(id.clone()),
+                    duration: Some(duration),
                 });
             }
             result.match_count += 1;

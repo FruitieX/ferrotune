@@ -25,6 +25,7 @@ class QueueSearchTest {
 
     @Test fun inlineSearchFocusesPagesAndPlaysByQueuePosition() {
         val query = mutableStateOf("")
+        var revealed = -1
         var played = -1
         var closed = false
         compose.setContent {
@@ -40,6 +41,9 @@ class QueueSearchTest {
                                 }
                                 QueueToolsResponse(0, 0, 26, matches)
                             },
+                            currentIndex = 0,
+                            isPlaying = false,
+                            onReveal = { revealed = it },
                             onPlay = { played = it },
                         )
                     }
@@ -56,7 +60,15 @@ class QueueSearchTest {
         compose.waitForIdle()
         compose.onNode(hasScrollAction() and !hasSetTextAction()).performScrollToIndex(25)
         awaitMatch("Song 25")
+        compose.onNodeWithText("#126").assertExists()
         compose.onNodeWithText("Song 25").performClick()
+        compose.runOnIdle {
+            assertEquals(125, revealed)
+            assertEquals(-1, played)
+            revealed = -1
+        }
+        compose.onNodeWithContentDescription("Play Song 25").performClick()
+        compose.runOnIdle { assertEquals(-1, revealed) }
         compose.onNodeWithContentDescription("Clear filter").performClick()
         compose.onNodeWithText("Song 25").assertDoesNotExist()
         compose.onNodeWithContentDescription("Close queue search").performClick()

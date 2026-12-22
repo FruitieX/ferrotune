@@ -12,4 +12,6 @@ data class QueueMatch(
     val title: String,
     val artist: String,
     val album: String? = null,
+    val coverArt: String? = null,
+    val duration: Long? = null,
 )

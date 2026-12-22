@@ -51,6 +51,8 @@ HTTP 200
 [Asserts]
 jsonpath "$.matchCount" >= 2
 jsonpath "$.matches[0].title" contains "FLAC"
+jsonpath "$.matches[0].coverArt" isString
+jsonpath "$.matches[0].duration" > 0
 
 POST {{base_url}}/api/queue/playlist
 Authorization: Basic {{auth_basic}}

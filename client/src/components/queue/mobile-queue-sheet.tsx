@@ -411,7 +411,12 @@ export function MobileQueueSheet() {
                 Queue
               </h2>
               <div className="flex min-w-0 flex-1 items-center gap-1">
-                <QueueTools onJump={handleJumpToNowPlaying} />
+                <QueueTools
+                  onJump={handleJumpToNowPlaying}
+                  onReveal={(position) =>
+                    queueDisplayRef.current?.revealPosition(position)
+                  }
+                />
                 <Button
                   variant="ghost"
                   size="icon"

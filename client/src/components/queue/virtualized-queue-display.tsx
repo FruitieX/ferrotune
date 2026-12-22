@@ -21,7 +21,11 @@ import {
   Infinity as InfinityIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { queueHistory, queueRow } from "@/lib/queue/queue-history";
+import {
+  queueHistory,
+  queueRow,
+  queueRowIndex,
+} from "@/lib/queue/queue-history";
 import { queueDropLabel } from "@/lib/queue/queue-move";
 import { hapticTap } from "@/lib/utils/haptic";
 import {
@@ -508,6 +512,7 @@ interface VirtualizedQueueDisplayProps {
 
 /** Handle exposed by VirtualizedQueueDisplay for imperative control */
 export interface VirtualizedQueueDisplayHandle {
+  revealPosition: (position: number) => void;
   scrollToNowPlaying: (behavior?: "auto" | "smooth") => void;
   stopScrollInertia: () => void;
 }
@@ -673,10 +678,24 @@ export const VirtualizedQueueDisplay = forwardRef<
   const firstVisible = virtualItems[0]?.index ?? 0;
   const lastVisible = virtualItems[virtualItems.length - 1]?.index ?? 0;
 
+  const [reveal, setReveal] = useState<{ position: number } | null>(null);
+  const targetRow = reveal ? queueRowIndex(reveal.position, history) : null;
+  useLayoutEffect(() => {
+    if (targetRow === null) return;
+    virtualizer.scrollToIndex(targetRow, { align: "center" });
+    const timer = setTimeout(() => setReveal(null), 2200);
+    return () => clearTimeout(timer);
+  }, [reveal, targetRow, virtualizer]);
+
   // Expose imperative handle
   useImperativeHandle(
     ref,
     () => ({
+      revealPosition: (position: number) => {
+        if (position < 0 || position >= totalCount) return;
+        if (position < currentIndex) setHistoryExpanded(true);
+        setReveal({ position });
+      },
       scrollToNowPlaying: (behavior: "auto" | "smooth" = "smooth") => {
         if (totalCount === 0) return;
         virtualizer.scrollToIndex(0, { align: "start", behavior });
@@ -689,7 +708,7 @@ export const VirtualizedQueueDisplay = forwardRef<
         element.scrollTo({ top: element.scrollTop, behavior: "auto" });
       },
     }),
-    [totalCount, virtualizer],
+    [totalCount, currentIndex, virtualizer],
   );
 
   // When a new queue starts (detected by instanceId changing), reset state
@@ -1065,7 +1084,11 @@ export const VirtualizedQueueDisplay = forwardRef<
             return (
               <div
                 key={itemKey}
-                className="absolute left-0 right-0 px-2"
+                className={cn(
+                  "absolute left-0 right-0 px-2",
+                  reveal?.position === position && "rounded-lg bg-primary/20",
+                )}
+                data-revealed={reveal?.position === position || undefined}
                 style={style}
               >
                 {section && (

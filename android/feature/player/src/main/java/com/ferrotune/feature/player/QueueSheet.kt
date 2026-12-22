@@ -6,6 +6,8 @@ import com.ferrotune.core.designsystem.components.ListReorderState
 import com.ferrotune.core.designsystem.components.ReorderPreview
 import com.ferrotune.core.designsystem.components.reorderAutoScrollSpeed
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.paging.LoadState
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.animation.AnimatedVisibility
@@ -155,7 +157,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 
-private val QueueRowHeight = 60.dp
+internal val QueueRowHeight = 60.dp
 private val QueueRowGap = 0.dp
 
 /** Opens the app-wide queue panel; provided by the app shell via [LocalQueuePanel]. */
@@ -376,11 +378,21 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
     var search by remember(searchSession) { mutableStateOf<String?>(null) }
     BackHandler { if (search != null) search = null else close() }
 
-    // Expanding the songs before the playing track shows the last few of them.
-    LaunchedEffect(historyExpanded) {
-        if (historyExpanded) {
-            listState.scrollToItem(currentLayout.scrollTargetFor((state.currentIndex - 3).coerceAtLeast(0)))
+    var revealed by remember(searchSession) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(revealed) {
+        if (revealed != null) {
+            delay(2200)
+            revealed = null
         }
+    }
+
+    fun reveal(position: Int) {
+        if (position !in 0 until entries.itemCount) return
+        if (position < state.currentIndex) historyExpanded = true
+        val target = queueListLayout(entries.itemCount, state.currentIndex, state.upNextCount, historyExpanded)
+        listState.requestScrollToItem(target.scrollTargetFor(position))
+        revealed = position
+        search = null
     }
 
     CompositionLocalProvider(
@@ -415,6 +427,9 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
                                 QueueSearchResults(
                                     query = query.trim(),
                                     load = { text, offset -> viewModel.tools(searchSession, text, offset) },
+                                    currentIndex = state.currentIndex,
+                                    isPlaying = state.isPlaying,
+                                    onReveal = ::reveal,
                                     onPlay = { position ->
                                         viewModel.jumpTo(position)
                                         search = null
@@ -523,7 +538,12 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
                                 label = "Played",
                                 detail = formatCount(state.currentIndex, "song"),
                                 expanded = historyExpanded,
-                                onToggle = { historyExpanded = !historyExpanded },
+                                onToggle = {
+                                    historyExpanded = !historyExpanded
+                                    val target = if (historyExpanded) (state.currentIndex - 3).coerceAtLeast(0) else state.currentIndex
+                                    val next = queueListLayout(entries.itemCount, state.currentIndex, state.upNextCount, historyExpanded)
+                                    listState.requestScrollToItem(next.scrollTargetFor(target))
+                                },
                             )
                         }
                         val entryRow: @Composable LazyItemScope.(Int) -> Unit = { index ->
@@ -543,6 +563,7 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
                                     reorderState = reorder,
                                     preview = preview,
                                     queueSize = entries.itemCount,
+                                    highlighted = revealed == index,
                                     isPlayed = index in historyStart until state.currentIndex,
                                     upNextGroup = upNextGroupAt(
                                         index,
@@ -1024,6 +1045,7 @@ internal fun QueueRow(
     isPlaying: Boolean,
     downloaded: Boolean = false,
     isPlayed: Boolean = false,
+    highlighted: Boolean = false,
     upNextGroup: UpNextGroup? = null,
     targetIndexAtPointer: ((Float) -> Int?)? = null,
     onPlay: () -> Unit,
@@ -1078,12 +1100,6 @@ internal fun QueueRow(
     var handleCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var rowCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val song = entry.song
-    val hint = rememberPlayHintState()
-    val haptics = LocalHapticFeedback.current
-    val playNow: () -> Unit = {
-        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-        onPlay()
-    }
     AnimatedVisibility(
         visible = !removing,
         enter = fadeIn(tween(110)),
@@ -1095,7 +1111,7 @@ internal fun QueueRow(
                 translationY = translation
                 alpha = when {
                     held -> 0f
-                    isPlayed -> 0.55f
+                    isPlayed && !highlighted -> 0.55f
                     else -> 1f
                 }
             },
@@ -1151,6 +1167,7 @@ internal fun QueueRow(
                 .background(
                     when {
                         floating -> colors.surfaceContainerHigh
+                        highlighted -> colors.primary.copy(alpha = 0.22f)
                         isCurrent -> colors.primary.copy(alpha = 0.1f)
                         inUpNext -> upNextTint
                         swiping -> colors.background
@@ -1162,66 +1179,19 @@ internal fun QueueRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // Keep the handle outside the clickable content so its long press
-            // cannot also open the song menu. Like song rows (TrackRow), only the
-            // cover column or a double tap jumps; a single tap elsewhere hints at
-            // the cover, so a stray tap doesn't skip the playing song.
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxSize()
-                    .combinedClickable(onClick = hint::show, onLongClick = onLongPress, onDoubleClick = playNow),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .playZone(hint, onPlay = playNow, onLongClick = onLongPress)
-                        .padding(start = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    if (isCurrent) {
-                        NowPlayingBars(isAnimating = isPlaying, modifier = Modifier.width(20.dp))
-                    }
-                    Box(modifier = Modifier.size(40.dp)) {
-                        CoverArt(
-                            model = coverModel(song.coverArtData, song.coverArt, CoverSize.SMALL),
-                            contentDescription = null,
-                            seed = song.album ?: song.title,
-                            shape = RoundedCornerShape(4.dp),
-                            modifier = Modifier.size(40.dp),
-                        )
-                        PlayHintOverlay(hint, shape = RoundedCornerShape(4.dp))
-                    }
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = song.title,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
-                        color = if (isCurrent) colors.primary else colors.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = listOfNotNull(song.artist, song.album).joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (downloaded) {
-                    Icon(Icons.Filled.DownloadDone, "Available offline", Modifier.size(16.dp), tint = colors.primary)
-                }
-                Text(
-                    text = formatClockDuration(song.duration * 1000),
-                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                    color = colors.onSurfaceVariant,
-                )
-            }
+            QueueTrackContent(
+                title = song.title,
+                artist = song.artist,
+                album = song.album,
+                cover = coverModel(song.coverArtData, song.coverArt, CoverSize.SMALL),
+                durationSeconds = song.duration,
+                isCurrent = isCurrent,
+                isPlaying = isPlaying,
+                downloaded = downloaded,
+                onPlay = onPlay,
+                onLongPress = onLongPress,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+            )
             Icon(
                 imageVector = Icons.Filled.DragHandle,
                 contentDescription = "Reorder ${song.title}",
@@ -1348,3 +1318,90 @@ private fun Modifier.swipeToRemove(offset: MutableFloatState, onRemove: () -> Un
             }
         }
     }
+
+/** Shared song content. Search rows reveal the entry, regular rows hint at the play target. */
+@Composable
+internal fun QueueTrackContent(
+    title: String,
+    artist: String?,
+    album: String?,
+    cover: Any?,
+    durationSeconds: Long?,
+    isCurrent: Boolean,
+    isPlaying: Boolean,
+    onPlay: () -> Unit,
+    modifier: Modifier = Modifier,
+    downloaded: Boolean = false,
+    onLongPress: (() -> Unit)? = null,
+    onReveal: (() -> Unit)? = null,
+    queueNumber: Int? = null,
+) {
+    val colors = MaterialTheme.colorScheme
+    val hint = rememberPlayHintState()
+    val haptics = LocalHapticFeedback.current
+    val playNow: () -> Unit = {
+        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+        onPlay()
+    }
+    Row(
+        modifier = modifier.combinedClickable(
+            onClick = onReveal ?: hint::show,
+            onClickLabel = if (onReveal != null) "Show in queue" else null,
+            onLongClick = onLongPress,
+            onDoubleClick = if (onReveal == null) playNow else null,
+        ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxHeight()
+                .playZone(hint, onPlay = playNow, onLongClick = onLongPress)
+                .semantics { if (onReveal != null) contentDescription = "Play $title" }
+                .padding(start = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (isCurrent) {
+                NowPlayingBars(isAnimating = isPlaying, modifier = Modifier.width(20.dp))
+            }
+            Box(modifier = Modifier.size(40.dp)) {
+                CoverArt(
+                    model = cover,
+                    contentDescription = null,
+                    seed = album ?: title,
+                    shape = RoundedCornerShape(4.dp),
+                    modifier = Modifier.size(40.dp),
+                )
+                PlayHintOverlay(hint, shape = RoundedCornerShape(4.dp))
+            }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = if (isCurrent) colors.primary else colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = listOfNotNull(artist, album).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (downloaded) {
+            Icon(Icons.Filled.DownloadDone, "Available offline", Modifier.size(16.dp), tint = colors.primary)
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            val label = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
+            if (queueNumber != null) Text("#$queueNumber", style = label, color = colors.onSurfaceVariant)
+            if (durationSeconds != null) {
+                Text(formatClockDuration(durationSeconds * 1000), style = label, color = colors.onSurfaceVariant)
+            }
+        }
+    }
+}

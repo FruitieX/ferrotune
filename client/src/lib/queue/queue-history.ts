@@ -22,3 +22,13 @@ export function queueRow(row: number, layout: ReturnType<typeof queueHistory>) {
   const position = row - 2 + layout.hidden;
   return position < layout.current ? position : position + 1;
 }
+
+/** Find a visible entry in the virtual list after expanding history if needed. */
+export function queueRowIndex(
+  position: number,
+  layout: ReturnType<typeof queueHistory>,
+) {
+  if (position === layout.current) return 0;
+  if (position < layout.current) return position + 2;
+  return position + layout.headerCount - layout.hidden;
+}

@@ -8,7 +8,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.PlayArrow
+import com.ferrotune.core.actions.CoverSize
+import com.ferrotune.core.actions.coverModel
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.paging.LoadState
@@ -109,6 +110,9 @@ internal fun QueueSearchBar(query: String, onChange: (String) -> Unit, onClose: 
 internal fun QueueSearchResults(
     query: String,
     load: suspend (String, Int) -> QueueToolsResponse,
+    currentIndex: Int,
+    isPlaying: Boolean,
+    onReveal: (Int) -> Unit,
     onPlay: (Int) -> Unit,
 ) {
     val pager = remember(query) {
@@ -124,26 +128,23 @@ internal fun QueueSearchResults(
         }
     }
     val matches = pager.flow.collectAsLazyPagingItems()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 8.dp, end = 16.dp)) {
         items(matches.itemCount) { index ->
             val match = matches[index] ?: return@items
-            Row(
-                Modifier.fillMaxWidth().clickable { onPlay(match.position.toInt()) }.padding(vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Default.PlayArrow, "Play")
-                Text("${match.position + 1}", Modifier.padding(horizontal = 8.dp))
-                Column {
-                    Text(match.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        listOfNotNull(match.artist, match.album).joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
+            val position = match.position.toInt()
+            QueueTrackContent(
+                title = match.title,
+                artist = match.artist,
+                album = match.album,
+                cover = coverModel(null, match.coverArt, CoverSize.SMALL),
+                durationSeconds = match.duration,
+                queueNumber = position + 1,
+                isCurrent = position == currentIndex,
+                isPlaying = isPlaying,
+                onReveal = { onReveal(position) },
+                onPlay = { onPlay(position) },
+                modifier = Modifier.fillMaxWidth().height(QueueRowHeight),
+            )
         }
         item {
             when {

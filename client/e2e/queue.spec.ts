@@ -19,7 +19,11 @@ import { openQueuePanel } from "./queue-helpers";
 import type { Locator, Page } from "@playwright/test";
 import cases from "../../tests/fixtures/queue/layout.json";
 import { formatQueueDuration } from "../src/lib/utils/format";
-import { queueHistory, queueRow } from "../src/lib/queue/queue-history";
+import {
+  queueHistory,
+  queueRow,
+  queueRowIndex,
+} from "../src/lib/queue/queue-history";
 import { queueDropLabel, queueMoveResult } from "../src/lib/queue/queue-move";
 
 test("whole-library duration uses days and drops seconds", () => {
@@ -40,6 +44,10 @@ test("shared queue history and drop positions", () => {
         { length: current + 3 - layout.hidden + layout.headerCount },
         (_, i) => queueRow(i, layout),
       );
+      rows.forEach((position, index) => {
+        if (typeof position === "number")
+          expect(queueRowIndex(position, layout)).toBe(index);
+      });
       expect(rows).toEqual([
         current,
         ...(current ? ["history"] : []),
@@ -311,6 +319,56 @@ test.describe.serial("Queue Management", () => {
     await expect(row(42)).toHaveCount(0);
   });
 
+  test("search reveals the exact occurrence in Played and later pages without starting playback", async ({
+    authenticatedPage: page,
+  }) => {
+    await page.route("**/api/queue/start", async (route) => {
+      const body = route.request().postDataJSON();
+      await route.continue({
+        postData: JSON.stringify({
+          ...body,
+          songIds: Array(120).fill(body.startSongId),
+          startIndex: 40,
+        }),
+      });
+    });
+    await playFilteredFlacTrack(page);
+    await pausePlayback(page);
+    const panel = await openQueuePanel(page);
+    const dialog = page.getByRole("dialog", { name: "Search queue" });
+    for (const position of [2, 77]) {
+      await panel.getByRole("button", { name: "Search queue" }).click();
+      await dialog.getByRole("textbox").fill("flac");
+      for (let next = 25; next <= position; next += 25) {
+        await dialog.getByRole("button", { name: "Next", exact: true }).click();
+      }
+      const show = dialog.getByRole("button", {
+        name: `Show FLAC Track One at position ${position + 1} in queue`,
+      });
+      await show.click();
+      await expect(dialog).toBeHidden();
+      await expect(
+        panel.locator(`[data-queue-position="${position}"]`),
+      ).toBeInViewport();
+
+      await expect(
+        page
+          .getByTestId("player-bar")
+          .getByRole("button", { name: "Play", exact: true }),
+      ).toBeVisible();
+      await panel.locator('[data-media-list="rows"]').evaluate((list) => {
+        list.scrollTop = 0;
+      });
+      await expect(panel.locator('[data-queue-position="40"]')).toHaveAttribute(
+        "data-current",
+        "true",
+      );
+      await expect(
+        panel.getByRole("button", { name: "Played (40)" }),
+      ).toHaveAttribute("aria-expanded", "true");
+    }
+  });
+
   test("queue tools search the whole list and save from the current track", async ({
     authenticatedPage: page,
   }) => {
@@ -324,7 +382,9 @@ test.describe.serial("Queue Management", () => {
     await dialog.getByRole("textbox").fill("no such result");
     await expect(dialog.getByText("No matching tracks")).toBeVisible();
     await dialog.getByRole("textbox").fill("track two");
-    await dialog.getByRole("button", { name: /FLAC Track Two/ }).click();
+    await dialog
+      .getByRole("button", { name: /^Play FLAC Track Two at position/ })
+      .click();
     await expect(page.getByTestId("player-bar")).toContainText(
       "FLAC Track Two",
     );
@@ -951,7 +1011,7 @@ test.describe.serial("Queue Management", () => {
       const search = page.getByRole("dialog", { name: "Search queue" });
       await search.getByRole("textbox").fill("third");
       await expect(
-        search.getByRole("button", { name: /Third Song/ }),
+        search.getByRole("button", { name: /^Show Third Song/ }),
       ).toBeInViewport();
     });
   });

@@ -1,3 +1,4 @@
+import { CoverImage } from "@/components/shared/cover-image";
 import { QueueOptionsMenu } from "./queue-options-menu";
 import { useState } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
@@ -26,7 +27,7 @@ import {
   serverQueueStateAtom,
   type ServerQueueState,
 } from "@/lib/store/server-queue";
-import { formatQueueDuration } from "@/lib/utils/format";
+import { formatDuration, formatQueueDuration } from "@/lib/utils/format";
 
 type Props = { session: string; queue: ServerQueueState };
 
@@ -86,7 +87,12 @@ function QueueTime(props: Props) {
   );
 }
 
-function QueueSearch(props: Props & { close: () => void }) {
+type QueueNavigation = {
+  onJump: () => void;
+  onReveal: (position: number) => void;
+};
+
+function QueueSearch(props: Props & QueueNavigation & { close: () => void }) {
   const [input, setInput] = useState("");
   const [offset, setOffset] = useState(0);
   const query = useDebounce(input.trim(), 250);
@@ -102,7 +108,7 @@ function QueueSearch(props: Props & { close: () => void }) {
       <DialogTitle>Search queue</DialogTitle>
       <DialogDescription>
         Search all {props.queue.totalCount} tracks by title, artist or album.
-        Choose a result to play it.
+        Select a row to show it in the queue, or its cover to play.
       </DialogDescription>
       <Input
         aria-label="Search queue"
@@ -126,25 +132,69 @@ function QueueSearch(props: Props & { close: () => void }) {
           <>
             <div key={offset} className="max-h-[42dvh] overflow-y-auto">
               {data.matches.map((match) => (
-                <button
+                <div
                   key={match.position}
-                  className="flex w-full items-center gap-3 p-2 text-left hover:bg-muted focus-visible:bg-muted rounded-md"
-                  onClick={() => {
-                    props.close();
-                    void play(match.position);
-                  }}
+                  className="flex items-center gap-2 rounded-lg px-2 hover:bg-muted/50 focus-within:bg-muted/50"
                 >
-                  <Play className="size-4 shrink-0" />
-                  <span className="tabular-nums text-muted-foreground">
-                    {match.position + 1}
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block truncate">{match.title}</span>
-                    <span className="block truncate text-xs text-muted-foreground">
-                      {[match.artist, match.album].filter(Boolean).join(" · ")}
+                  <button
+                    type="button"
+                    className="group/cover relative shrink-0 rounded focus-visible:ring-2 focus-visible:ring-primary"
+                    aria-label={`Play ${match.title} at position ${match.position + 1}`}
+                    onClick={() => {
+                      props.close();
+                      void play(match.position);
+                    }}
+                  >
+                    <CoverImage
+                      src={
+                        match.coverArt
+                          ? getClient()?.getCoverArtUrl(match.coverArt, "small")
+                          : undefined
+                      }
+                      colorSeed={match.album ?? match.title}
+                      alt=""
+                      type="song"
+                      size="sm"
+                    />
+                    <span className="absolute inset-0 flex items-center justify-center rounded bg-black/40 opacity-0 transition-opacity group-hover/cover:opacity-100 group-focus-visible/cover:opacity-100 group-active/cover:opacity-100">
+                      <Play className="size-4 text-white" />
                     </span>
-                  </span>
-                </button>
+                  </button>
+                  <button
+                    type="button"
+                    className="flex min-w-0 flex-1 items-center gap-2 py-2 text-left rounded focus-visible:ring-2 focus-visible:ring-primary"
+                    aria-label={`Show ${match.title} at position ${match.position + 1} in queue`}
+                    onClick={() => {
+                      props.close();
+                      props.onReveal(match.position);
+                    }}
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span
+                        className={
+                          match.position === props.queue.currentIndex
+                            ? "block truncate text-sm font-medium text-primary"
+                            : "block truncate text-sm font-medium"
+                        }
+                      >
+                        {match.title}
+                      </span>
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {[match.artist, match.album]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    </span>
+                    <span className="text-right text-xs tabular-nums text-muted-foreground">
+                      #{match.position + 1}
+                      {match.duration != null && (
+                        <span className="block">
+                          {formatDuration(match.duration)}
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                </div>
               ))}
             </div>
             <div className="flex items-center justify-between text-xs">
@@ -255,13 +305,14 @@ function SaveQueue({ queue, session, close }: Props & { close: () => void }) {
   );
 }
 
-export function QueueTools({ onJump }: { onJump: () => void }) {
+export function QueueTools({ onJump, onReveal }: QueueNavigation) {
   const session = useAtomValue(effectiveSessionIdAtom);
   const queue = useAtomValue(serverQueueStateAtom);
   if (!session || !queue?.totalCount) return <QueueOptionsMenu />;
   return (
     <Tools
       onJump={onJump}
+      onReveal={onReveal}
       key={session + queue.source.instanceId}
       session={session}
       queue={queue}
@@ -269,7 +320,7 @@ export function QueueTools({ onJump }: { onJump: () => void }) {
   );
 }
 
-function Tools(props: Props & { onJump: () => void }) {
+function Tools(props: Props & QueueNavigation) {
   const [mode, setMode] = useState<"search" | "save" | null>(null);
   const close = () => setMode(null);
   return (
