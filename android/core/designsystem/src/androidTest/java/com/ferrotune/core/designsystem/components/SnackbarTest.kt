@@ -3,7 +3,7 @@ package com.ferrotune.core.designsystem.components
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -34,15 +34,15 @@ class SnackbarTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun undoSnackbarStaysCenteredWithFeedbackButtonClearance() {
+    fun longUndoSnackbarUsesAvailableWidthWithEqualMargins() {
         val host = SnackbarHostState()
         compose.setContent {
             FerrotuneTheme(darkTheme = true) {
-                Box(Modifier.fillMaxSize().background(Color.White).testTag("screen")) {
-                    FerrotuneSnackbarHost(host, Modifier.align(Alignment.Center), horizontalInset = 60.dp)
+                Box(Modifier.size(320.dp).background(Color.White).testTag("screen")) {
+                    FerrotuneSnackbarHost(host, Modifier.align(Alignment.Center))
                 }
                 LaunchedEffect(Unit) {
-                    host.showSnackbar("Queue replaced", "Undo", duration = SnackbarDuration.Indefinite)
+                    host.showSnackbar("Removed a song from the queue", "Undo", duration = SnackbarDuration.Indefinite)
                 }
             }
         }
@@ -53,7 +53,7 @@ class SnackbarTest {
         val left = bar.first()
         val right = image.width - 1 - bar.last()
         assertEquals(left.toFloat(), right.toFloat(), 1f)
-        assertTrue(right >= with(compose.density) { 60.dp.roundToPx() } - 1)
+        assertEquals(with(compose.density) { 12.dp.toPx() }, right.toFloat(), 1f)
     }
 
     @Test
