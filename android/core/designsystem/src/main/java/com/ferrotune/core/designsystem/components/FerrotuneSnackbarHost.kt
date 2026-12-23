@@ -20,11 +20,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun FerrotuneSnackbarHost(hostState: SnackbarHostState, modifier: Modifier = Modifier) {
-    SnackbarHost(hostState, modifier) { data ->
+fun FerrotuneSnackbarHost(
+    hostState: SnackbarHostState,
+    modifier: Modifier = Modifier,
+    horizontalInset: Dp = 0.dp,
+) {
+    SnackbarHost(hostState, modifier.padding(horizontal = horizontalInset)) { data ->
         // Each message gets fresh swipe state, even when replacing one mid-gesture.
         key(data) {
             SwipeToDismissBox(

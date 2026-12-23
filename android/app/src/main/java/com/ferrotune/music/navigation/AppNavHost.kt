@@ -515,10 +515,10 @@ private fun FerrotuneAppContent(
         val overlayOpen = queuePanel.isOpen || nowPlayingOpen
         FerrotuneSnackbarHost(
             hostState = snackbarHostState,
+            // Keep the feedback button clear without shifting the snackbar off center.
+            horizontalInset = if (overlayOpen) 12.dp else 60.dp,
             modifier = Modifier.align(Alignment.BottomCenter)
                 .padding(
-                    start = 12.dp,
-                    end = if (overlayOpen) 12.dp else 60.dp, // Keep the feedback button clear.
                     bottom = when {
                         overlayOpen -> 48.dp
                         showChrome -> 164.dp

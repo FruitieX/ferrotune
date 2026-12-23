@@ -1,11 +1,16 @@
 package com.ferrotune.core.designsystem.components
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
@@ -18,6 +23,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.unit.dp
 import com.ferrotune.core.designsystem.theme.FerrotuneTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -26,6 +32,29 @@ import org.junit.Test
 
 class SnackbarTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun undoSnackbarStaysCenteredWithFeedbackButtonClearance() {
+        val host = SnackbarHostState()
+        compose.setContent {
+            FerrotuneTheme(darkTheme = true) {
+                Box(Modifier.fillMaxSize().background(Color.White).testTag("screen")) {
+                    FerrotuneSnackbarHost(host, Modifier.align(Alignment.Center), horizontalInset = 60.dp)
+                }
+                LaunchedEffect(Unit) {
+                    host.showSnackbar("Queue replaced", "Undo", duration = SnackbarDuration.Indefinite)
+                }
+            }
+        }
+        compose.waitForIdle()
+        // Measure the visible surface, excluding the host's layout padding.
+        val image = compose.onNodeWithTag("screen").captureToImage().toPixelMap()
+        val bar = (0 until image.width).filter { image[it, image.height / 2].luminance() < 0.2f }
+        val left = bar.first()
+        val right = image.width - 1 - bar.last()
+        assertEquals(left.toFloat(), right.toFloat(), 1f)
+        assertTrue(right >= with(compose.density) { 60.dp.roundToPx() } - 1)
+    }
 
     @Test
     fun swipesAndCloseDismissWithoutUndoingAndNextMessageStillWorks() {
