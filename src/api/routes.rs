@@ -8,11 +8,13 @@ use super::{
     starring, stats, tagger, tagger_session, tags, testing, users, waveform,
 };
 
-use crate::api::AppState;
+use crate::api::{auth::FerrotuneAuthenticatedUser, users::require_admin, AppState};
+use crate::error::FerrotuneApiResult;
 use axum::{
-    extract::DefaultBodyLimit,
+    extract::{DefaultBodyLimit, Request},
     http::StatusCode,
-    response::{IntoResponse, Json},
+    middleware::Next,
+    response::{IntoResponse, Json, Response},
     routing::{delete, get, patch, post},
     Router,
 };
@@ -410,7 +412,18 @@ pub fn create_router(state: Arc<AppState>) -> Router {
             "/smart-playlists/{id}/materialize",
             post(smart_playlists::materialize_smart_playlist),
         )
-        // Tagger endpoints
+        // Rescanning a song only refreshes the database, so it isn't admin-only
+        .route("/tagger/rescan", post(tagger::rescan_files))
+        .merge(tagger_routes(state.clone()))
+        // Apply larger body limit to allow large payloads like cover art data in preferences
+        .layer(DefaultBodyLimit::max(500 * 1024 * 1024))
+        .with_state(state)
+}
+
+/// The tagger stages uploads and changes library files, so all of it is for
+/// admins, like deleting files.
+fn tagger_routes(state: Arc<AppState>) -> Router<Arc<AppState>> {
+    Router::new()
         .route("/tagger/upload", post(tagger::upload_files))
         .route("/tagger/staged", get(tagger::list_staged_files))
         .route("/tagger/orphaned", get(tagger::discover_orphaned_files))
@@ -429,7 +442,6 @@ pub fn create_router(state: Arc<AppState>) -> Router {
             get(tagger::batch_get_tags).patch(tagger::batch_update_tags),
         )
         .route("/tagger/save", post(tagger::save_staged_files))
-        .route("/tagger/rescan", post(tagger::rescan_files))
         .route("/tagger/rename", post(tagger::rename_files))
         .route(
             "/tagger/check-conflicts",
@@ -502,9 +514,16 @@ pub fn create_router(state: Arc<AppState>) -> Router {
             "/tagger/scripts/{id}",
             delete(tagger_session::delete_script),
         )
-        // Apply larger body limit to allow large payloads like cover art data in preferences
-        .layer(DefaultBodyLimit::max(500 * 1024 * 1024))
-        .with_state(state)
+        .route_layer(axum::middleware::from_fn_with_state(state, admin_only))
+}
+
+async fn admin_only(
+    user: FerrotuneAuthenticatedUser,
+    request: Request,
+    next: Next,
+) -> FerrotuneApiResult<Response> {
+    require_admin(&user)?;
+    Ok(next.run(request).await)
 }
 
 /// Health check response.

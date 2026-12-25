@@ -663,39 +663,7 @@ async fn save_single_track(
                 .unwrap_or_else(|_| song.file_path.clone());
 
             if new_rel_path != current_rel_path {
-                let new_path = folder.join(&new_rel_path);
-
-                // Security check: ensure new path is still within the music folder.
-                match new_path.canonicalize().or_else(|_| {
-                    new_path
-                        .parent()
-                        .map(|parent| parent.join(new_path.file_name().unwrap_or_default()))
-                        .ok_or(std::io::Error::new(
-                            std::io::ErrorKind::NotFound,
-                            "No parent",
-                        ))
-                }) {
-                    Ok(canonical) => {
-                        if !canonical.starts_with(&folder) {
-                            return Err("New path must be within music folder".to_string());
-                        }
-                    }
-                    Err(_) => {
-                        if !new_path
-                            .to_string_lossy()
-                            .starts_with(folder.to_string_lossy().as_ref())
-                        {
-                            return Err("New path must be within music folder".to_string());
-                        }
-                    }
-                }
-
-                // Create parent directories
-                if let Some(parent) = new_path.parent() {
-                    fs::create_dir_all(parent)
-                        .await
-                        .map_err(|e| format!("Failed to create directory: {}", e))?;
-                }
+                let new_path = resolve_path_within_music_folder(&folder, &new_rel_path).await?;
 
                 // Move the file
                 move_file_cross_fs(&working_path, &new_path)

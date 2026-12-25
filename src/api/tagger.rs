@@ -1,7 +1,8 @@
 //! Tagger API endpoints for the Admin API.
 //!
 //! Provides endpoints for the tagger view: uploading files to staging,
-//! batch tag operations, and saving changes.
+//! batch tag operations, and saving changes. The routes are admin-only, except
+//! rescanning songs (see `routes.rs`).
 
 use crate::api::auth::FerrotuneAuthenticatedUser;
 use crate::api::common::fs_utils::move_file_cross_fs;
@@ -1232,39 +1233,27 @@ pub async fn save_staged_files(
 ///
 /// Rescan specific songs after tag changes.
 pub async fn rescan_files(
-    _user: FerrotuneAuthenticatedUser,
+    user: FerrotuneAuthenticatedUser,
     State(state): State<Arc<AppState>>,
     Json(request): Json<RescanFilesRequest>,
 ) -> FerrotuneApiResult<Json<RescanFilesResponse>> {
     // Group files by folder for efficient scanning
     let mut files_by_folder: std::collections::HashMap<i64, Vec<PathBuf>> =
         std::collections::HashMap::new();
+    let music_folders = repo::users::get_music_folders(&state.database).await?;
 
-    // Get music folders once
-    let music_folders = match crate::db::repo::users::get_music_folders(&state.database).await {
-        Ok(folders) => folders,
-        Err(e) => {
-            return Err(Error::Internal(format!("Failed to get music folders: {}", e)).into());
-        }
-    };
-
-    // Get file paths for each song and group by folder
     for song_id in &request.song_ids {
-        let song = match repo::browse::get_song_by_id(&state.database, song_id).await {
-            Ok(Some(song)) => song,
-            _ => continue,
-        };
-
-        // Find which folder contains this file
-        for folder in &music_folders {
-            let candidate = PathBuf::from(&folder.path).join(&song.file_path);
-            if candidate.exists() {
-                files_by_folder
-                    .entry(folder.id)
-                    .or_default()
-                    .push(candidate);
-                break;
-            }
+        let (song, path) =
+            match super::tags::get_song_file_path(&state.database, user.user_id, song_id).await {
+                Ok(file) => file,
+                Err(Error::NotFound(_)) => continue,
+                Err(e) => return Err(e.into()),
+            };
+        if let Some(folder) = music_folders
+            .iter()
+            .find(|f| Some(&f.path) == song.folder_path.as_ref())
+        {
+            files_by_folder.entry(folder.id).or_default().push(path);
         }
     }
 
@@ -1301,7 +1290,7 @@ pub async fn rescan_files(
 ///
 /// Rename/move library files to new paths.
 pub async fn rename_files(
-    _user: FerrotuneAuthenticatedUser,
+    user: FerrotuneAuthenticatedUser,
     State(state): State<Arc<AppState>>,
     Json(request): Json<RenameFilesRequest>,
 ) -> FerrotuneApiResult<Json<RenameFilesResponse>> {
@@ -1316,53 +1305,28 @@ pub async fn rename_files(
     let mut errors: Vec<RenameError> = Vec::new();
     let mut renamed_count = 0;
 
-    // Get music folders for path resolution
-    let music_folders = match crate::db::repo::users::get_music_folders(&state.database).await {
-        Ok(folders) => folders,
-        Err(e) => {
-            return Err(Error::Internal(format!("Failed to get music folders: {}", e)).into());
-        }
-    };
-
     for entry in &request.renames {
-        // Get the song from database
-        let song = match repo::browse::get_song_by_id(&state.database, &entry.song_id).await {
-            Ok(Some(s)) => s,
-            Ok(None) => {
-                errors.push(RenameError {
-                    song_id: entry.song_id.clone(),
-                    error: "Song not found".to_string(),
-                });
-                continue;
-            }
+        let (song, current) =
+            match super::tags::get_song_file_path(&state.database, user.user_id, &entry.song_id)
+                .await
+            {
+                Ok(file) => file,
+                Err(e) => {
+                    errors.push(RenameError {
+                        song_id: entry.song_id.clone(),
+                        error: e.to_string(),
+                    });
+                    continue;
+                }
+            };
+        // Resolved like the paths below, so the new relative path can be cut
+        // from it.
+        let folder = match fs::canonicalize(song.folder_path.unwrap_or_default()).await {
+            Ok(folder) => folder,
             Err(e) => {
                 errors.push(RenameError {
                     song_id: entry.song_id.clone(),
-                    error: format!("Database error: {}", e),
-                });
-                continue;
-            }
-        };
-
-        // Find the music folder and current file path
-        let mut current_path: Option<PathBuf> = None;
-        let mut folder_path: Option<PathBuf> = None;
-
-        for folder in &music_folders {
-            let candidate = PathBuf::from(&folder.path).join(&song.file_path);
-            if candidate.exists() {
-                current_path = Some(candidate);
-                folder_path = Some(PathBuf::from(&folder.path));
-                break;
-            }
-        }
-
-        let (current, folder) = match (current_path, folder_path) {
-            (Some(c), Some(f)) => (c, f),
-            _ => {
-                errors.push(RenameError {
-                    song_id: entry.song_id.clone(),
-                    error: "File not found on disk".to_string(),
+                    error: format!("Music folder unavailable: {}", e),
                 });
                 continue;
             }
@@ -1442,7 +1406,7 @@ pub async fn rename_files(
 /// Returns a list of conflicts with suggested alternative paths.
 /// Supports both library tracks (looks up by song_id) and staged tracks (uses target_music_folder_id).
 pub async fn check_path_conflicts(
-    _user: FerrotuneAuthenticatedUser,
+    user: FerrotuneAuthenticatedUser,
     State(state): State<Arc<AppState>>,
     Json(request): Json<CheckPathConflictsRequest>,
 ) -> FerrotuneApiResult<Json<CheckPathConflictsResponse>> {
@@ -1466,20 +1430,16 @@ pub async fn check_path_conflicts(
         let folder: PathBuf;
 
         // First try to get the song from database (for library tracks)
-        if let Ok(Some(song)) = repo::browse::get_song_by_id(&state.database, &entry.song_id).await
+        if repo::browse::get_song_by_id(&state.database, &entry.song_id)
+            .await?
+            .is_some()
         {
-            // Library track - find its music folder
-            let mut found_folder: Option<PathBuf> = None;
-            for mf in &music_folders {
-                let candidate = PathBuf::from(&mf.path).join(&song.file_path);
-                if candidate.exists() {
-                    found_folder = Some(PathBuf::from(&mf.path));
-                    break;
-                }
-            }
-            match found_folder {
-                Some(f) => folder = f,
-                None => continue, // Skip if folder not found
+            match super::tags::get_song_file_path(&state.database, user.user_id, &entry.song_id)
+                .await
+            {
+                Ok((song, _)) => folder = PathBuf::from(song.folder_path.unwrap_or_default()),
+                Err(Error::NotFound(_)) => continue, // Nothing to rename
+                Err(e) => return Err(e.into()),
             }
         } else {
             // Not a library track - must be staged, use target_music_folder_id
@@ -1591,14 +1551,14 @@ pub struct SongPathsResponse {
 
 /// GET /api/tagger/song-paths
 ///
-/// Returns lightweight metadata for all library songs, intended for client-side
+/// Returns lightweight metadata for the songs in the user's libraries, intended for client-side
 /// rename script comparison to find songs whose paths don't match the script.
 pub async fn get_song_paths(
-    _user: FerrotuneAuthenticatedUser,
+    user: FerrotuneAuthenticatedUser,
     State(state): State<Arc<AppState>>,
 ) -> FerrotuneApiResult<Json<SongPathsResponse>> {
     // Query all songs with artist and album info in a single query
-    let rows = crate::db::repo::tagger::list_song_paths(&state.database)
+    let rows = crate::db::repo::tagger::list_song_paths(&state.database, user.user_id)
         .await
         .map_err(|e| Error::Internal(format!("Failed to fetch songs: {}", e)))?;
 

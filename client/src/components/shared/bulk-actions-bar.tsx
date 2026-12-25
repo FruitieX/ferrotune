@@ -1,6 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import { useState } from "react";
-import { useAtom, useSetAtom } from "jotai";
+import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import {
@@ -50,6 +50,7 @@ import {
   taggerTracksAtom,
   createTrackState,
 } from "@/lib/store/tagger";
+import { canEditLibraryAtom } from "@/lib/store/user";
 import { getClient } from "@/lib/api/client";
 import type { Song, Album, Artist, Genre, Playlist } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
@@ -279,6 +280,7 @@ export function BulkActionsBar(
   const [tracks, setTracks] = useAtom(taggerTracksAtom);
   const setSession = useSetAtom(taggerSessionAtom);
 
+  const canEditLibrary = useAtomValue(canEditLibraryAtom);
   const handleBulkMarkForEditing = async () => {
     const client = getClient();
     if (!client || !canShuffleExclude) return;
@@ -698,11 +700,17 @@ export function BulkActionsBar(
                         side="top"
                         className="mb-2"
                       >
-                        <DropdownMenuItem onClick={handleBulkMarkForEditing}>
-                          <Pen className="w-4 h-4 mr-2" />
-                          Mark for editing
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
+                        {canEditLibrary && (
+                          <>
+                            <DropdownMenuItem
+                              onClick={handleBulkMarkForEditing}
+                            >
+                              <Pen className="w-4 h-4 mr-2" />
+                              Mark for editing
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                          </>
+                        )}
                         <DropdownMenuItem
                           onClick={() => handleBulkShuffleExclude(true)}
                         >

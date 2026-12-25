@@ -73,9 +73,12 @@ pub struct SongPathRow {
     pub album_artist_name: Option<String>,
 }
 
-/// List lightweight metadata for every non-disabled song ordered by file path.
-pub async fn list_song_paths(database: &Database) -> Result<Vec<SongPathRow>> {
+/// List lightweight metadata for the non-disabled songs in the user's libraries,
+/// ordered by file path.
+pub async fn list_song_paths(database: &Database, user_id: i64) -> Result<Vec<SongPathRow>> {
     use sea_orm::sea_query::{Alias, Expr, Query};
+
+    let folders = super::users::get_enabled_accessible_music_folder_ids(database, user_id).await?;
 
     let mut q = entity::songs::Entity::find()
         .select_only()
@@ -120,6 +123,8 @@ pub async fn list_song_paths(database: &Database) -> Result<Vec<SongPathRow>> {
             Expr::col((entity::songs::Entity, entity::songs::Column::Id))
                 .not_in_subquery(disabled_subquery),
         )
+        .filter(entity::songs::Column::MusicFolderId.is_in(folders))
+        .filter(entity::songs::Column::MarkedForDeletionAt.is_null())
         .order_by_asc(entity::songs::Column::FilePath);
 
     q.into_model::<SongPathRow>()

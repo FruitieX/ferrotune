@@ -4,6 +4,7 @@ use crate::api::transcode_cache::{transcode_cache_is_complete, transcode_with_ca
 use crate::api::transcoding::{transcode_with_offset, ReplayGainInfo, TranscodeConfig};
 use crate::api::users::user_has_song_access;
 use crate::api::AppState;
+use crate::db::{models::SongWithFolder, repo};
 use crate::error::{Error, Result};
 use axum::{
     body::Body,
@@ -12,7 +13,7 @@ use axum::{
     response::Response,
 };
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 use tokio::fs::File;
@@ -42,6 +43,60 @@ pub struct TranscodeCacheStatusResponse {
     pub complete: bool,
 }
 
+/// The song and its resolved file. Libraries can share relative paths, so only
+/// the song's own library is searched.
+async fn song_file(
+    state: &AppState,
+    user: &FerrotuneAuthenticatedUser,
+    song_id: &str,
+) -> Result<(SongWithFolder, PathBuf)> {
+    let database = &state.database;
+    let Some(song) =
+        repo::browse::accessible_song_with_folder(database, user.user_id, song_id).await?
+    else {
+        let exists = repo::browse::get_song_by_id(database, song_id)
+            .await?
+            .is_some();
+        if exists && !user_has_song_access(database, user.user_id, song_id).await? {
+            return Err(Error::Forbidden(format!(
+                "You do not have access to song {song_id}"
+            )));
+        }
+        return Err(Error::NotFound(format!("Song {song_id} not found")));
+    };
+
+    let missing = || Error::NotFound(format!("File not found: {}", song.file_path));
+    let folder = PathBuf::from(song.folder_path.as_ref().ok_or_else(missing)?);
+    let path = tokio::fs::canonicalize(folder.join(&song.file_path))
+        .await
+        .map_err(|_| missing())?;
+    if !is_in_folder(&path, &folder).await && !is_in_any_library(state, &path).await? {
+        tracing::warn!(
+            "Song file outside the music folders: requested {}, resolved to {}",
+            song.file_path,
+            path.display()
+        );
+        return Err(missing());
+    }
+    Ok((song, path))
+}
+
+async fn is_in_folder(canonical_path: &Path, folder: &Path) -> bool {
+    tokio::fs::canonicalize(folder)
+        .await
+        .is_ok_and(|folder| canonical_path.starts_with(folder))
+}
+
+/// Libraries may link to files in each other.
+async fn is_in_any_library(state: &AppState, canonical_path: &Path) -> Result<bool> {
+    for folder in repo::users::get_music_folders(&state.database).await? {
+        if is_in_folder(canonical_path, Path::new(&folder.path)).await {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 pub async fn stream(
     user: FerrotuneAuthenticatedUser,
     State(state): State<Arc<AppState>>,
@@ -54,57 +109,7 @@ pub async fn stream(
         .and_then(|value| value.to_str().ok())
         .map(str::to_owned);
 
-    // Get song from database
-    let song = crate::db::repo::browse::get_song_by_id(&state.database, &params.id)
-        .await?
-        .ok_or_else(|| Error::NotFound(format!("Song {} not found", params.id)))?;
-
-    // Check if user has access to this song's library
-    if !user_has_song_access(&state.database, user.user_id, &params.id).await? {
-        return Err(Error::Forbidden(format!(
-            "You do not have access to song {}",
-            params.id
-        )));
-    }
-
-    // Find the music folder for this song
-    let music_folders = crate::db::repo::users::get_music_folders(&state.database).await?;
-
-    let mut full_path: Option<PathBuf> = None;
-    for folder in &music_folders {
-        let candidate = PathBuf::from(&folder.path).join(&song.file_path);
-        if candidate.exists() {
-            full_path = Some(candidate);
-            break;
-        }
-    }
-
-    let full_path =
-        full_path.ok_or_else(|| Error::NotFound(format!("File not found: {}", song.file_path)))?;
-
-    // Security: Ensure the resolved path is still within a music folder (from database)
-    let canonical_path = full_path
-        .canonicalize()
-        .map_err(|_| Error::NotFound("File not found".to_string()))?;
-
-    let mut is_within_folder = false;
-    for folder in &music_folders {
-        if let Ok(canonical_folder) = PathBuf::from(&folder.path).canonicalize() {
-            if canonical_path.starts_with(&canonical_folder) {
-                is_within_folder = true;
-                break;
-            }
-        }
-    }
-
-    if !is_within_folder {
-        tracing::warn!(
-            "Attempted path traversal: requested {}, resolved to {}",
-            song.file_path,
-            canonical_path.display()
-        );
-        return Err(Error::NotFound("File not found".to_string()));
-    }
+    let (song, canonical_path) = song_file(&state, &user, &params.id).await?;
 
     // Check if transcoding is requested (format conversion or bitrate limit or time offset)
     let needs_transcoding =
@@ -245,34 +250,7 @@ pub async fn transcode_cache_status(
     State(state): State<Arc<AppState>>,
     Query(params): Query<StreamParams>,
 ) -> Result<TranscodeCacheStatusResponse> {
-    let song = crate::db::repo::browse::get_song_by_id(&state.database, &params.id)
-        .await?
-        .ok_or_else(|| Error::NotFound(format!("Song {} not found", params.id)))?;
-
-    if !user_has_song_access(&state.database, user.user_id, &params.id).await? {
-        return Err(Error::Forbidden(format!(
-            "You do not have access to song {}",
-            params.id
-        )));
-    }
-
-    let music_folders = crate::db::repo::users::get_music_folders(&state.database).await?;
-    let full_path = music_folders
-        .iter()
-        .map(|folder| PathBuf::from(&folder.path).join(&song.file_path))
-        .find(|candidate| candidate.exists())
-        .ok_or_else(|| Error::NotFound(format!("File not found: {}", song.file_path)))?;
-    let canonical_path = full_path
-        .canonicalize()
-        .map_err(|_| Error::NotFound("File not found".to_string()))?;
-    let is_within_folder = music_folders.iter().any(|folder| {
-        PathBuf::from(&folder.path)
-            .canonicalize()
-            .is_ok_and(|canonical_folder| canonical_path.starts_with(canonical_folder))
-    });
-    if !is_within_folder {
-        return Err(Error::NotFound("File not found".to_string()));
-    }
+    let (song, canonical_path) = song_file(&state, &user, &params.id).await?;
 
     let config = TranscodeConfig {
         song_id: params.id,

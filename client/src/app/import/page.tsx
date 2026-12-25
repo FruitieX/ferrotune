@@ -1,6 +1,7 @@
 import { Link, useNavigate } from "react-router-dom";
 import { useState } from "react";
-import { useSetAtom } from "jotai";
+import { useAtomValue, useSetAtom } from "jotai";
+import { canEditLibraryAtom } from "@/lib/store/user";
 import {
   Upload,
   ListMusic,
@@ -46,6 +47,7 @@ export default function ImportPage() {
   useAuth({ redirectToLogin: true });
   const navigate = useNavigate();
   const { isAdmin } = useCurrentUser();
+  const canEditLibrary = useAtomValue(canEditLibraryAtom);
   const setScanDialogOpen = useSetAtom(scanDialogOpenAtom);
   const setScanFolderId = useSetAtom(scanFolderIdAtom);
   const setScanFolderName = useSetAtom(scanFolderNameAtom);
@@ -75,51 +77,55 @@ export default function ImportPage() {
       {/* Import Cards Grid */}
       <div className="grid gap-4 md:grid-cols-2">
         {/* Tag Editor / Tagger - First & Most Prominent */}
-        <Card
-          className="hover:border-primary/50 active:border-primary/70 active:bg-primary/10 transition-colors cursor-pointer group border-primary/30 bg-primary/5 touch-manipulation active:scale-[0.995]"
-          onClick={() => navigate("/tagger")}
-        >
-          <CardHeader>
-            <div className="flex items-center gap-3">
-              <div className="p-2 bg-primary/20 rounded-lg">
-                <Upload className="w-5 h-5 text-primary" />
+        {canEditLibrary && (
+          <Card
+            className="hover:border-primary/50 active:border-primary/70 active:bg-primary/10 transition-colors cursor-pointer group border-primary/30 bg-primary/5 touch-manipulation active:scale-[0.995]"
+            onClick={() => navigate("/tagger")}
+          >
+            <CardHeader>
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-primary/20 rounded-lg">
+                  <Upload className="w-5 h-5 text-primary" />
+                </div>
+                <div>
+                  <CardTitle className="text-lg">
+                    Import & Manage Music
+                  </CardTitle>
+                  <CardDescription>
+                    Add and organize tracks in your library
+                  </CardDescription>
+                </div>
               </div>
-              <div>
-                <CardTitle className="text-lg">Import & Manage Music</CardTitle>
-                <CardDescription>
-                  Add and organize tracks in your library
-                </CardDescription>
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent className="flex flex-col flex-1 space-y-3 gap-3">
-            <p className="text-sm text-muted-foreground">
-              Upload audio files to add them to your library. Edit metadata,
-              organize files with rename scripts, and save changes to your music
-              folder.
-            </p>
-            <ul className="text-sm text-muted-foreground space-y-1">
-              <li className="flex items-center gap-2">
-                <Upload className="w-4 h-4" />
-                Drag and drop audio files
-              </li>
-              <li className="flex items-center gap-2">
-                <Tag className="w-4 h-4" />
-                Bulk edit metadata in spreadsheet view
-              </li>
-              <li className="flex items-center gap-2">
-                <Folder className="w-4 h-4" />
-                Organize with rename scripts
-              </li>
-            </ul>
-            <Button className="w-full group-hover:bg-primary/90" asChild>
-              <Link to="/tagger" className="mt-auto">
-                Open Tag Editor
-                <ChevronRight className="w-4 h-4 ml-auto" />
-              </Link>
-            </Button>
-          </CardContent>
-        </Card>
+            </CardHeader>
+            <CardContent className="flex flex-col flex-1 space-y-3 gap-3">
+              <p className="text-sm text-muted-foreground">
+                Upload audio files to add them to your library. Edit metadata,
+                organize files with rename scripts, and save changes to your
+                music folder.
+              </p>
+              <ul className="text-sm text-muted-foreground space-y-1">
+                <li className="flex items-center gap-2">
+                  <Upload className="w-4 h-4" />
+                  Drag and drop audio files
+                </li>
+                <li className="flex items-center gap-2">
+                  <Tag className="w-4 h-4" />
+                  Bulk edit metadata in spreadsheet view
+                </li>
+                <li className="flex items-center gap-2">
+                  <Folder className="w-4 h-4" />
+                  Organize with rename scripts
+                </li>
+              </ul>
+              <Button className="w-full group-hover:bg-primary/90" asChild>
+                <Link to="/tagger" className="mt-auto">
+                  Open Tag Editor
+                  <ChevronRight className="w-4 h-4 ml-auto" />
+                </Link>
+              </Button>
+            </CardContent>
+          </Card>
+        )}
 
         {/* Import Playlists */}
         <Card

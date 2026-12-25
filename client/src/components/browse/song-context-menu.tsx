@@ -56,6 +56,7 @@ import {
   taggerTracksAtom,
   createTrackState,
 } from "@/lib/store/tagger";
+import { canEditLibraryAtom } from "@/lib/store/user";
 import { getClient } from "@/lib/api/client";
 
 // Global function to dismiss any open context menu
@@ -505,7 +506,8 @@ interface BulkSongMenuContentProps {
     handleIncludeInShuffle: () => void;
     handleDisable: () => void;
     handleEnable: () => void;
-    handleMarkForEditing: () => void;
+    /** Missing for users who can't edit the library. */
+    handleMarkForEditing?: () => void;
     setConfirmDeletionOpen: (open: boolean) => void;
     setAddToPlaylistOpen: (open: boolean) => void;
   };
@@ -595,10 +597,12 @@ function BulkSongMenuContent({
       <Separator />
 
       {/* Editing actions (grouped together) */}
-      <Item onClick={handlers.handleMarkForEditing}>
-        <Pen className="w-4 h-4 mr-2" />
-        Mark for Editing
-      </Item>
+      {handlers.handleMarkForEditing && (
+        <Item onClick={handlers.handleMarkForEditing}>
+          <Pen className="w-4 h-4 mr-2" />
+          Mark for Editing
+        </Item>
+      )}
       <Item
         onClick={() => handlers.setConfirmDeletionOpen(true)}
         className="text-destructive focus:text-destructive"
@@ -758,7 +762,9 @@ export function SongContextMenu({
     setDetailsOpen,
   } = useSongActions({ song, queueSongs, songIndex, queueSource });
 
-  const handleMarkForEditing = useMarkForEditing(song);
+  const canEditLibrary = useAtomValue(canEditLibraryAtom);
+  const markForEditing = useMarkForEditing(song);
+  const handleMarkForEditing = canEditLibrary ? markForEditing : undefined;
 
   async function handleRescan() {
     const client = getClient();
@@ -798,7 +804,9 @@ export function SongContextMenu({
           handleIncludeInShuffle: bulkActions.handleIncludeInShuffle,
           handleDisable: bulkActions.handleDisable,
           handleEnable: bulkActions.handleEnable,
-          handleMarkForEditing: bulkActions.handleMarkForEditing,
+          handleMarkForEditing: canEditLibrary
+            ? bulkActions.handleMarkForEditing
+            : undefined,
           setConfirmDeletionOpen: bulkActions.setConfirmDeletionOpen,
           setAddToPlaylistOpen: bulkActions.setAddToPlaylistOpen,
         }}
@@ -1026,7 +1034,9 @@ export function SongDropdownMenu({
     setDetailsOpen,
   } = useSongActions({ song, queueSongs, songIndex, queueSource });
 
-  const handleMarkForEditing = useMarkForEditing(song);
+  const canEditLibrary = useAtomValue(canEditLibraryAtom);
+  const markForEditing = useMarkForEditing(song);
+  const handleMarkForEditing = canEditLibrary ? markForEditing : undefined;
 
   async function handleRescan() {
     const client = getClient();

@@ -163,7 +163,7 @@ tasks:
   test-integration:
     # Use half of available CPUs (max 8) to prevent resource exhaustion
     # Each test spawns a full ferrotune server with tokio runtime + SQLite
-    script: 'cargo test --test integration --test oidc --test tag_editing -- --test-threads=$(( $(nproc)/2 > 8 ? 8 : $(nproc)/2 < 1 ? 1 : $(nproc)/2 ))'
+    script: 'cargo test --test integration --test library_isolation --test oidc --test tag_editing -- --test-threads=$(( $(nproc)/2 > 8 ? 8 : $(nproc)/2 < 1 ? 1 : $(nproc)/2 ))'
     inputs:
       - '@group(sources)'
       - '@group(tests)'
@@ -174,8 +174,8 @@ tasks:
       - 'generate-fixtures'
       - 'check-hurl-prerequisite'
     options:
-      # Integration tests take longer
-      timeout: 300
+      # Includes compiling four test binaries
+      timeout: 900
       mutex: 'cargo'
 
   test-integration-full:

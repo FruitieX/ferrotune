@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef, DragEvent } from "react";
+import { Navigate } from "react-router-dom";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
+import { canEditLibraryAtom } from "@/lib/store/user";
 import { Button } from "@/components/ui/button";
 import {
   Save,
@@ -68,6 +70,11 @@ interface UploadingFile {
 }
 
 export default function TaggerPage() {
+  const canEditLibrary = useAtomValue(canEditLibraryAtom);
+  return canEditLibrary ? <Tagger /> : <Navigate to="/settings" replace />;
+}
+
+function Tagger() {
   const { isReady } = useAuth({ redirectToLogin: true });
   const [session, setSession] = useAtom(taggerSessionAtom);
   const [tracks, setTracks] = useAtom(taggerTracksAtom);

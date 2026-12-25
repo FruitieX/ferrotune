@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { useAtomValue } from "jotai";
 import { useQuery } from "@tanstack/react-query";
 import { motion } from "motion/react";
 import {
@@ -12,6 +13,7 @@ import {
   PlayCircle,
   Tag,
 } from "lucide-react";
+import { canEditLibraryAtom } from "@/lib/store/user";
 import { getClient } from "@/lib/api/client";
 import { Button } from "@/components/ui/button";
 import {
@@ -25,6 +27,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { formatTotalDuration, formatFileSize } from "@/lib/utils/format";
 
 export function LibrarySettings({ isReady }: { isReady: boolean }) {
+  const canEditLibrary = useAtomValue(canEditLibraryAtom);
   // Fetch server stats
   const { data: stats, isLoading: statsLoading } = useQuery({
     queryKey: ["serverStats"],
@@ -53,12 +56,14 @@ export function LibrarySettings({ isReady }: { isReady: boolean }) {
             </CardTitle>
             <CardDescription>Overview of your music library</CardDescription>
           </div>
-          <Button size="sm" variant="outline" className="gap-2" asChild>
-            <Link to="/tagger">
-              <Tag className="w-4 h-4" />
-              Tag Editor
-            </Link>
-          </Button>
+          {canEditLibrary && (
+            <Button size="sm" variant="outline" className="gap-2" asChild>
+              <Link to="/tagger">
+                <Tag className="w-4 h-4" />
+                Tag Editor
+              </Link>
+            </Button>
+          )}
         </CardHeader>
         <CardContent>
           {statsLoading ? (

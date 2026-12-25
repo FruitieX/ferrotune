@@ -5,6 +5,7 @@
 
 use crate::api::auth::FerrotuneAuthenticatedUser;
 use crate::api::common::tag_io;
+use crate::api::users::require_admin;
 use crate::api::AppState;
 use crate::db::repo;
 use axum::{
@@ -184,7 +185,7 @@ pub async fn get_tags(
             id: song.id,
             file_path: song.file_path,
             file_format: song.file_format,
-            editing_enabled: is_tag_editing_enabled(&state).await,
+            editing_enabled: user.is_admin && is_tag_editing_enabled(&state).await,
             tag_type: listing.tag_type,
             tags: listing.tags,
             additional_tags: listing.additional,
@@ -227,13 +228,17 @@ pub fn needs_rescan(request: &UpdateTagsRequest) -> bool {
 
 /// PATCH /api/songs/:id/tags
 ///
-/// Update tags in a song file. Requires `readonly_tags = false` in config.
+/// Update tags in a song file. Admin only; requires `readonly_tags = false` in config.
 pub async fn update_tags(
     user: FerrotuneAuthenticatedUser,
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
     Json(request): Json<UpdateTagsRequest>,
 ) -> impl IntoResponse {
+    if let Err(e) = require_admin(&user) {
+        return e.into_response();
+    }
+
     // Check if editing is enabled
     if !is_tag_editing_enabled(&state).await {
         return (
