@@ -47,6 +47,8 @@ let clientInstance: FerrotuneClient | null = null;
 export function initializeClient(
   connection: ServerConnection,
 ): FerrotuneClient {
+  // A replaced client must not keep refreshing its own token.
+  clientInstance?.stopUrlTokenAutoRefresh();
   clientInstance = new FerrotuneClient(connection);
   return clientInstance;
 }

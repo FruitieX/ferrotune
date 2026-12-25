@@ -3,6 +3,7 @@ import { useAtomValue, useSetAtom } from "jotai";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { getClient } from "@/lib/api/client";
+import { openEventStream } from "@/lib/api/event-stream";
 import {
   scanProgressAtom,
   scanLogsAtom,
@@ -27,7 +28,6 @@ export function useScanProgressStream() {
   const setLogs = useSetAtom(scanLogsAtom);
   const setShouldMonitor = useSetAtom(shouldMonitorScanAtom);
   const queryClient = useQueryClient();
-  const eventSourceRef = useRef<EventSource | null>(null);
   const wasScanning = useRef(false);
   const hasShownCompletionToast = useRef(false);
   const hasCheckedInitialStatus = useRef(false);
@@ -79,24 +79,11 @@ export function useScanProgressStream() {
 
   // Effect 2: Manage SSE connection based on shouldMonitor
   useEffect(() => {
-    if (!isClientInitialized || !shouldMonitor) {
-      // Close any existing connection if we shouldn't monitor
-      if (eventSourceRef.current) {
-        eventSourceRef.current.close();
-        eventSourceRef.current = null;
-      }
-      return;
-    }
+    if (!isClientInitialized || !shouldMonitor) return;
 
-    const client = getClient();
-    if (!client) return;
-
-    const connectToStream = () => {
-      const streamUrl = client.getScanProgressStreamUrl();
-      const eventSource = new EventSource(streamUrl);
-      eventSourceRef.current = eventSource;
-
-      eventSource.onmessage = (event) => {
+    return openEventStream(
+      (client) => client.getScanProgressStreamUrl(),
+      (event) => {
         try {
           const update: ScanProgressUpdate = JSON.parse(event.data);
           setProgress(update);
@@ -166,30 +153,8 @@ export function useScanProgressStream() {
         } catch {
           // Ignore parse errors (keep-alive messages)
         }
-      };
-
-      eventSource.onerror = () => {
-        // Connection error - close and reconnect after delay
-        eventSource.close();
-        eventSourceRef.current = null;
-
-        // Only reconnect if we should still be monitoring
-        setTimeout(() => {
-          if (shouldMonitor && isClientInitialized) {
-            connectToStream();
-          }
-        }, 5000);
-      };
-    };
-
-    connectToStream();
-
-    return () => {
-      if (eventSourceRef.current) {
-        eventSourceRef.current.close();
-        eventSourceRef.current = null;
-      }
-    };
+      },
+    );
   }, [
     isClientInitialized,
     shouldMonitor,

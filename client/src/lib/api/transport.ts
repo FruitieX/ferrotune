@@ -217,6 +217,7 @@ export class ClientTransport {
         method: "POST",
         body: JSON.stringify({ scope }),
       },
+      true, // Mostly runs in the background; callers handle failures
     );
     this.urlToken = response.urlToken;
     this.urlTokenExpiresAt = response.urlTokenExpiresAt;
@@ -226,14 +227,15 @@ export class ClientTransport {
     return response;
   }
 
-  async ensureUrlToken(
-    scope: string = "all",
-  ): Promise<AuthUrlTokenResponse | null> {
-    if (!this.sessionToken || !this.shouldRefreshUrlToken()) {
+  /** Refresh the URL token if it is about to expire, or anyway with `force`. */
+  async ensureUrlToken({
+    force = false,
+  } = {}): Promise<AuthUrlTokenResponse | null> {
+    if (!this.sessionToken || !(force || this.shouldRefreshUrlToken())) {
       return null;
     }
 
-    return this.refreshUrlToken(scope);
+    return this.refreshUrlToken();
   }
 
   /**

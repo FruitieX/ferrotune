@@ -31,6 +31,7 @@ import {
   remotePlaybackStateAtom,
 } from "@/lib/store/session";
 import { getClient } from "@/lib/api/client";
+import { openEventStream } from "@/lib/api/event-stream";
 import type {
   GetQueueResponse,
   QueueSongEntry,
@@ -345,7 +346,6 @@ export function useCastInit() {
   const sessionIdRef = useRef(sessionId);
   const castClientIdRef = useRef(castClientId);
   const isAudioOwnerRef = useRef(isAudioOwner);
-  const eventSourceRef = useRef<EventSource | null>(null);
   const mediaRef = useRef<chrome.cast.media.Media | null>(null);
   const mediaUpdateListenerRef = useRef<((isAlive: boolean) => void) | null>(
     null,
@@ -979,35 +979,23 @@ export function useCastInit() {
   useEffect(() => {
     if (castState !== "connected" || !sessionId || !castClientId) return;
 
-    const client = getClient();
-    if (!client) return;
-
-    const url = client.getSessionEventsUrl(
-      sessionId,
-      castClientId,
-      CAST_CLIENT_NAME,
-      castDeviceName ?? undefined,
+    return openEventStream(
+      (client) =>
+        client.getSessionEventsUrl(
+          sessionId,
+          castClientId,
+          CAST_CLIENT_NAME,
+          castDeviceName ?? undefined,
+        ),
+      (event) => {
+        try {
+          const data: SessionEvent = JSON.parse(event.data);
+          handleCastSessionEventRef.current(data).catch(console.error);
+        } catch {
+          // Ignore keep-alive and malformed events.
+        }
+      },
     );
-    const eventSource = new EventSource(url);
-    eventSourceRef.current = eventSource;
-
-    eventSource.onmessage = (event) => {
-      try {
-        const data: SessionEvent = JSON.parse(event.data);
-        handleCastSessionEventRef.current(data).catch(console.error);
-      } catch {
-        // Ignore keep-alive and malformed events.
-      }
-    };
-
-    eventSource.onerror = () => {};
-
-    return () => {
-      eventSource.close();
-      if (eventSourceRef.current === eventSource) {
-        eventSourceRef.current = null;
-      }
-    };
   }, [castState, sessionId, castClientId, castDeviceName]);
 
   useEffect(() => {
