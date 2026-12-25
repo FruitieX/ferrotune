@@ -52,6 +52,7 @@ function Slider({
         <SliderPrimitive.Thumb
           data-slot="slider-thumb"
           key={index}
+          aria-label={props["aria-label"]}
           className={cn(
             "block size-5 md:size-4 shrink-0 rounded-full border border-primary bg-white shadow-sm",
             "transition-all duration-150",

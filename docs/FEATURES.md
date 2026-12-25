@@ -38,6 +38,7 @@
 - **Queue history and drag previews** let you collapse Earlier and Played independently on the web. When you drag a track on web or Android, the preview shows its new Up Next position, when it will leave Up Next, or when Up Next will move with the playing track.
 - **Large queue windows** for adding, removing, moving, clearing, shuffling, repeating, and updating playback position without loading every track client-side
 - **Multi-client playback sessions** with connected clients, audio ownership, followers, remote commands, and live events
+- **Shuffle modes**: random, spread out (keeps an artist's songs apart), rediscover (songs you haven't heard in a while), drift (loosely follows the list) and smooth (flows between songs that sound alike), some with their own sliders. Hold or right-click the shuffle button, or open Settings → Playback
 - **Shuffle exclusions and disabled songs** for controlling what appears in normal playback without deleting files
 - **Recycle bin and history cleanup** for restoring, permanently deleting, purging songs, and cleaning up scrobbles or listening sessions
 - **Tagger backend and workspaces** for uploaded files, existing library tracks, batch edits, cover art, replacement audio, rescans, saves, renames, progress, and reusable scripts

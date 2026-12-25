@@ -4,6 +4,7 @@ import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,6 +49,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -58,6 +60,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -110,6 +114,7 @@ fun NowPlayingScreen(
     var showLyrics by remember { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
     var showTimer by remember { mutableStateOf(false) }
+    var showShuffleModes by remember { mutableStateOf(false) }
     if (showTimer) {
         SleepTimerDialog(
             timer = viewModel.sleepTimer.collectAsStateWithLifecycle().value,
@@ -191,6 +196,7 @@ fun NowPlayingScreen(
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.toggleShuffle()
                         },
+                        onShuffleMode = { showShuffleModes = true },
                         onPrevious = { viewModel.previous() },
                         onPlayPause = viewModel::togglePlayPause,
                         onNext = viewModel::next,
@@ -238,6 +244,8 @@ fun NowPlayingScreen(
                 }
             }
         }
+
+        if (showShuffleModes) ShuffleModeSheet(onDismiss = { showShuffleModes = false })
 
         SongMenuSheet(
             state = songMenu,
@@ -399,6 +407,7 @@ internal fun TransportControls(
     state: PlayerUiState,
     compact: Boolean = false,
     onShuffle: () -> Unit,
+    onShuffleMode: () -> Unit,
     onPrevious: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
@@ -411,7 +420,20 @@ internal fun TransportControls(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
-        IconButton(onClick = onShuffle) {
+        // An IconButton that can also be held down.
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .size(40.dp)
+                .clip(CircleShape)
+                .combinedClickable(
+                    role = Role.Button,
+                    onLongClickLabel = "Choose shuffle mode",
+                    onLongClick = onShuffleMode,
+                    onClick = onShuffle,
+                ),
+        ) {
             Icon(
                 Icons.Filled.Shuffle,
                 contentDescription = if (state.isShuffled) "Shuffle on" else "Shuffle off",

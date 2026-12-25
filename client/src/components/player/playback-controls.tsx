@@ -9,7 +9,8 @@ import {
   Repeat1,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useAudioEngine, useShuffle, useRepeatMode } from "@/lib/audio/hooks";
+import { ShuffleButton } from "@/components/player/shuffle-button";
+import { useAudioEngine, useRepeatMode } from "@/lib/audio/hooks";
 import { hapticTap, hapticToggle } from "@/lib/utils/haptic";
 import { cn } from "@/lib/utils";
 
@@ -26,7 +27,6 @@ export function PlaybackControls({
   queue = false,
 }: PlaybackControlsProps) {
   const { togglePlayPause, next, previous } = useAudioEngine();
-  const { isShuffled, toggleShuffle } = useShuffle();
   const { repeatMode, cycleRepeatMode } = useRepeatMode();
 
   const isPlaying = playbackState === "playing";
@@ -47,10 +47,6 @@ export function PlaybackControls({
     hapticTap();
     previous();
   };
-  const handleShuffle = () => {
-    hapticToggle();
-    toggleShuffle();
-  };
   const handleRepeat = () => {
     hapticToggle();
     cycleRepeatMode();
@@ -65,19 +61,9 @@ export function PlaybackControls({
       }
     >
       {/* Shuffle - hidden on mobile, shown in more menu */}
-      <Button
-        variant="ghost"
-        size="icon"
-        className={cn(
-          queue ? "size-11" : "hidden md:flex h-8 w-8",
-          isShuffled && "text-primary hover:text-primary",
-        )}
-        onClick={handleShuffle}
-        aria-label="Shuffle"
-        aria-pressed={isShuffled}
-      >
+      <ShuffleButton className={queue ? "size-11" : "hidden md:flex h-8 w-8"}>
         <Shuffle className="w-4 h-4" />
-      </Button>
+      </ShuffleButton>
 
       {/* Previous - hidden on mobile, shown in more menu */}
       <Button

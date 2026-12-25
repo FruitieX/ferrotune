@@ -48,6 +48,7 @@ mod search;
 pub mod server_config;
 mod sessions;
 mod setup;
+mod shuffle;
 mod shuffle_exclude;
 pub mod smart_playlists;
 mod songs;

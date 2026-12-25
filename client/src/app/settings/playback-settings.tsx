@@ -1,7 +1,15 @@
 import { endlessAutoplayAtom } from "@/lib/store/server-queue";
 import { useAtom } from "jotai";
 import { motion } from "motion/react";
-import { Volume2, Music2, ListMusic, Clock, Activity } from "lucide-react";
+import {
+  Volume2,
+  Music2,
+  ListMusic,
+  Clock,
+  Activity,
+  Shuffle,
+} from "lucide-react";
+import { ShuffleModePicker } from "@/components/shared/shuffle-mode-picker";
 import {
   replayGainModeAtom,
   replayGainOffsetAtom,
@@ -12,7 +20,10 @@ import {
   type ReplayGainMode,
   type SeekMode,
 } from "@/lib/store/player";
-import { applySearchTermsToQueueAtom } from "@/lib/store/ui";
+import {
+  applySearchTermsToQueueAtom,
+  shuffleSettingsAtom,
+} from "@/lib/store/ui";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
@@ -33,6 +44,7 @@ import {
 
 export function PlaybackSettings() {
   const [auto, setAuto] = useAtom(endlessAutoplayAtom);
+  const [shuffle, setShuffle] = useAtom(shuffleSettingsAtom);
   const [applySearchTermsToQueue, setApplySearchTermsToQueue] = useAtom(
     applySearchTermsToQueueAtom,
   );
@@ -104,6 +116,23 @@ export function PlaybackSettings() {
               checked={applySearchTermsToQueue}
               onCheckedChange={setApplySearchTermsToQueue}
             />
+          </div>
+
+          <Separator />
+
+          {/* Shuffle mode */}
+          <div className="space-y-3">
+            <div className="space-y-1">
+              <h4 className="flex items-center gap-2 font-medium">
+                <Shuffle className="w-4 h-4" />
+                Shuffle mode
+              </h4>
+              <p className="text-xs text-muted-foreground">
+                Used the next time you shuffle. In the player, hold or
+                right-click the shuffle button to switch modes.
+              </p>
+            </div>
+            <ShuffleModePicker settings={shuffle} onChange={setShuffle} />
           </div>
 
           <Separator />

@@ -15,6 +15,8 @@ import com.ferrotune.core.network.generated.GetPreferenceResponse
 import com.ferrotune.core.network.generated.PreferencesResponse
 import com.ferrotune.core.network.generated.SetPreferenceRequest
 import com.ferrotune.core.network.generated.StatsResponse
+import com.ferrotune.core.network.generated.ShuffleMode
+import com.ferrotune.core.network.ShuffleSettingsRepository
 import com.ferrotune.core.testing.FakeApiProvider
 import com.ferrotune.core.testing.FakeConnectivityMonitor
 import com.ferrotune.core.testing.FakeFerrotuneApi
@@ -36,6 +38,8 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -135,6 +139,7 @@ class SettingsViewModelTest {
             PlaybackSettingsRepository(preferences, applier),
             DownloadSettingsRepository(preferences, NoopDownloadEngine()),
             AccentSettingsRepository(preferences),
+            ShuffleSettingsRepository(preferences),
             preferences,
             themeModeStore,
             provider,
@@ -219,6 +224,22 @@ class SettingsViewModelTest {
 
         assertEquals(ThemeMode.LIGHT, harness.themeModeStore.mode.value)
         assertEquals(ThemeMode.LIGHT, harness.viewModel.themeMode.value)
+    }
+
+    @Test
+    fun `the shuffle mode loads and saves under the web client's key`() = runTest {
+        val api = FakeSettingsApi().apply {
+            preferenceValues["shuffle"] = JsonObject(mapOf("mode" to JsonPrimitive("rediscover")))
+        }
+        val harness = Harness(api)
+        val loaded = harness.viewModel.shuffleSettings.value
+        assertEquals(ShuffleMode.REDISCOVER, loaded.mode)
+
+        harness.viewModel.setShuffleSettings(loaded.copy(mode = ShuffleMode.DRIFT, driftLooseness = 20))
+
+        val saved = api.preferenceValues.getValue("shuffle").jsonObject
+        assertEquals(JsonPrimitive("drift"), saved["mode"])
+        assertEquals(JsonPrimitive(20), saved["driftLooseness"])
     }
 
     @Test

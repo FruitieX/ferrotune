@@ -18,7 +18,10 @@ use crate::api::common::search::{search_songs_for_queue, SearchParams};
 use crate::api::common::sorting;
 use crate::api::common::starring::{get_ratings_map, get_starred_map};
 use crate::api::inline_thumbnails::{get_song_thumbnails_base64, InlineImagesParam};
-use crate::api::queue_live::{shuffle_order, LiveEntry, LiveSource};
+use crate::api::queue_live::{
+    retain_shuffleable, shuffle_order, LiveEntry, LiveSource, ShuffleRanks, QUEUED_KEY_PREFIX,
+};
+use crate::api::shuffle::{play_order, ShuffleExcludes, ShuffleMode, ShuffleSettings};
 use crate::api::smart_playlists::get_smart_playlist_songs_by_id;
 use crate::api::{AppState, SessionEvent};
 use crate::db::models::{
@@ -31,7 +34,6 @@ use axum::{
     extract::{Path, Query, State},
     Json,
 };
-use rand::{rngs::StdRng, seq::SliceRandom, SeedableRng};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use ts_rs::TS;
@@ -43,6 +45,8 @@ mod live_moves;
 mod materialization;
 use live_moves::LiveMoves;
 mod reorder;
+mod shuffling;
+use shuffling::{shuffle_live, shuffle_stored};
 mod window;
 
 pub use autoplay::*;
@@ -513,7 +517,7 @@ mod tests {
             let wraps = total > 0 && current + 1 == total && mode == super::RepeatMode::All;
             assert_eq!(row["reshuffle"], wraps && row["shuffle"] == true, "{row}");
             if row["shuffle"] == true {
-                let order = super::generate_shuffle_indices(total, current, 42);
+                let order = crate::api::shuffle::random_order(total, current, 42);
                 if total > 0 {
                     assert_eq!(order[0], current);
                 }

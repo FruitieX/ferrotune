@@ -234,10 +234,12 @@ pub enum NewQueueSource<'a> {
     /// Stored rows `(song_id, source_entry_id)` in source order.
     Stored(&'a [(String, Option<String>)]),
     /// A live list read on demand; the cursor follows `current_entry_key`
-    /// and a shuffle starts from `shuffle_anchor_key`.
+    /// and a shuffle starts from `shuffle_anchor_key`, in `shuffle_order`
+    /// unless it is plain random.
     Live {
         current_entry_key: &'a str,
         shuffle_anchor_key: Option<&'a str>,
+        shuffle_order: Option<Vec<u8>>,
     },
 }
 
@@ -291,18 +293,20 @@ pub(crate) async fn replace_in(
 ) -> crate::error::Result<()> {
     delete_session_queue(tx, session_id).await?;
 
-    let (is_lazy, current_entry_key, shuffle_anchor_key) = match source {
+    let (is_lazy, current_entry_key, shuffle_anchor_key, shuffle_order) = match source {
         NewQueueSource::Stored(entries) => {
             insert_queue_entry_rows(tx, user_id, session_id, entries).await?;
-            (false, None, None)
+            (false, None, None, None)
         }
         NewQueueSource::Live {
             current_entry_key,
             shuffle_anchor_key,
+            shuffle_order,
         } => (
             true,
             Some(current_entry_key.to_string()),
             shuffle_anchor_key.map(String::from),
+            shuffle_order,
         ),
     };
 
@@ -332,6 +336,7 @@ pub(crate) async fn replace_in(
         shuffle_anchor_key: Set(shuffle_anchor_key),
         played_count: Set(0),
         live_moves_json: Set(None),
+        shuffle_order: Set(shuffle_order),
     };
     model.insert(tx).await?;
     Ok(())
@@ -878,6 +883,7 @@ pub async fn materialize_live_queue_entries(
         .col_expr(Q::LiveMovesJson, Expr::value(Option::<String>::None))
         .col_expr(Q::CurrentEntryKey, Expr::value(Option::<String>::None))
         .col_expr(Q::ShuffleAnchorKey, Expr::value(Option::<String>::None))
+        .col_expr(Q::ShuffleOrder, Expr::value(Option::<Vec<u8>>::None))
         .col_expr(
             Q::ShuffleIndicesJson,
             Expr::value(shuffle_indices_json.map(String::from)),
@@ -919,12 +925,14 @@ pub async fn update_live_queue_cursor(
     Ok(update.exec(database.conn()).await?.rows_affected > 0)
 }
 
-/// Shuffle state of a live queue: a seeded hash order that starts from
-/// `shuffle_anchor_key`, or the source order when `is_shuffled` is false.
+/// Shuffle state of a live queue: `order`, or a seeded hash order without
+/// one, that starts from `anchor_key`; the source order when `is_shuffled` is
+/// false.
 pub struct LiveShuffle<'a> {
     pub is_shuffled: bool,
     pub seed: Option<i64>,
     pub anchor_key: Option<&'a str>,
+    pub order: Option<Vec<u8>>,
     pub current_index: i64,
     pub current_entry_key: Option<&'a str>,
     pub position_ms: i64,
@@ -945,6 +953,7 @@ pub async fn update_live_queue_shuffle(
             Q::ShuffleAnchorKey,
             Expr::value(shuffle.anchor_key.map(String::from)),
         )
+        .col_expr(Q::ShuffleOrder, Expr::value(shuffle.order))
         .col_expr(Q::CurrentIndex, Expr::value(shuffle.current_index))
         .col_expr(
             Q::CurrentEntryKey,
@@ -991,6 +1000,8 @@ pub struct QueueEdit {
     pub live_cursor: Option<Option<String>>,
     /// A repeat-all wrap replaces the shuffle seed and resets history.
     pub reshuffle_seed: Option<i64>,
+    /// With `reshuffle_seed`: a live queue's new order, unless plain random.
+    pub shuffle_order: Option<Vec<u8>>,
     /// Stored position of a source row to delete; later rows shift down.
     pub remove_entry_at: Option<i64>,
     /// `(entry_id, song_id)` rows to insert starting at this stored position,
@@ -1059,6 +1070,7 @@ pub(crate) async fn apply_playback_edit(
     if let Some(seed) = edit.reshuffle_seed {
         queue_update = queue_update
             .col_expr(Q::ShuffleSeed, Expr::value(seed))
+            .col_expr(Q::ShuffleOrder, Expr::value(edit.shuffle_order))
             .col_expr(
                 Q::ShuffleIndicesJson,
                 Expr::value(edit.shuffle_indices_json),

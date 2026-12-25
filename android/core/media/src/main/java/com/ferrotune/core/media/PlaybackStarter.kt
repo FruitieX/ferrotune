@@ -78,8 +78,11 @@ interface PlaybackStarter {
      */
     suspend fun refreshQueue()
 
-    /** Turns server-side queue shuffle on or off, like the player's shuffle button. */
-    suspend fun setShuffle(enabled: Boolean)
+    /**
+     * Turns server-side queue shuffle on or off, like the player's shuffle
+     * button. With [reshuffle] an already shuffled queue is shuffled again.
+     */
+    suspend fun setShuffle(enabled: Boolean, reshuffle: Boolean = false)
 
     /** Sets the queue's repeat mode (`off`, `all`, `one`), like the player's repeat button. */
     suspend fun setRepeatMode(mode: String)

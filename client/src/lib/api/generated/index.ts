@@ -259,6 +259,8 @@ export type { ShareableUser } from './ShareableUser';
 export type { ShareableUsersResponse } from './ShareableUsersResponse';
 export type { ShuffleExcludeStatusResponse } from './ShuffleExcludeStatusResponse';
 export type { ShuffleExcludesResponse } from './ShuffleExcludesResponse';
+export type { ShuffleMode } from './ShuffleMode';
+export type { ShuffleSettings } from './ShuffleSettings';
 export type { SmartPlaylistConditionApi } from './SmartPlaylistConditionApi';
 export type { SmartPlaylistInfo } from './SmartPlaylistInfo';
 export type { SmartPlaylistRulesApi } from './SmartPlaylistRulesApi';

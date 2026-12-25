@@ -357,8 +357,11 @@ pub async fn autoplay(
         .map(|song| (uuid::Uuid::new_v4().to_string(), song.id.clone()))
         .collect();
     let new_index = context.total + count - 1;
+    // A shuffled queue may have more rows than it plays (see `ResolvedQueue`).
+    let stored_total =
+        repo::queue::get_queue_length_by_session(db, session_id).await? as usize + layout.len();
     let mut change = repo::queue::QueueEdit {
-        append_entries: Some((context.total as i64, rows)),
+        append_entries: Some((stored_total as i64, rows)),
         current_index: new_index as i64,
         played_count: Some(queue.played_count_at(new_index)),
         position_ms: Some(0),
@@ -372,7 +375,7 @@ pub async fn autoplay(
         if layout.len() > 0 {
             insert_at = shuffle_insert(&mut indices, insert_at, layout.len());
         }
-        indices.extend(context.total..=new_index);
+        indices.extend(stored_total..stored_total + count);
         change.shuffle_indices_json = Some(shuffle_json(&indices)?);
     }
     if layout.len() > 0 {

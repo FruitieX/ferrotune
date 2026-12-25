@@ -87,7 +87,7 @@ impl LiveMoves {
         let mut after = to.checked_sub(1).map(|i| entries[i].key.clone());
         let before = entries.get(to).map(|e| e.key.clone());
         for row in rows {
-            let key = format!("queued:{}", row.entry_id);
+            let key = format!("{QUEUED_KEY_PREFIX}{}", row.entry_id);
             self.added.push((key.clone(), row.song_id.clone()));
             // The same neighbors preserve an explicit pick when unshuffling.
             for seed in std::iter::once(None).chain(queue.is_shuffled.then_some(queue.shuffle_seed))
@@ -131,11 +131,8 @@ impl LiveMoves {
         self.apply(entries, None, |entry| &entry.key);
         let shuffle = queue.is_shuffled.then(|| {
             let seed = queue.shuffle_seed.unwrap_or_default();
-            let mut indices = crate::api::queue_live::shuffled_positions(
-                entries,
-                seed,
-                queue.shuffle_anchor_key.as_deref(),
-            );
+            let mut indices =
+                crate::api::queue_live::shuffled_positions(entries, &ShuffleRanks::of(queue));
             if self.placements.iter().any(|p| p.seed == Some(seed)) {
                 let mut keyed: Vec<_> = indices
                     .iter()

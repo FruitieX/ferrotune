@@ -753,6 +753,39 @@ test.describe("Mobile Tests", () => {
     await expect(queueSheet).not.toBeVisible();
   });
 
+  test("holding shuffle opens the modes in a drawer", async ({
+    authenticatedPage: page,
+  }) => {
+    await setServerPreference(page, "shuffle", { mode: "random" });
+    await playFirstSong(page);
+    await waitForPlayerReady(page);
+    await page
+      .getByTestId("player-bar")
+      .getByRole("button", { name: "Queue", exact: true })
+      .click();
+    const shuffle = page
+      .getByRole("dialog", { name: "Queue", exact: true })
+      .getByRole("button", { name: "Shuffle", exact: true });
+    await expect(shuffle).toHaveAttribute("aria-pressed", "false");
+
+    await shuffle.hover();
+    await page.mouse.down();
+    const drawer = page.getByRole("dialog", { name: "Shuffle mode" });
+    await expect(drawer).toBeVisible();
+    await page.mouse.up();
+    await expect(drawer).toBeVisible();
+
+    const shuffled = page.waitForResponse(
+      (response) =>
+        response.url().includes("/api/queue/shuffle") && response.ok(),
+    );
+    await drawer.getByText("Spread out", { exact: true }).click();
+    await shuffled;
+    await expect(
+      drawer.getByRole("radio", { name: "Spread out" }),
+    ).toBeChecked();
+  });
+
   test("Back dismisses queue search before closing the mobile queue", async ({
     authenticatedPage: page,
   }) => {

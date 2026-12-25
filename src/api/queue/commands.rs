@@ -265,77 +265,62 @@ async fn start_live_queue(
     }
     let random_start =
         request.shuffle && request.start_song_id.is_none() && request.start_index == 0;
-    let entries = if random_start {
-        Some(source.shuffle_entries(database, user_id).await?)
+    let source_total = if random_start && !source.is_text_search() {
+        None // Shuffling reads the list anyway.
+    } else {
+        Some(source.count(database, user_id).await?)
+    };
+    if source.is_text_search() && source_total.is_some_and(|n| n < FUZZY_SUPPLEMENT_LIMIT) {
+        return Ok(None);
+    }
+    let empty = || {
+        FerrotuneApiError(Error::NotFound(
+            "No songs found for this source".to_string(),
+        ))
+    };
+    let start = match source_total {
+        Some(0) => return Err(empty()),
+        Some(total) if !random_start => {
+            match find_start_entry(database, user_id, request, &source, total).await? {
+                Some(start) => Some(start),
+                None => return Ok(None),
+            }
+        }
+        _ => None,
+    };
+
+    let shuffle = if request.shuffle {
+        let first = start.as_ref().map(|(_, entry)| entry.key.as_str());
+        Some(shuffle_live(database, user_id, &source, None, first).await?)
     } else {
         None
     };
-    let total = match &entries {
-        Some(entries) => entries.len(),
-        None => source.count(database, user_id).await?,
+    let (seed, shuffle_order, ordered) = match shuffle {
+        Some(shuffle) => (Some(shuffle.seed), shuffle.order, shuffle.entries),
+        None => (None, None, None),
     };
-    if source.is_text_search() && total < FUZZY_SUPPLEMENT_LIMIT {
-        return Ok(None);
-    }
-    if total == 0 {
-        return Err(FerrotuneApiError(Error::NotFound(
-            "No songs found for this source".to_string(),
-        )));
-    }
-
-    let shuffle = request.shuffle.then(|| rand::random::<u64>() as i64);
-    let (current_index, current_entry, ordered) =
-        if let (Some(entries), Some(seed)) = (entries, shuffle) {
-            use rand::RngExt;
-            let anchor = entries[rand::rng().random_range(0..total)].clone();
-            let ordered = shuffle_order(entries, seed, Some(&anchor.key));
-            (0, anchor, Some(ordered))
-        } else {
-            // The client's index counts the rows it showed, which may include
-            // disabled songs; the start song's id settles which row was meant (the
-            // nearest one when a playlist repeats it).
-            let requested = request.start_index.min(total - 1);
-            let at_requested = source
-                .entries(database, user_id, requested, Some(1))
-                .await?
-                .into_iter()
-                .next();
-            let (start_index, start_entry) = match (&request.start_song_id, at_requested) {
-                (Some(song_id), Some(entry)) if &entry.song_id == song_id => (requested, entry),
-                (Some(song_id), at_requested) => {
-                    let all = source.entries(database, user_id, 0, None).await?;
-                    match all
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, entry)| &entry.song_id == song_id)
-                        .min_by_key(|(index, _)| index.abs_diff(requested))
-                    {
-                        Some((index, entry)) => (index, entry.clone()),
-                        None => match at_requested {
-                            Some(entry) => (requested, entry),
-                            None => return Ok(None),
-                        },
-                    }
-                }
-                (None, Some(entry)) => (requested, entry),
-                (None, None) => return Ok(None),
-            };
-
-            (
-                if request.shuffle { 0 } else { start_index },
-                start_entry,
-                None,
-            )
-        };
+    let total = match (&ordered, source_total) {
+        (Some(ordered), _) => ordered.len(),
+        (None, Some(total)) => total,
+        (None, None) => 0,
+    };
+    let (current_index, current_entry) = match start {
+        Some((index, entry)) => (if request.shuffle { 0 } else { index }, entry),
+        None => {
+            let first = ordered.as_ref().and_then(|entries| entries.first());
+            (0, first.cloned().ok_or_else(empty)?)
+        }
+    };
 
     settings
         .store(
             database,
             user_id,
-            settings.new_queue(request, current_index, shuffle, None),
+            settings.new_queue(request, current_index, seed, None),
             repo::queue::NewQueueSource::Live {
                 current_entry_key: &current_entry.key,
-                shuffle_anchor_key: shuffle.map(|_| current_entry.key.as_str()),
+                shuffle_anchor_key: seed.map(|_| current_entry.key.as_str()),
+                shuffle_order,
             },
         )
         .await?;
@@ -343,10 +328,44 @@ async fn start_live_queue(
     Ok(Some(StartedQueue {
         total_count: total,
         current_index,
-        is_shuffled: shuffle.is_some(),
+        is_shuffled: seed.is_some(),
         starting_song_id: Some(current_entry.song_id),
         live: Some(LiveList::new(source, total, ordered)),
     }))
+}
+
+/// The source position and entry a live queue was asked to start from.
+///
+/// The client's index counts the rows it showed, which may include disabled
+/// songs; the start song's id settles which row was meant (the nearest one
+/// when a playlist repeats it).
+async fn find_start_entry(
+    database: &crate::db::Database,
+    user_id: i64,
+    request: &StartQueueRequest,
+    source: &LiveSource,
+    total: usize,
+) -> FerrotuneApiResult<Option<(usize, LiveEntry)>> {
+    let requested = request.start_index.min(total - 1);
+    let at_requested = source
+        .entries(database, user_id, requested, Some(1))
+        .await?
+        .into_iter()
+        .next();
+    let Some(song_id) = &request.start_song_id else {
+        return Ok(at_requested.map(|entry| (requested, entry)));
+    };
+    if let Some(entry) = at_requested.as_ref().filter(|e| &e.song_id == song_id) {
+        return Ok(Some((requested, entry.clone())));
+    }
+    let nearest = source
+        .entries(database, user_id, 0, None)
+        .await?
+        .into_iter()
+        .enumerate()
+        .filter(|(_, entry)| &entry.song_id == song_id)
+        .min_by_key(|(index, _)| index.abs_diff(requested));
+    Ok(nearest.or(at_requested.map(|entry| (requested, entry))))
 }
 
 /// Start a queue that stores its source list as rows.
@@ -590,34 +609,23 @@ async fn start_stored_queue(
         }
     }
 
-    let mut chosen_start_index = start_index;
-
-    // Handle shuffle - when starting shuffled playback without a specific song selected,
-    // pick a random starting position for a true shuffle experience
-    let (is_shuffled, shuffle_seed, shuffle_indices, current_index) = if request.shuffle {
-        let seed = rand::random::<u64>() as i64;
-
-        // If no specific song was requested (start_song_id is None) and start_index is 0,
-        // the user pressed "Shuffle" to start from a random position
-        let effective_start =
-            if request.start_song_id.is_none() && start_index == 0 && total_count > 0 {
-                use rand::RngExt;
-                rand::rng().random_range(0..total_count)
-            } else {
-                start_index
-            };
-        chosen_start_index = effective_start;
-
-        let indices = generate_shuffle_indices(total_count, effective_start, seed as u64);
-        let indices_json = serde_json::to_string(&indices)
-            .map_err(|e| Error::Internal(format!("Failed to serialize JSON: {e}")))?;
-        // The current song is at position 0 in the shuffled indices
-        (true, Some(seed), Some(indices_json), 0i64)
-    } else {
-        (false, None, None, start_index as i64)
-    };
-
-    let starting_song_id = song_ids.get(chosen_start_index).cloned();
+    // Pressing "Shuffle" sends neither a song nor a position: the shuffle
+    // picks the first song itself.
+    let (shuffle_seed, shuffle_indices, total_count, current_index, starting_song) =
+        if request.shuffle {
+            let first = (request.start_song_id.is_some() || start_index > 0).then_some(start_index);
+            let indices = shuffle_stored(&state.database, user_id, &song_ids, first).await?;
+            (
+                Some(rand::random::<u64>() as i64),
+                Some(shuffle_json(&indices)?),
+                indices.len(),
+                0,
+                indices.first().copied(),
+            )
+        } else {
+            (None, None, total_count, start_index, Some(start_index))
+        };
+    let starting_song_id = starting_song.and_then(|index| song_ids.get(index).cloned());
 
     let entries: Vec<(String, Option<String>)> = song_ids
         .into_iter()
@@ -636,7 +644,7 @@ async fn start_stored_queue(
             user_id,
             settings.new_queue(
                 request,
-                current_index as usize,
+                current_index,
                 shuffle_seed,
                 shuffle_indices.as_deref(),
             ),
@@ -646,8 +654,8 @@ async fn start_stored_queue(
 
     Ok(StartedQueue {
         total_count,
-        current_index: current_index as usize,
-        is_shuffled,
+        current_index,
+        is_shuffled: shuffle_seed.is_some(),
         starting_song_id,
         live: None,
     })
@@ -847,20 +855,26 @@ pub async fn toggle_shuffle(
                     .map(|entry| entry.key)
                     .or_else(|| queue.current_entry_key.clone())
             };
-        let (shuffle, new_index) = if request.enabled {
+        let moves = LiveMoves::load(&queue)?;
+        let (shuffle, new_index, total_count) = if request.enabled {
             // The playing entry starts the new shuffle.
+            let first = current_key.as_deref();
+            let new =
+                shuffle_live(database, user.user_id, &live.source, Some(&moves), first).await?;
+            let total_count = new.entries.as_ref().map_or(total_count, Vec::len);
             let shuffle = repo::queue::LiveShuffle {
                 is_shuffled: true,
-                seed: Some(rand::random::<u64>() as i64),
+                seed: Some(new.seed),
+                order: new.order,
                 anchor_key: current_key.as_deref(),
                 current_index: 0,
                 current_entry_key: current_key.as_deref(),
                 position_ms,
             };
-            (shuffle, 0)
+            (shuffle, 0, total_count)
         } else {
             let mut source_order = live.source.entries(database, user.user_id, 0, None).await?;
-            LiveMoves::load(&queue)?.apply_source(&mut source_order);
+            moves.apply_source(&mut source_order);
             let index = current_key
                 .as_deref()
                 .and_then(|key| source_order.iter().position(|entry| entry.key == key))
@@ -868,12 +882,13 @@ pub async fn toggle_shuffle(
             let shuffle = repo::queue::LiveShuffle {
                 is_shuffled: false,
                 seed: None,
+                order: None,
                 anchor_key: None,
                 current_index: index as i64,
                 current_entry_key: current_key.as_deref(),
                 position_ms,
             };
-            (shuffle, index)
+            (shuffle, index, source_order.len())
         };
         if !repo::queue::update_live_queue_shuffle(
             database,
@@ -922,9 +937,17 @@ pub async fn toggle_shuffle(
             current_index
         };
 
-        let indices = generate_shuffle_indices(total_count, original_index, seed as u64);
-        let indices_json = serde_json::to_string(&indices)
-            .map_err(|e| Error::Internal(format!("Failed to serialize JSON: {e}")))?;
+        let song_ids =
+            repo::queue::get_queue_song_ids_by_session(&state.database, session_id).await?;
+        let indices = shuffle_stored(
+            &state.database,
+            user.user_id,
+            &song_ids,
+            Some(original_index),
+        )
+        .await?;
+        let total_count = indices.len();
+        let indices_json = shuffle_json(&indices)?;
 
         // Current song is now at shuffled position 0
         let updated = repo::queue::update_queue_shuffle_by_session(
@@ -974,6 +997,10 @@ pub async fn toggle_shuffle(
         )
         .await;
         let original_index = indices.get(current_index).copied().unwrap_or(current_index);
+
+        // Songs excluded from shuffle are back.
+        let total_count =
+            repo::queue::get_queue_length_by_session(&state.database, session_id).await? as usize;
 
         let updated = repo::queue::update_queue_shuffle_by_session(
             &state.database,
@@ -1094,27 +1121,25 @@ pub async fn update_position(
         ..Default::default()
     };
     if reshuffle {
-        use rand::RngExt;
         if source_total == 0 {
             return Err(Error::InvalidRequest("Empty source".into()).into());
         }
-        let start = rand::rng().random_range(0..source_total);
-        let seed = rand::random::<u64>();
-        change.reshuffle_seed = Some(seed as i64);
+        let database = &state.database;
         change.played_count = Some(0);
         change.position_ms = Some(0);
-        if let Some(live) = live.as_mut() {
-            change.live_cursor = Some(
-                live.at(&state.database, &queue, user.user_id, start)
-                    .await?
-                    .map(|entry| entry.key),
-            );
+        if let Some(live) = live.as_ref() {
+            let moves = LiveMoves::load(&queue)?;
+            let new =
+                shuffle_live(database, user.user_id, &live.source, Some(&moves), None).await?;
+            change.reshuffle_seed = Some(new.seed);
+            change.shuffle_order = new.order;
+            let first = new.entries.as_ref().and_then(|entries| entries.first());
+            change.live_cursor = Some(first.map(|entry| entry.key.clone()));
         } else {
-            change.shuffle_indices_json = Some(shuffle_json(&generate_shuffle_indices(
-                source_total,
-                start,
-                seed,
-            ))?);
+            let song_ids = repo::queue::get_queue_song_ids_by_session(database, session_id).await?;
+            let indices = shuffle_stored(database, user.user_id, &song_ids, None).await?;
+            change.reshuffle_seed = Some(rand::random::<u64>() as i64);
+            change.shuffle_indices_json = Some(shuffle_json(&indices)?);
         }
     } else {
         let item = layout

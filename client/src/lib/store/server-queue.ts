@@ -1163,12 +1163,15 @@ export const playAtIndexAtom = atom(null, async (get, set, index: number) => {
   }
 });
 
-// Toggle shuffle
-export const toggleShuffleAtom = atom(null, async (get, set) => {
+export const toggleShuffleAtom = atom(null, (get, set) =>
+  set(setShuffleAtom, !get(serverQueueStateAtom)?.isShuffled),
+);
+
+/** Turn shuffle on or off. Turning it on again shuffles anew, with the current mode. */
+export const setShuffleAtom = atom(null, async (get, set, enabled: boolean) => {
   const state = get(serverQueueStateAtom);
   if (!state) return;
 
-  const newShuffleState = !state.isShuffled;
   const sessionId = get(effectiveSessionIdAtom) ?? undefined;
 
   const client = getClient();
@@ -1177,7 +1180,7 @@ export const toggleShuffleAtom = atom(null, async (get, set) => {
   set(isQueueOperationPendingAtom, true);
 
   try {
-    await client.toggleServerShuffle(newShuffleState, sessionId);
+    await client.toggleServerShuffle(enabled, sessionId);
     if (!isCurrentSession(get, sessionId)) {
       return;
     }

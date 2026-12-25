@@ -287,6 +287,7 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
     var menuEntry by remember { mutableStateOf<QueueEntry?>(null) }
     var moveEntry by remember { mutableStateOf<QueueEntry?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
+    var shuffleModes by remember { mutableStateOf(false) }
     var historyExpanded by remember { mutableStateOf(false) }
     var autoplayExpanded by remember { mutableStateOf(true) }
     var saveQueue by remember(state.sessionId) { mutableStateOf(false) }
@@ -521,6 +522,7 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
                             sourceName = sourceLabel,
                             player = player,
                             onToggleShuffle = viewModel::toggleShuffle,
+                            onShuffleMode = { shuffleModes = true },
                             onPrevious = { playerViewModel.previous() },
                             onPlayPause = playerViewModel::togglePlayPause,
                             onNext = playerViewModel::next,
@@ -762,6 +764,8 @@ private fun QueuePanel(onDismiss: () -> Unit, viewModel: QueueSheetViewModel, pl
         )
     }
 
+    if (shuffleModes) ShuffleModeSheet(onDismiss = { shuffleModes = false })
+
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
@@ -861,6 +865,7 @@ private fun QueueNowPlaying(
     sourceName: String?,
     player: PlayerUiState,
     onToggleShuffle: () -> Unit,
+    onShuffleMode: () -> Unit,
     onPrevious: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
@@ -924,6 +929,7 @@ private fun QueueNowPlaying(
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onToggleShuffle()
             },
+            onShuffleMode = onShuffleMode,
             onPrevious = onPrevious,
             onPlayPause = onPlayPause,
             onNext = onNext,

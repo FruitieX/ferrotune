@@ -12,6 +12,7 @@ import {
   type HomeSectionConfig,
 } from "@/lib/utils/home-sections";
 import type { ForgottenFavoritesSettings } from "@/lib/api/generated/ForgottenFavoritesSettings";
+import type { ShuffleSettings } from "@/lib/api/generated/ShuffleSettings";
 import type {
   AlbumSortField,
   ArtistSortField,
@@ -59,6 +60,21 @@ export const forgottenFavoritesSettingsAtom =
     minPlays: 10,
     notPlayedSinceDays: 90,
   });
+
+// How shuffle orders queues; the server reads this preference whenever a
+// shuffle starts (defaults mirror `ShuffleSettings` in `src/api/shuffle.rs`).
+export const shuffleSettingsAtom = atomWithServerStorage<ShuffleSettings>(
+  "shuffle",
+  {
+    mode: "random",
+    rediscoverStrength: 60,
+    driftLooseness: 5,
+    driftDetours: 10,
+  },
+);
+
+/** The shuffle mode picker on touch screens. */
+export const shuffleDrawerOpenAtom = atom(false);
 
 // Queue panel state - persisted so sidebar stays open on reload
 export const queuePanelOpenAtom = atomWithClientAccountStorage<boolean>(

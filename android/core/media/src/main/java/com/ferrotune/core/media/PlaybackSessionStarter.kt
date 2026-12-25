@@ -248,7 +248,7 @@ class PlaybackSessionStarter @Inject constructor(
 
     override suspend fun refreshQueue() = repository.refreshQueue("queue edit")
 
-    override suspend fun setShuffle(enabled: Boolean) = repository.setShuffle(enabled)
+    override suspend fun setShuffle(enabled: Boolean, reshuffle: Boolean) = repository.setShuffle(enabled, reshuffle)
 
     override suspend fun setRepeatMode(mode: String) = repository.setRepeatMode(mode)
 

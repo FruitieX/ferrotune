@@ -36,6 +36,7 @@ pub(crate) mod rediscover;
 pub mod scanner;
 pub mod scrobbles;
 pub mod sessions;
+pub(crate) mod shuffle;
 pub mod song_flags;
 pub mod song_likes;
 pub mod songs;

@@ -1,4 +1,5 @@
 import { PlaybackInfoDialog } from "@/components/player/playback-info";
+import { ShuffleModeDrawer } from "@/components/player/shuffle-button";
 import { SleepTimerDialog } from "@/components/player/sleep-timer";
 import { useLocation } from "react-router-dom";
 import { Suspense } from "react";
@@ -73,6 +74,7 @@ export default function RootLayout({
             {/* Fullscreen player - modal overlay */}
             <FullscreenPlayer />
             <CommandPalette />
+            <ShuffleModeDrawer />
             <SleepTimerDialog />
             <PlaybackInfoDialog />
           </div>

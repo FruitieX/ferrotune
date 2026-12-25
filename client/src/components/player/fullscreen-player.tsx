@@ -1,3 +1,4 @@
+import { ShuffleButton } from "@/components/player/shuffle-button";
 import { PlayerMenuItems } from "./player-menu-items";
 import { FullscreenLyrics } from "./fullscreen-lyrics";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
@@ -68,7 +69,6 @@ import {
 import {
   currentSongAtom,
   serverQueueStateAtom,
-  toggleShuffleAtom,
   queueWindowAtom,
 } from "@/lib/store/server-queue";
 import { isOfflineModeAtom } from "@/lib/store/offline";
@@ -221,7 +221,6 @@ export function FullscreenPlayer() {
   const [repeatMode, setRepeatMode] = useAtom(repeatModeAtom);
   const [isMuted, setIsMuted] = useAtom(isMutedAtom);
   const queueState = useAtomValue(serverQueueStateAtom);
-  const toggleShuffle = useSetAtom(toggleShuffleAtom);
   const queuePanelOpen = useAtomValue(queuePanelOpenAtom);
   const setQueuePanelOpen = useSetAtom(queuePanelOpenAtom);
   const [sideQueueOpen, setSideQueueOpen] = useAtom(
@@ -1612,21 +1611,9 @@ export function FullscreenPlayer() {
                 }
                 className="flex items-center justify-center gap-6 mb-8"
               >
-                <Button
-                  aria-label="Shuffle"
-                  variant="ghost"
-                  size="icon"
-                  className={cn(
-                    "rounded-full",
-                    queueState?.isShuffled && "text-primary hover:text-primary",
-                  )}
-                  onClick={() => {
-                    hapticToggle();
-                    toggleShuffle();
-                  }}
-                >
+                <ShuffleButton className="rounded-full">
                   <Shuffle className="w-5 h-5" />
-                </Button>
+                </ShuffleButton>
 
                 <Button
                   aria-label="Previous"

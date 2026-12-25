@@ -2476,16 +2476,18 @@ class PlaybackService : MediaSessionService() {
     }
 
     /**
-     * Toggle shuffle.
+     * Toggle shuffle, or with [reshuffle] also shuffle an already shuffled queue again.
      * Surgically updates surrounding tracks without interrupting the currently playing track.
      */
     fun autonomousToggleShuffle(
         enabled: Boolean,
         emitQueueState: Boolean = false,
+        reshuffle: Boolean = false,
     ): CompletableDeferred<Unit> {
         val deferred = CompletableDeferred<Unit>()
         Log.d(TAG, "autonomousToggleShuffle($enabled, emitQueueState=$emitQueueState)")
-        if (enabled == isShuffled) {
+        val again = enabled && isShuffled && reshuffle
+        if (enabled == isShuffled && !again) {
             updateMediaButtonPreferences()
             invalidateSessionExport()
             if (emitQueueState) {
@@ -2512,6 +2514,12 @@ class PlaybackService : MediaSessionService() {
                 // Fetch the reordered queue window
                 val queueResponse = apiClient.getQueueWindow(QUEUE_WINDOW_RADIUS)
                 handler.post {
+                    // A new revision is all that tells the queue panel about an
+                    // order that changed while shuffle stayed on.
+                    if (again) {
+                        invalidateVersion++
+                        emitStateChange()
+                    }
                     if (!isQueueLoadGenerationCurrent(generation, "toggle shuffle")) {
                         // A newer load (usually the server's QueueUpdated echo of
                         // this toggle) applies the queue and publishes the state.

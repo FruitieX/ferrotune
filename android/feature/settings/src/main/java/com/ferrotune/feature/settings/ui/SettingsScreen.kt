@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ferrotune.core.actions.ShuffleModePicker
 import com.ferrotune.core.designsystem.components.PageIconHeader
 import com.ferrotune.core.designsystem.components.SectionCard
 import com.ferrotune.core.designsystem.components.StatTile
@@ -113,6 +114,7 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val playback by viewModel.playbackSettings.collectAsStateWithLifecycle()
+    val shuffle by viewModel.shuffleSettings.collectAsStateWithLifecycle()
     val applySearchTerms by viewModel.applySearchTermsToQueue.collectAsStateWithLifecycle()
     val downloads by viewModel.downloadSettings.collectAsStateWithLifecycle()
     val accent by viewModel.accent.collectAsStateWithLifecycle()
@@ -311,6 +313,17 @@ fun SettingsScreen(
                         checked = applySearchTerms,
                         onCheckedChange = viewModel::setApplySearchTermsToQueue,
                     )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column {
+                            Text("Shuffle mode", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "How the next shuffle orders songs. Hold the player's shuffle button to change it there.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        ShuffleModePicker(settings = shuffle, onChange = viewModel::setShuffleSettings)
+                    }
                     ChoiceRow(
                         label = "ReplayGain",
                         options = PlaybackSettingsRepository.REPLAY_GAIN_MODES,

@@ -29,11 +29,12 @@ impl LiveList {
         if queue.live_moves_json.is_some() {
             let moves = LiveMoves::load(queue)?;
             let entries = if queue.is_shuffled {
-                let seed = queue.shuffle_seed.unwrap_or_default();
                 let mut entries = source.shuffle_entries(database, user_id).await?;
                 moves.include_added(&mut entries);
-                let mut ordered = shuffle_order(entries, seed, queue.shuffle_anchor_key.as_deref());
-                moves.apply_shuffled_entries(&mut ordered, seed);
+                let mut ordered = shuffle_order(entries, &ShuffleRanks::of(queue));
+                moves.apply_shuffled_entries(&mut ordered, queue.shuffle_seed.unwrap_or_default());
+                // After the moves: an excluded song may be a moved row's neighbor.
+                retain_shuffled(database, queue, user_id, &mut ordered).await?;
                 ordered
             } else {
                 let mut entries = source.entries(database, user_id, 0, None).await?;
@@ -43,13 +44,10 @@ impl LiveList {
             return Ok(Self::new(source, entries.len(), Some(entries)));
         }
         if queue.is_shuffled {
-            let entries = source.shuffle_entries(database, user_id).await?;
+            let mut entries = source.shuffle_entries(database, user_id).await?;
+            retain_shuffled(database, queue, user_id, &mut entries).await?;
             let mut list = Self::new(source, entries.len(), None);
-            list.ranked = Some(RankedEntries::new(
-                entries,
-                queue.shuffle_seed.unwrap_or_default(),
-                queue.shuffle_anchor_key.as_deref(),
-            ));
+            list.ranked = Some(RankedEntries::new(entries, &ShuffleRanks::of(queue)));
             Ok(list)
         } else {
             let total = source.count(database, user_id).await?;
@@ -68,11 +66,9 @@ impl LiveList {
             let entries = if let Some(ranked) = self.ranked.take() {
                 ranked.into_ordered()
             } else if queue.is_shuffled {
-                shuffle_order(
-                    self.source.shuffle_entries(database, user_id).await?,
-                    queue.shuffle_seed.unwrap_or_default(),
-                    queue.shuffle_anchor_key.as_deref(),
-                )
+                let mut entries = self.source.shuffle_entries(database, user_id).await?;
+                retain_shuffled(database, queue, user_id, &mut entries).await?;
+                shuffle_order(entries, &ShuffleRanks::of(queue))
             } else {
                 self.source.entries(database, user_id, 0, None).await?
             };
@@ -121,8 +117,25 @@ impl LiveList {
     }
 }
 
+/// `retain_shuffleable` for a shuffled live queue.
+async fn retain_shuffled(
+    database: &crate::db::Database,
+    queue: &PlayQueue,
+    user_id: i64,
+    entries: &mut Vec<LiveEntry>,
+) -> FerrotuneApiResult<()> {
+    let excludes = ShuffleExcludes::for_user(database, user_id).await?;
+    let picked = [
+        queue.shuffle_anchor_key.as_deref(),
+        queue.current_entry_key.as_deref(),
+    ];
+    retain_shuffleable(entries, &excludes, picked);
+    Ok(())
+}
+
 /// A queue as of this request: its source-list length and, for a live
-/// queue, the list.
+/// queue, the list. A shuffled list leaves out the songs excluded from
+/// shuffle, so it can be shorter than the rows of a stored queue.
 pub(super) struct ResolvedQueue {
     pub(super) queue: PlayQueue,
     pub(super) source_total: usize,
@@ -139,8 +152,11 @@ pub(super) async fn resolve_queue(
     mut queue: PlayQueue,
 ) -> FerrotuneApiResult<ResolvedQueue> {
     if !queue.is_lazy {
-        let source_total =
-            repo::queue::get_queue_length_by_session(database, session_id).await? as usize;
+        let shuffled = queue.is_shuffled.then(|| queue.shuffle_indices()).flatten();
+        let source_total = match shuffled {
+            Some(indices) => indices.len(),
+            None => repo::queue::get_queue_length_by_session(database, session_id).await? as usize,
+        };
         return Ok(ResolvedQueue {
             queue,
             source_total,
@@ -226,8 +242,18 @@ pub(super) async fn ensure_materialized(
         .entries(&state.database, user_id, 0, None)
         .await?;
     let moves = LiveMoves::load(&queue)?;
-    let indices = moves.snapshot(&mut entries, &queue);
-    if entries.len() != live.total {
+    let mut indices = moves.snapshot(&mut entries, &queue);
+    if let Some(indices) = &mut indices {
+        // The rows keep excluded songs for when shuffle is turned off.
+        let mut shuffled = entries.clone();
+        retain_shuffled(&state.database, &queue, user_id, &mut shuffled).await?;
+        if shuffled.len() < entries.len() {
+            let kept: std::collections::HashSet<&str> =
+                shuffled.iter().map(|entry| entry.key.as_str()).collect();
+            indices.retain(|&index| kept.contains(entries[index].key.as_str()));
+        }
+    }
+    if indices.as_ref().map_or(entries.len(), Vec::len) != live.total {
         return Err(Error::InvalidRequest("Queue changed before edit".into()).into());
     }
     if entries.len() > MAX_QUEUE_SIZE {

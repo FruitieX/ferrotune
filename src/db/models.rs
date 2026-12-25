@@ -623,6 +623,10 @@ pub struct PlayQueue {
     pub shuffle_anchor_key: Option<String>,
     /// Queue-local placements against stable live source keys.
     pub live_moves_json: Option<String>,
+    /// Live queues shuffled by a mode other than random: the play order as
+    /// key hashes (see `api::queue_live::ShuffleRanks`).
+    #[serde(skip)]
+    pub shuffle_order: Option<Vec<u8>>,
     /// Entries right before the current one that were played since the queue
     /// started or was shuffled; see [`PlayQueue::history_start`].
     pub played_count: i64,

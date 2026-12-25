@@ -8,17 +8,20 @@
 //! (`current_entry_key`: a playlist entry id, else the song id) and finds it
 //! again when the list shifts.
 //!
-//! Shuffle is a seeded hash order: the entry the shuffle started from
-//! (`shuffle_anchor_key`) first, then every other entry sorted by a hash of
-//! the seed and its key. A song added later lands at a random spot and the
-//! rest keep their order.
+//! A random shuffle is a seeded hash order: the entry the shuffle started
+//! from (`shuffle_anchor_key`) first, then every other entry sorted by a hash
+//! of the seed and its key. The other shuffle modes (see `shuffle`) store the
+//! order they settled on (`shuffle_order`). Either way a song added later
+//! lands at a random spot and the rest keep their order.
 //!
 //! Songs the user disabled are left out of the list itself, so positions
-//! agree between counts, pages and lookups. Queue moves are replayed by
+//! agree between counts, pages and lookups, and songs excluded from shuffle
+//! are left out while it is on (`retain_shuffleable`). Queue moves are replayed by
 //! entry key (queue::live_moves). Autoplay and legacy rows can freeze that
 //! order in queue::ensure_materialized.
 
 use crate::api::common::search::{count_live_search_songs, live_search_song_ids, SearchParams};
+use crate::api::shuffle::ShuffleExcludes;
 use crate::db::models::{PlayQueue, QueueSourceType};
 use crate::db::repo::playlists::{
     count_playlist_queue_entries, playlist_queue_entries, PlaylistEntryPageOptions,
@@ -26,6 +29,7 @@ use crate::db::repo::playlists::{
 };
 use crate::db::Database;
 use crate::error::{Error, Result};
+use std::collections::HashMap;
 
 /// One song of a live list.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -331,31 +335,99 @@ fn order_holds_while_playing(sort_field: Option<&str>) -> bool {
     )
 }
 
-/// The shuffled order of a live list: the anchor first, then every other
-/// entry by a seeded hash of its key.
-pub(crate) fn shuffle_order(
-    entries: Vec<LiveEntry>,
-    seed: i64,
-    anchor_key: Option<&str>,
-) -> Vec<LiveEntry> {
-    RankedEntries::new(entries, seed, anchor_key).into_ordered()
+/// Prefix of the keys of songs that came from Up Next: rows of the queue only.
+pub(crate) const QUEUED_KEY_PREFIX: &str = "queued:";
+
+/// Leave out songs excluded from shuffle, except the ones the user picked:
+/// the song a shuffle started from, the one playing and those from Up Next.
+pub(crate) fn retain_shuffleable(
+    entries: &mut Vec<LiveEntry>,
+    excludes: &ShuffleExcludes,
+    picked: [Option<&str>; 2],
+) {
+    excludes.apply(
+        entries,
+        |entry| &entry.song_id,
+        |entry| {
+            picked.contains(&Some(entry.key.as_str())) || entry.key.starts_with(QUEUED_KEY_PREFIX)
+        },
+    );
 }
 
-fn entry_rank(entry: &LiveEntry, seed: i64, anchor: Option<&str>) -> Option<u64> {
-    (Some(entry.key.as_str()) != anchor).then(|| shuffle_rank(seed, &entry.key))
+/// Where each entry of a live shuffle goes: the anchor first, then the
+/// others in the stored order, or by a seeded hash of their key when the
+/// shuffle is plain random. An entry the stored order doesn't know was added
+/// later and goes to a random spot.
+pub(crate) struct ShuffleRanks<'a> {
+    seed: i64,
+    anchor: Option<&'a str>,
+    stored: Option<HashMap<u64, u32>>,
+}
+
+impl<'a> ShuffleRanks<'a> {
+    /// `stored` is the order from `stored_order`, `None` for plain random.
+    pub(crate) fn new(seed: i64, anchor: Option<&'a str>, stored: Option<&[u8]>) -> Self {
+        Self {
+            seed,
+            anchor,
+            stored: stored.map(|order| {
+                let hashes = order.as_chunks::<8>().0.iter();
+                hashes
+                    .zip(0..)
+                    .map(|(hash, place)| (u64::from_le_bytes(*hash), place))
+                    .collect()
+            }),
+        }
+    }
+
+    pub(crate) fn of(queue: &'a PlayQueue) -> Self {
+        Self::new(
+            queue.shuffle_seed.unwrap_or_default(),
+            queue.shuffle_anchor_key.as_deref(),
+            queue.shuffle_order.as_deref(),
+        )
+    }
+
+    /// The value to store for entries in play order (`PlayQueue::shuffle_order`).
+    pub(crate) fn stored_order(seed: i64, ordered: &[LiveEntry]) -> Vec<u8> {
+        ordered
+            .iter()
+            .flat_map(|entry| shuffle_rank(seed, &entry.key).to_le_bytes())
+            .collect()
+    }
+
+    fn rank(&self, entry: &LiveEntry) -> Option<u64> {
+        if Some(entry.key.as_str()) == self.anchor {
+            return None;
+        }
+        let hash = shuffle_rank(self.seed, &entry.key);
+        let Some(stored) = &self.stored else {
+            return Some(hash);
+        };
+        Some(match stored.get(&hash) {
+            Some(&place) => u64::from(place) << 32,
+            None => {
+                // The upper bits pick a place, the lower ones keep several
+                // songs added there apart.
+                let place = (u128::from(hash) * stored.len() as u128) >> 64;
+                ((place as u64) << 32) | (hash & 0xffff_ffff).max(1)
+            }
+        })
+    }
+}
+
+/// The shuffled order of a live list.
+pub(crate) fn shuffle_order(entries: Vec<LiveEntry>, ranks: &ShuffleRanks) -> Vec<LiveEntry> {
+    RankedEntries::new(entries, ranks).into_ordered()
 }
 
 /// Snapshot the live shuffle as source positions without cloning the songs
 /// or building a second key-to-position map.
-pub(crate) fn shuffled_positions(
-    entries: &[LiveEntry],
-    seed: i64,
-    anchor: Option<&str>,
-) -> Vec<usize> {
+pub(crate) fn shuffled_positions(entries: &[LiveEntry], ranks: &ShuffleRanks) -> Vec<usize> {
     let mut positions: Vec<_> = (0..entries.len()).collect();
     positions.sort_by_cached_key(|&index| {
         let entry = &entries[index];
-        (entry_rank(entry, seed, anchor), entry.key.as_str())
+        (ranks.rank(entry), entry.key.as_str())
     });
     positions
 }
@@ -366,11 +438,11 @@ pub(crate) fn shuffled_positions(
 pub(crate) struct RankedEntries(Vec<(Option<u64>, LiveEntry)>);
 
 impl RankedEntries {
-    pub(crate) fn new(entries: Vec<LiveEntry>, seed: i64, anchor: Option<&str>) -> Self {
+    pub(crate) fn new(entries: Vec<LiveEntry>, ranks: &ShuffleRanks) -> Self {
         Self(
             entries
                 .into_iter()
-                .map(|entry| (entry_rank(&entry, seed, anchor), entry))
+                .map(|entry| (ranks.rank(&entry), entry))
                 .collect(),
         )
     }
@@ -417,7 +489,7 @@ fn shuffle_rank(seed: i64, key: &str) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{order_holds_while_playing, shuffle_order, shuffle_rank, LiveEntry};
+    use super::{order_holds_while_playing, shuffle_rank, LiveEntry, ShuffleRanks};
 
     fn entries(keys: &[&str]) -> Vec<LiveEntry> {
         keys.iter()
@@ -429,6 +501,10 @@ mod tests {
         entries.iter().map(|entry| entry.key.as_str()).collect()
     }
 
+    fn shuffle_order(entries: Vec<LiveEntry>, seed: i64, anchor: Option<&str>) -> Vec<LiveEntry> {
+        super::shuffle_order(entries, &ShuffleRanks::new(seed, anchor, None))
+    }
+
     #[test]
     fn partial_shuffle_matches_full_order_across_distant_jumps() {
         let entries: Vec<_> = (0..4096)
@@ -436,9 +512,11 @@ mod tests {
             .collect();
         for anchor in [None, Some("song-3950"), Some("missing")] {
             let expected = shuffle_order(entries.clone(), 42, anchor);
-            let positions = super::shuffled_positions(&entries, 42, anchor);
+            let positions =
+                super::shuffled_positions(&entries, &ShuffleRanks::new(42, anchor, None));
             assert!(positions.iter().map(|&i| &entries[i]).eq(expected.iter()));
-            let mut ranked = super::RankedEntries::new(entries.clone(), 42, anchor);
+            let mut ranked =
+                super::RankedEntries::new(entries.clone(), &ShuffleRanks::new(42, anchor, None));
             for (start, count) in [
                 (0, 1),
                 (3900, 1),
@@ -509,5 +587,22 @@ mod tests {
         let after = shuffle_order(entries(&["a", "b", "x", "c", "d", "e"]), 5, Some("c"));
         let without_new: Vec<&str> = keys(&after).into_iter().filter(|k| *k != "x").collect();
         assert_eq!(without_new, keys(&before));
+    }
+
+    #[test]
+    fn a_stored_order_replays_and_places_new_songs_between_the_others() {
+        let order = entries(&["d", "a", "c", "b"]);
+        let stored = ShuffleRanks::stored_order(9, &order);
+        let ranks = ShuffleRanks::new(9, Some("d"), Some(&stored));
+        let replayed = super::shuffle_order(entries(&["a", "b", "c", "d"]), &ranks);
+        assert_eq!(keys(&replayed), ["d", "a", "c", "b"]);
+
+        let grown = super::shuffle_order(entries(&["x", "a", "b", "y", "c", "d", "z"]), &ranks);
+        assert_eq!(grown[0].key, "d");
+        let known: Vec<&str> = keys(&grown)
+            .into_iter()
+            .filter(|key| !["x", "y", "z"].contains(key))
+            .collect();
+        assert_eq!(known, ["d", "a", "c", "b"]);
     }
 }

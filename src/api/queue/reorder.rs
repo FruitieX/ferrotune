@@ -609,38 +609,6 @@ pub async fn move_in_queue(
     }))
 }
 
-/// Generate shuffle indices that keep played tracks in order and only shuffle upcoming tracks.
-///
-/// When shuffling:
-/// - Tracks from 0 to current_index (inclusive) remain in their original positions (already played)
-/// - Tracks after current_index are shuffled
-/// - The current track stays at current_index
-pub(super) fn generate_shuffle_indices(
-    total: usize,
-    current_index: usize,
-    seed: u64,
-) -> Vec<usize> {
-    if total == 0 {
-        return vec![];
-    }
-
-    if total == 1 {
-        return vec![0];
-    }
-
-    // Place current song at position 0, shuffle ALL other songs after it.
-    // This ensures every track in the source is reachable regardless of
-    // where playback started.
-    let mut others: Vec<usize> = (0..total).filter(|&i| i != current_index).collect();
-    let mut rng = StdRng::seed_from_u64(seed);
-    others.shuffle(&mut rng);
-
-    let mut indices = Vec::with_capacity(total);
-    indices.push(current_index);
-    indices.extend(others);
-    indices
-}
-
 /// Get shuffle indices from the in-memory cache, or parse from JSON and cache.
 pub(super) async fn get_shuffle_indices(
     state: &AppState,

@@ -48,9 +48,12 @@ class FakePlaybackStarter(private val failure: String? = null) : PlaybackStarter
 
     val shuffleChanges = mutableListOf<Boolean>()
 
-    override suspend fun setShuffle(enabled: Boolean) {
+    var reshuffles = 0
+
+    override suspend fun setShuffle(enabled: Boolean, reshuffle: Boolean) {
         failure?.let { throw IllegalStateException(it) }
         shuffleChanges += enabled
+        if (reshuffle) reshuffles++
         state.value = state.value.copy(isShuffled = enabled)
     }
 

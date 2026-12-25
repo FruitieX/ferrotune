@@ -46,6 +46,7 @@ pub struct Model {
     pub played_count: i64,
     #[sea_orm(column_type = "Text", nullable)]
     pub live_moves_json: Option<String>,
+    pub shuffle_order: Option<Vec<u8>>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

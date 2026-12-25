@@ -11,7 +11,9 @@ import com.ferrotune.core.model.ThemeMode
 import com.ferrotune.core.network.ConnectivityMonitor
 import com.ferrotune.core.network.FerrotuneApiProvider
 import com.ferrotune.core.network.ServerPreferences
+import com.ferrotune.core.network.ShuffleSettingsRepository
 import com.ferrotune.core.network.apiCall
+import com.ferrotune.core.network.generated.ShuffleSettings
 import com.ferrotune.core.network.generated.StatsResponse
 import com.ferrotune.feature.downloads.data.DownloadSettings
 import com.ferrotune.feature.downloads.data.DownloadSettingsRepository
@@ -36,6 +38,7 @@ class SettingsViewModel @Inject constructor(
     private val playbackSettingsRepository: PlaybackSettingsRepository,
     private val downloadSettingsRepository: DownloadSettingsRepository,
     private val accentSettingsRepository: AccentSettingsRepository,
+    private val shuffleSettingsRepository: ShuffleSettingsRepository,
     private val serverPreferences: ServerPreferences,
     private val themeModeStore: ThemeModeStore,
     private val apiProvider: FerrotuneApiProvider,
@@ -45,6 +48,7 @@ class SettingsViewModel @Inject constructor(
 
     val playbackSettings: StateFlow<PlaybackSettings> = playbackSettingsRepository.settings
     val applySearchTermsToQueue: StateFlow<Boolean> = playbackSettingsRepository.applySearchTermsToQueue
+    val shuffleSettings: StateFlow<ShuffleSettings> = shuffleSettingsRepository.settings
     val downloadSettings: StateFlow<DownloadSettings> = downloadSettingsRepository.settings
     val accent: StateFlow<AccentState> = accentSettingsRepository.state
     val themeMode: StateFlow<ThemeMode> = themeModeStore.themeMode
@@ -112,6 +116,10 @@ class SettingsViewModel @Inject constructor(
 
     fun setEndlessAutoplay(enabled: Boolean) {
         save(PLAYBACK_FAILURE) { playbackSettingsRepository.setEndlessAutoplay(enabled) }
+    }
+
+    fun setShuffleSettings(settings: ShuffleSettings) {
+        save(PLAYBACK_FAILURE) { shuffleSettingsRepository.set(settings) }
     }
 
     fun setTranscodingEnabled(enabled: Boolean) {

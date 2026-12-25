@@ -193,7 +193,8 @@ class PlaybackRepository @Inject constructor(
 
     suspend fun setRepeatMode(mode: String) = awaitService().setRepeatMode(mode)
 
-    suspend fun setShuffle(enabled: Boolean) = awaitService().autonomousToggleShuffle(enabled).await()
+    suspend fun setShuffle(enabled: Boolean, reshuffle: Boolean = false) =
+        awaitService().autonomousToggleShuffle(enabled, reshuffle = reshuffle).await()
 
     suspend fun setVolume(volume: Float) = awaitService().setVolume(volume)
 

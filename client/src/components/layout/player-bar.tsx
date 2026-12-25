@@ -1,3 +1,4 @@
+import { ShuffleButton } from "@/components/player/shuffle-button";
 import { PlayerMenuItems } from "@/components/player/player-menu-items";
 import { PlaybackControls } from "@/components/player/playback-controls";
 import { Link, useLocation } from "react-router-dom";
@@ -941,7 +942,7 @@ function QueueButton() {
 function MobileMoreMenu() {
   const [isOpen, setIsOpen] = useState(false);
   const setFullscreenOpen = useSetAtom(fullscreenPlayerOpenAtom);
-  const { isShuffled, toggleShuffle } = useShuffle();
+  const { isShuffled } = useShuffle();
   const { repeatMode, cycleRepeatMode } = useRepeatMode();
   const { volume, isMuted, toggleMute, changeVolume } = useVolumeControl();
   const { togglePlayPause, next, previous } = useAudioEngine();
@@ -1070,21 +1071,10 @@ function MobileMoreMenu() {
             </Button>
           )}
           {/* Shuffle */}
-          <Button
-            variant="ghost"
-            size="sm"
-            className={cn(
-              "justify-start gap-2",
-              isShuffled && "text-primary hover:text-primary",
-            )}
-            onClick={() => {
-              hapticToggle();
-              toggleShuffle();
-            }}
-          >
+          <ShuffleButton size="sm" className="justify-start gap-2">
             <Shuffle className="w-4 h-4" />
             Shuffle {isShuffled && "On"}
-          </Button>
+          </ShuffleButton>
           {/* Repeat */}
           <Button
             variant="ghost"
