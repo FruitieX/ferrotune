@@ -183,7 +183,12 @@ test.describe("Command palette and media focus", () => {
     await expect(page.getByTestId("player-bar")).toContainText(title!);
     const searches: string[] = [];
     page.on("request", (request) => {
-      if (new URL(request.url()).pathname === "/api/search")
+      const url = new URL(request.url());
+      // "*" is the song list behind the palette loading its next page.
+      if (
+        url.pathname === "/api/search" &&
+        url.searchParams.get("query") !== "*"
+      )
         searches.push(request.url());
     });
     await page.keyboard.press("Control+k");

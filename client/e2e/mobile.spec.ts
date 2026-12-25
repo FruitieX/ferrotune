@@ -957,6 +957,12 @@ test.describe("Mobile Tests", () => {
     const playerBar = page.getByTestId("player-bar");
     await expect(playerBar).toContainText("First Song", { timeout: 10000 });
 
+    // The fixture song lasts 3 seconds: pause it so it can't end mid-gesture.
+    await playerBar.getByRole("button", { name: /^pause$/i }).click();
+    await expect(
+      playerBar.getByRole("button", { name: /^play$/i }),
+    ).toBeVisible();
+
     await swipePlayerBarFullscreenOpenThenCancel(page, playerBar);
 
     const fullscreenPlayer = page.locator('[data-fullscreen-player="true"]');
