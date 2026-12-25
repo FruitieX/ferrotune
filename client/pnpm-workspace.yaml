@@ -8,4 +8,4 @@ minimumReleaseAgeExclude:
 overrides:
   # monaco-editor 0.58.0 (latest) pins dompurify 3.4.17, which has open
   # security advisories fixed in 3.5.0. Drop once monaco ships a newer pin.
-  monaco-editor>dompurify: 3.5.1
+  monaco-editor>dompurify: 3.5.2
