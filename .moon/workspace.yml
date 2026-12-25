@@ -27,3 +27,6 @@ pipeline:
   
   # Log level
   logRunningCommand: true
+
+# Lets `moon run <task>` mean `moon run ferrotune:<task>`
+defaultProject: "ferrotune"

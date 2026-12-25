@@ -65,7 +65,7 @@ These variables affect background audio analysis during library scans.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `FERROTUNE_DB_MAX_CONNECTIONS` | driver default | Maximum database pool connections. Applies to both SQLite and PostgreSQL. |
+| `FERROTUNE_DB_MAX_CONNECTIONS` | driver default | Maximum database pool connections (driver default: 10). Applies to both SQLite and PostgreSQL. Don't carry a low SQLite limit over to PostgreSQL: with 1, every request waits for all others' queries. |
 | `FERROTUNE_DB_JOURNAL_MODE` | driver default | SQLite only. Valid values: `delete`, `truncate`, `persist`, `memory`, `wal`, `off`. |
 | `FERROTUNE_DB_SYNCHRONOUS` | driver default | SQLite only. Valid values: `off`, `normal`, `full`, `extra`. |
 | `FERROTUNE_DB_LOCKING_MODE` | driver default | SQLite only. Valid values: `normal`, `exclusive`. |
