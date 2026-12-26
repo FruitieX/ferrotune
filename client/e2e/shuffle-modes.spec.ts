@@ -123,4 +123,19 @@ test.describe("Shuffle modes", () => {
     ).toBeChecked();
     await expect(picker.getByText("70%")).toBeVisible();
   });
+
+  test("hovering a slider keeps the picker's height", async ({
+    authenticatedPage: page,
+  }) => {
+    await page.goto("/settings");
+    const picker = page.getByRole("radiogroup", { name: "Shuffle mode" });
+    await picker.getByText("Rediscover", { exact: true }).click();
+    const track = picker.locator('[data-slot="slider-track"]');
+    await expect(track).toHaveCSS("height", "6px");
+    const before = (await picker.boundingBox())?.height;
+
+    await track.hover();
+    await expect(track).toHaveCSS("height", "8px");
+    expect((await picker.boundingBox())?.height).toBe(before);
+  });
 });

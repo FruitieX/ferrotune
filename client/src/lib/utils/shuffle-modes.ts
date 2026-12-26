@@ -44,8 +44,7 @@ export const SHUFFLE_MODES: ShuffleModePresentation[] = [
   {
     mode: "smooth",
     label: "Smooth",
-    description:
-      "Flows between songs that sound alike. Songs without audio analysis play last.",
+    description: "Flows between songs that sound alike.",
     icon: AudioWaveform,
   },
 ];

@@ -65,7 +65,7 @@ private fun ShuffleMode.text() = when (this) {
     )
     ShuffleMode.SMOOTH -> ShuffleModeText(
         "Smooth",
-        "Flows between songs that sound alike. Songs without audio analysis play last.",
+        "Flows between songs that sound alike.",
         Icons.Filled.GraphicEq,
     )
 }
