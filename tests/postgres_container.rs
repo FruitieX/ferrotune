@@ -1,3 +1,5 @@
+mod common;
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -41,7 +43,7 @@ use ferrotune::{
     config::{CacheConfig, Config, DatabaseBackend, DatabaseConfig, MusicConfig, ServerConfig},
     db,
 };
-use testcontainers_modules::{postgres::Postgres, testcontainers::runners::SyncRunner};
+use testcontainers_modules::testcontainers::runners::SyncRunner;
 
 fn postgres_config(host: &str, port: u16) -> DatabaseConfig {
     DatabaseConfig {
@@ -249,7 +251,7 @@ fn test_postgres_testcontainer_starts() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("PostgreSQL testcontainer should start");
 
@@ -272,7 +274,7 @@ fn test_create_pool_supports_postgres_config() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("PostgreSQL testcontainer should start");
 
@@ -317,7 +319,7 @@ fn test_postgres_seaorm_entities_round_trip() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -449,7 +451,7 @@ fn test_postgres_ferrotune_lists_handlers_work() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -610,7 +612,7 @@ fn test_postgres_scrobble_helper_and_handlers_work() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -765,7 +767,7 @@ fn test_postgres_lastfm_config_handlers_work() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -920,7 +922,7 @@ fn test_postgres_scrobble_import_handlers_work() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -1116,7 +1118,7 @@ fn test_postgres_listening_handlers_work() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -1276,7 +1278,7 @@ fn test_postgres_playqueue_handlers_work() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -1342,7 +1344,7 @@ fn test_postgres_preferences_handlers_work() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -1467,7 +1469,7 @@ fn test_postgres_duplicates_handler_works() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -1535,7 +1537,7 @@ fn test_postgres_setup_and_match_dictionary_handlers_work() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -1640,7 +1642,7 @@ fn test_postgres_recycle_bin_handlers_work() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -1759,7 +1761,7 @@ fn test_postgres_list_music_folders_handler_works() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -1935,7 +1937,7 @@ fn test_postgres_directory_paged_handler_works() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -2046,7 +2048,7 @@ fn test_postgres_scan_specific_files_works() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -2131,7 +2133,7 @@ fn test_postgres_scan_library_with_progress_works() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -2246,7 +2248,7 @@ fn test_postgres_users_handlers_work() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -2361,7 +2363,7 @@ fn test_postgres_tagger_core_helpers_and_handlers_work() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -3085,7 +3087,7 @@ fn test_postgres_stats_handler_works() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -3143,7 +3145,7 @@ fn test_postgres_waveform_handler_works() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -3210,7 +3212,7 @@ fn test_postgres_home_handler_works() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -3356,7 +3358,7 @@ fn test_postgres_auth_bootstrap_queries_work() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("PostgreSQL testcontainer should start");
 
@@ -3415,7 +3417,7 @@ fn test_postgres_browse_library_reads_work() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("PostgreSQL testcontainer should start");
 
@@ -3549,7 +3551,7 @@ fn test_postgres_genres_indexes_and_starring_work() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("PostgreSQL testcontainer should start");
 
@@ -3680,7 +3682,7 @@ fn test_postgres_session_queue_queries_work() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -3979,7 +3981,7 @@ fn test_postgres_song_flag_queries_work() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -4040,7 +4042,7 @@ fn test_postgres_library_queue_materialization_works() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -4079,7 +4081,7 @@ fn test_postgres_playlist_queue_materialization_works() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -4138,7 +4140,7 @@ fn test_postgres_history_queue_materialization_works() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -4183,7 +4185,7 @@ fn test_postgres_directory_queue_materialization_works() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -4241,7 +4243,7 @@ fn test_postgres_playlist_start_queue_handler_works() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -4422,7 +4424,7 @@ fn test_postgres_smart_playlist_start_queue_handler_works() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -4549,7 +4551,7 @@ fn test_postgres_smart_playlist_read_handlers_work() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -4720,7 +4722,7 @@ fn test_postgres_smart_playlist_write_handlers_work() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -4877,7 +4879,7 @@ fn test_postgres_continue_listening_handler_works() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -5053,7 +5055,7 @@ fn test_postgres_continue_listening_start_queue_handler_works() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -5142,7 +5144,7 @@ fn test_postgres_most_played_recently_start_queue_uses_tracks() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -5296,7 +5298,7 @@ fn test_postgres_search_queue_materialization_works() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -5335,7 +5337,7 @@ fn test_postgres_search_queue_materialization_includes_fuzzy_supplements() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -5414,7 +5416,7 @@ fn test_postgres_execute_search_works() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -5719,7 +5721,7 @@ fn test_postgres_thumbnail_helpers_and_inline_reads_work() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -5824,7 +5826,7 @@ fn test_postgres_bliss_similarity_query_works() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -5881,7 +5883,7 @@ fn test_postgres_playlist_queries_work() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -6180,7 +6182,7 @@ fn test_postgres_ferrotune_playlist_folder_handlers_work() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -6493,7 +6495,7 @@ fn test_postgres_ferrotune_playlist_entry_mutation_handlers_work() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -6746,7 +6748,7 @@ fn test_postgres_ferrotune_playlist_write_admin_handlers_work() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -6977,7 +6979,7 @@ fn test_postgres_ferrotune_playlist_read_handlers_work() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -7159,7 +7161,7 @@ fn test_postgres_initialize_app_state_works() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -7195,7 +7197,7 @@ fn test_postgres_ferrotune_history_handler_work() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -7307,7 +7309,7 @@ fn test_postgres_get_song_play_count_and_last_uses_sum_and_submission_filter() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container

@@ -210,7 +210,7 @@ tasks:
       mutex: 'cargo'
 
   test-postgres:
-    command: 'cargo test --test postgres_container -- --nocapture'
+    command: 'cargo test --test postgres_container --test search -- --nocapture'
     inputs:
       - '@group(sources)'
       - '@group(tests)'

@@ -4,19 +4,20 @@
 //! the native API API and the Ferrotune Admin API.
 //!
 //! DB-bound functions execute dialect-specific SQL directly via
-//! `sea_orm::Statement`. SQLite uses FTS5 (`MATCH`), PostgreSQL uses
-//! `to_tsvector` / `to_tsquery`. The two code paths share an identical
-//! bind-value order so the result-set shapes deserialise into the same
-//! `models::*` structs via `sea_orm::FromQueryResult`.
+//! `sea_orm::Statement`. The text of a search is matched in `text`: SQLite
+//! uses FTS5 (`MATCH`), PostgreSQL `to_tsvector` / `to_tsquery`.
 
 mod recommended;
+mod text;
 use crate::api::common::sort_fields::{AlbumSortField, ArtistSortField, SortField};
 use crate::db::Database;
 use recommended::Kind;
 use sea_orm::Value;
 use serde::{Deserialize, Serialize};
-use strsim::normalized_levenshtein;
+use text::{Target, TextMatch, SIMILAR_CANDIDATES};
 use ts_rs::TS;
+
+pub use text::TextSearch;
 
 /// Execute a SELECT whose SQL and bind-order have been built for the
 /// backend `database` is currently using, deserialising every row into `T`.
@@ -71,52 +72,7 @@ fn push_bind(sql: &mut String, binds: &mut Vec<Value>, value: impl Into<Value>, 
     binds.len()
 }
 
-/// Convert a user query into an FTS5-safe query with prefix matching.
-///
-/// Examples:
-/// - "beat" -> "beat*" (matches "Beatles", "beat", "beats")
-/// - "the beatles" -> "the* beatles*" (matches "the beatles", "Theatre Beatles")
-/// - "rock & roll" -> "rock* roll*" (strips special chars, adds prefix wildcards)
-/// - "24-7" -> "24* 7*" (prevents FTS5 interpreting as "24 NOT 7")
-///
-/// Returns None if the query is empty after processing.
-pub fn build_fts_query(query: &str) -> Option<String> {
-    // Split into words, filtering out empty strings and FTS5 operators
-    let words: Vec<String> = query
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|s| !s.is_empty())
-        // Filter out FTS5 reserved words (case-insensitive)
-        .filter(|s| !matches!(s.to_uppercase().as_str(), "AND" | "OR" | "NOT" | "NEAR"))
-        .map(|s| format!("{}*", s))
-        .collect();
-
-    if words.is_empty() {
-        None
-    } else {
-        // Join with spaces - FTS5 defaults to AND for multiple terms
-        Some(words.join(" "))
-    }
-}
-
-/// Convert a user query into a PostgreSQL `to_tsquery` string with prefix matching.
-pub fn build_postgres_tsquery(query: &str) -> Option<String> {
-    let tokens = parse_search_tokens(query);
-
-    if tokens.is_empty() {
-        None
-    } else {
-        Some(
-            tokens
-                .into_iter()
-                .map(|token| format!("{}:*", token))
-                .collect::<Vec<_>>()
-                .join(" & "),
-        )
-    }
-}
-
 /// Parse a query string into search tokens.
-/// Uses the same tokenization logic as FTS queries for consistency.
 /// Returns lowercase tokens for case-insensitive matching.
 pub fn parse_search_tokens(query: &str) -> Vec<String> {
     query
@@ -128,114 +84,15 @@ pub fn parse_search_tokens(query: &str) -> Vec<String> {
         .collect()
 }
 
-/// Check if a text matches all search tokens (prefix matching).
-/// This provides the same matching logic as FTS but for in-memory filtering.
-///
-/// Example: `text_matches_query("Dire, Dire Docks", "dire dire")` returns true
-/// because both "dire" tokens match (with prefix matching) words in the text.
-pub fn text_matches_query(text: &str, query: &str) -> bool {
-    let tokens = parse_search_tokens(query);
-    if tokens.is_empty() {
-        return true; // Empty query matches everything
-    }
-
-    let text_lower = text.to_lowercase();
-    // Extract words from the text for prefix matching
-    let text_words: Vec<&str> = text_lower
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|s| !s.is_empty())
-        .collect();
-
-    // All query tokens must match at least one word in the text (prefix match)
-    tokens
-        .iter()
-        .all(|token| text_words.iter().any(|word| word.starts_with(token)))
-}
-
-/// Score how well a text matches a query using normalized Levenshtein similarity.
-/// Returns a score between 0.0 (no match) and 1.0 (exact match).
-/// Compares each query token against each word in the text, taking the best match per token.
-fn fuzzy_score(text: &str, query: &str) -> f64 {
-    let tokens = parse_search_tokens(query);
-    if tokens.is_empty() {
-        return 1.0;
-    }
-
-    let text_lower = text.to_lowercase();
-    let text_words: Vec<&str> = text_lower
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|s| !s.is_empty())
-        .collect();
-
-    if text_words.is_empty() {
-        return 0.0;
-    }
-
-    let mut total_score = 0.0;
-    for token in &tokens {
-        let best = text_words
-            .iter()
-            .map(|word| {
-                // Exact prefix match scores highest
-                if word.starts_with(token.as_str()) {
-                    1.0
-                } else {
-                    normalized_levenshtein(token, word)
-                }
-            })
-            .fold(0.0_f64, f64::max);
-        total_score += best;
-    }
-    total_score / tokens.len() as f64
-}
-
-/// Build a SQL LIKE pattern from a query for fuzzy matching fallback.
-/// Each token becomes `%token%` combined with AND.
-/// Returns (WHERE clause fragment, bind values).
-fn build_like_conditions(query: &str, columns: &[&str]) -> Option<(String, Vec<String>)> {
-    let tokens = parse_search_tokens(query);
-    if tokens.is_empty() {
-        return None;
-    }
-
-    // For each token, at least one column must match
-    let mut conditions = Vec::new();
-    let mut bind_values = Vec::new();
-    for token in &tokens {
-        let col_conditions: Vec<String> = columns
-            .iter()
-            .map(|_col| format!("{} LIKE ? COLLATE NOCASE", _col))
-            .collect();
-        conditions.push(format!("({})", col_conditions.join(" OR ")));
-        for _ in columns {
-            bind_values.push(format!("%{}%", token));
-        }
-    }
-
-    Some((conditions.join(" AND "), bind_values))
-}
-
 fn sqlite_case_insensitive_sql_to_postgres(fragment: &str) -> String {
     fragment
         .replace(" LIKE ", " ILIKE ")
         .replace(" COLLATE NOCASE", "")
 }
 
-fn sqlite_placeholders_to_postgres(fragment: &str) -> String {
-    let mut result = String::with_capacity(fragment.len() + 8);
-    let mut parameter_index = 1;
-
-    for character in fragment.chars() {
-        if character == '?' {
-            result.push('$');
-            result.push_str(&parameter_index.to_string());
-            parameter_index += 1;
-        } else {
-            result.push(character);
-        }
-    }
-
-    result
+/// A query that lists everything.
+fn is_wildcard(query: &str) -> bool {
+    matches!(query, "" | "*")
 }
 
 fn is_starred_sort(sort: Option<&String>) -> bool {
@@ -265,8 +122,7 @@ fn append_extra_join_with_user_binds(
 async fn search_songs_unified<T: sea_orm::FromQueryResult>(
     database: &Database,
     user_id: i64,
-    ts_query: Option<&str>,
-    fts_query: Option<&str>,
+    text: Option<&TextMatch>,
     filter_conds: &SongFilterConditions,
     song_order: &str,
     limit_offset: Option<(i64, i64)>,
@@ -349,7 +205,10 @@ async fn search_songs_unified<T: sea_orm::FromQueryResult>(
         );
         push_bind(&mut sql, &mut binds, user_id, pg);
     }
-    if !pg && fts_query.is_some() {
+    // Only the relevance order needs the join. SQLite plans the recommended
+    // order many times slower with it than with a set of ids.
+    let ranked = !pg && text.is_some() && song_order.contains("fts.rank");
+    if ranked {
         sql.push_str(" INNER JOIN songs_fts fts ON s.id = fts.song_id");
     }
 
@@ -358,24 +217,16 @@ async fn search_songs_unified<T: sea_orm::FromQueryResult>(
     sql.push_str(" AND ula.user_id = ");
     push_bind(&mut sql, &mut binds, user_id, pg);
 
-    if let Some(ts) = ts_query {
+    if let Some(text) = text {
         if pg {
-            let idx = push_bind(&mut sql.clone(), &mut Vec::new(), ts, true); // dummy to get next idx
-                                                                              // Actually: push the ts bind once, reference it three times.
-            binds.push(Value::from(ts));
-            let n = binds.len();
-            let _ = idx;
-            sql.push_str(&format!(
-                " AND (to_tsvector('simple', COALESCE(s.title, '')) @@ to_tsquery('simple', ${n}) \
-                 OR to_tsvector('simple', COALESCE(ar.name, '')) @@ to_tsquery('simple', ${n}) \
-                 OR to_tsvector('simple', COALESCE(al.name, '')) @@ to_tsquery('simple', ${n}))"
-            ));
-        }
-    }
-    if !pg {
-        if let Some(fts) = fts_query {
+            text.push_postgres(&mut sql, &mut binds, Target::Song, "s.id");
+        } else if ranked {
             sql.push_str(" AND songs_fts MATCH ");
-            push_bind(&mut sql, &mut binds, fts, false);
+            push_bind(&mut sql, &mut binds, text.fts5(), false);
+        } else {
+            sql.push_str(" AND s.id IN (SELECT song_id FROM songs_fts WHERE songs_fts MATCH ");
+            push_bind(&mut sql, &mut binds, text.fts5(), false);
+            sql.push(')');
         }
     }
 
@@ -428,8 +279,7 @@ fn append_song_order(
 async fn count_songs_unified(
     database: &Database,
     user_id: i64,
-    ts_query: Option<&str>,
-    fts_query: Option<&str>,
+    text: Option<&TextMatch>,
     filter_conds: &SongFilterConditions,
 ) -> crate::error::Result<i64> {
     let pg = is_postgres(database);
@@ -474,30 +324,19 @@ async fn count_songs_unified(
         push_bind(&mut sql, &mut binds, user_id, pg);
         sql.push_str(" GROUP BY song_id) lk ON s.id = lk.song_id");
     }
-    if !pg && fts_query.is_some() {
-        sql.push_str(" INNER JOIN songs_fts fts ON s.id = fts.song_id");
-    }
 
     sql.push_str(" WHERE ");
     sql.push_str(if pg { "mf.enabled" } else { "mf.enabled = 1" });
     sql.push_str(" AND ula.user_id = ");
     push_bind(&mut sql, &mut binds, user_id, pg);
 
-    if let Some(ts) = ts_query {
+    if let Some(text) = text {
         if pg {
-            binds.push(Value::from(ts));
-            let n = binds.len();
-            sql.push_str(&format!(
-                " AND (to_tsvector('simple', COALESCE(s.title, '')) @@ to_tsquery('simple', ${n}) \
-                 OR to_tsvector('simple', COALESCE(ar.name, '')) @@ to_tsquery('simple', ${n}) \
-                 OR to_tsvector('simple', COALESCE(al.name, '')) @@ to_tsquery('simple', ${n}))"
-            ));
-        }
-    }
-    if !pg {
-        if let Some(fts) = fts_query {
-            sql.push_str(" AND songs_fts MATCH ");
-            push_bind(&mut sql, &mut binds, fts, false);
+            text.push_postgres(&mut sql, &mut binds, Target::Song, "s.id");
+        } else {
+            sql.push_str(" AND s.id IN (SELECT song_id FROM songs_fts WHERE songs_fts MATCH ");
+            push_bind(&mut sql, &mut binds, text.fts5(), false);
+            sql.push(')');
         }
     }
 
@@ -598,12 +437,12 @@ pub struct SearchParams {
 }
 
 /// Get ORDER BY clause for song sorting with FTS rank support.
-/// When `is_fts_query` is true and no explicit sort is specified, use FTS5 rank for relevance sorting.
+/// When `has_text` is true and no explicit sort is specified, use FTS5 rank for relevance sorting.
 pub fn get_song_order_clause_for_search(
     backend: sea_orm::DbBackend,
     sort: Option<&String>,
     sort_dir: Option<&String>,
-    is_fts_query: bool,
+    has_text: bool,
 ) -> String {
     let dir = match sort_dir.map(|s| s.as_str()) {
         Some("desc") => "DESC",
@@ -652,7 +491,7 @@ pub fn get_song_order_clause_for_search(
         Some("dateAdded") => format!("s.created_at {dir}, s.title COLLATE NOCASE {dir}"),
         Some("recommended") => recommended::order(Kind::Song),
         Some("relevance") => "fts.rank".to_string(), // explicit relevance sort
-        None if is_fts_query => "fts.rank, s.title COLLATE NOCASE ASC".to_string(), // default to relevance for FTS
+        None if has_text => "fts.rank, s.title COLLATE NOCASE ASC".to_string(), // default to relevance for FTS
         _ => format!("s.title COLLATE NOCASE {dir}"),                               // default: name
     }
 }
@@ -996,6 +835,80 @@ pub fn build_album_filter_conditions(params: &SearchParams) -> Vec<String> {
     conditions
 }
 
+/// The ORDER BY of a song search.
+fn song_search_order(
+    database: &Database,
+    params: &SearchParams,
+    has_text: bool,
+) -> crate::error::Result<String> {
+    if is_postgres(database) {
+        if params.song_sort.as_deref() == Some("relevance") {
+            return Err(crate::error::Error::InvalidRequest(
+                "relevance song sorting is not supported on PostgreSQL".to_string(),
+            ));
+        }
+        if has_text && params.song_sort.is_none() {
+            // PostgreSQL and SQLite use different full-text ranking functions.
+            // Use a stable documented fallback instead of hydrating every match
+            // and pretending the backends share a relevance score.
+            return Ok("s.title COLLATE NOCASE ASC, s.id ASC".to_string());
+        }
+    }
+    Ok(format!(
+        "{}, s.id ASC",
+        get_song_order_clause_for_search(
+            database.sea_backend(),
+            params.song_sort.as_ref(),
+            params.song_sort_dir.as_ref(),
+            has_text,
+        )
+    ))
+}
+
+/// Fill a page that isn't full with songs that match the text less exactly:
+/// inside a word, or despite typos.
+#[allow(clippy::too_many_arguments)]
+async fn add_similar_songs(
+    database: &Database,
+    user_id: i64,
+    text: &TextSearch,
+    filter_conds: &SongFilterConditions,
+    song_order: &str,
+    songs: &mut Vec<crate::db::models::Song>,
+    limit: i64,
+) -> crate::error::Result<()> {
+    if songs.len() as i64 >= limit {
+        return Ok(());
+    }
+    let Some(widened) = text.widened(database, songs.is_empty()).await? else {
+        return Ok(());
+    };
+    let candidates = search_songs_unified(
+        database,
+        user_id,
+        Some(&widened),
+        filter_conds,
+        song_order,
+        Some((limit + SIMILAR_CANDIDATES, 0)),
+    )
+    .await?;
+    text.append_closest(
+        songs,
+        candidates,
+        limit,
+        |song: &crate::db::models::Song| &song.id,
+        |song| {
+            format!(
+                "{} {} {}",
+                song.title,
+                song.artist_name,
+                song.album_name.as_deref().unwrap_or_default()
+            )
+        },
+    );
+    Ok(())
+}
+
 /// Search songs with filters and sorting, returning the raw Song models.
 /// This is a reusable function for materializing search-based queues.
 ///
@@ -1007,81 +920,41 @@ pub async fn search_songs_for_queue(
     params: &SearchParams,
 ) -> crate::error::Result<Vec<crate::db::models::Song>> {
     let trimmed_query = query.trim_matches('"');
-    let is_wildcard_input = trimmed_query.is_empty() || trimmed_query == "*";
-
-    let fts_query = if !is_wildcard_input {
-        build_fts_query(trimmed_query)
-    } else {
-        None
-    };
-    let postgres_ts_query = if !is_wildcard_input {
-        build_postgres_tsquery(trimmed_query)
-    } else {
-        None
-    };
-
-    // If tokenisation produced no tokens, treat as wildcard (no predicate).
-    let is_wildcard = is_wildcard_input || fts_query.is_none();
+    let text = TextSearch::new(database, trimmed_query).await?;
+    if text.is_none() && !is_wildcard(trimmed_query) {
+        return Ok(vec![]);
+    }
 
     let mut filter_conds = build_song_filter_conditions(params, user_id);
     if params.song_sort.as_deref() == Some("recommended") {
         filter_conds.recommended_query = Some(trimmed_query.to_owned());
     }
-    let pg = is_postgres(database);
-    if pg && matches!(params.song_sort.as_deref(), Some("relevance")) {
-        return Err(crate::error::Error::InvalidRequest(
-            "relevance song sorting is not supported on PostgreSQL".to_string(),
-        ));
-    }
-    let song_order = if pg && !is_wildcard && params.song_sort.is_none() {
-        "s.title COLLATE NOCASE ASC, s.id ASC".to_string()
-    } else {
-        format!(
-            "{}, s.id ASC",
-            get_song_order_clause_for_search(
-                database.sea_backend(),
-                params.song_sort.as_ref(),
-                params.song_sort_dir.as_ref(),
-                !is_wildcard,
-            )
-        )
-    };
+    let song_order = song_search_order(database, params, text.is_some())?;
 
-    // When not wildcard and tokenisation yielded no usable query, return empty.
-    if !is_wildcard_input && fts_query.is_none() {
-        return Ok(vec![]);
-    }
-
-    let songs = search_songs_unified::<crate::db::models::Song>(
+    let mut songs = search_songs_unified::<crate::db::models::Song>(
         database,
         user_id,
-        if is_wildcard {
-            None
-        } else {
-            postgres_ts_query.as_deref()
-        },
-        if is_wildcard {
-            None
-        } else {
-            fts_query.as_deref()
-        },
+        text.as_ref().map(TextSearch::exact).as_ref(),
         &filter_conds,
         &song_order,
         None,
     )
     .await?;
 
-    // Fuzzy supplements keep search-based queues consistent with the search endpoint.
-    let default_limit = params.song_count.map(|c| c as i64).unwrap_or(50);
-    let songs = if !is_wildcard && (songs.len() as i64) < default_limit {
-        match fuzzy_supplement_songs(database, user_id, trimmed_query, &songs, default_limit).await
-        {
-            Ok(supplemented) => supplemented,
-            Err(_) => songs,
-        }
-    } else {
-        songs
-    };
+    // Similar matches keep search-based queues consistent with the search endpoint.
+    if let Some(text) = &text {
+        let limit = params.song_count.map(|c| c as i64).unwrap_or(50);
+        add_similar_songs(
+            database,
+            user_id,
+            text,
+            &filter_conds,
+            &song_order,
+            &mut songs,
+            limit,
+        )
+        .await?;
+    }
 
     Ok(songs)
 }
@@ -1090,48 +963,25 @@ pub async fn search_songs_for_queue(
 /// query, filters and order as `search_songs_for_queue`, without songs the
 /// user disabled.
 struct LiveSongSearch {
-    ts_query: Option<String>,
-    fts_query: Option<String>,
+    text: Option<TextMatch>,
     filter_conds: SongFilterConditions,
     song_order: String,
 }
 
 impl LiveSongSearch {
     /// `None` when the query can't match anything.
-    fn new(
+    async fn new(
         database: &Database,
         user_id: i64,
         query: &str,
         params: &SearchParams,
     ) -> crate::error::Result<Option<Self>> {
         let trimmed_query = query.trim_matches('"');
-        let is_wildcard_input = trimmed_query.is_empty() || trimmed_query == "*";
-        let fts_query = (!is_wildcard_input)
-            .then(|| build_fts_query(trimmed_query))
-            .flatten();
-        if !is_wildcard_input && fts_query.is_none() {
+        let text = TextSearch::new(database, trimmed_query).await?;
+        if text.is_none() && !is_wildcard(trimmed_query) {
             return Ok(None);
         }
-        let is_wildcard = fts_query.is_none();
-        let pg = is_postgres(database);
-        if pg && matches!(params.song_sort.as_deref(), Some("relevance")) {
-            return Err(crate::error::Error::InvalidRequest(
-                "relevance song sorting is not supported on PostgreSQL".to_string(),
-            ));
-        }
-        let song_order = if pg && !is_wildcard && params.song_sort.is_none() {
-            "s.title COLLATE NOCASE ASC, s.id ASC".to_string()
-        } else {
-            format!(
-                "{}, s.id ASC",
-                get_song_order_clause_for_search(
-                    database.sea_backend(),
-                    params.song_sort.as_ref(),
-                    params.song_sort_dir.as_ref(),
-                    !is_wildcard,
-                )
-            )
-        };
+        let song_order = song_search_order(database, params, text.is_some())?;
         let mut filter_conds = build_song_filter_conditions(params, user_id);
         if params.song_sort.as_deref() == Some("recommended") {
             filter_conds.recommended_query = Some(trimmed_query.to_owned());
@@ -1141,10 +991,7 @@ impl LiveSongSearch {
              WHERE ds.song_id = s.id AND ds.user_id = {user_id})"
         ));
         Ok(Some(Self {
-            ts_query: (!is_wildcard)
-                .then(|| build_postgres_tsquery(trimmed_query))
-                .flatten(),
-            fts_query,
+            text: text.as_ref().map(TextSearch::exact),
             filter_conds,
             song_order,
         }))
@@ -1235,11 +1082,11 @@ pub async fn live_search_song_ids(
     offset: usize,
     limit: Option<usize>,
 ) -> crate::error::Result<Vec<String>> {
-    let Some(search) = LiveSongSearch::new(database, user_id, query, params)? else {
+    let Some(search) = LiveSongSearch::new(database, user_id, query, params).await? else {
         return Ok(vec![]);
     };
     let page = limit.map(|limit| (limit as i64, offset as i64));
-    if search.fts_query.is_none()
+    if search.text.is_none()
         && !search.filter_conds.has_user_filters
         && matches!(params.song_sort.as_deref(), None | Some("title" | "name"))
     {
@@ -1253,8 +1100,7 @@ pub async fn live_search_song_ids(
     let rows: Vec<SongIdRow> = search_songs_unified(
         database,
         user_id,
-        search.ts_query.as_deref(),
-        search.fts_query.as_deref(),
+        search.text.as_ref(),
         &search.filter_conds,
         &search.song_order,
         page,
@@ -1275,14 +1121,13 @@ pub async fn count_live_search_songs(
     query: &str,
     params: &SearchParams,
 ) -> crate::error::Result<i64> {
-    let Some(search) = LiveSongSearch::new(database, user_id, query, params)? else {
+    let Some(search) = LiveSongSearch::new(database, user_id, query, params).await? else {
         return Ok(0);
     };
     count_songs_unified(
         database,
         user_id,
-        search.ts_query.as_deref(),
-        search.fts_query.as_deref(),
+        search.text.as_ref(),
         &search.filter_conds,
     )
     .await
@@ -1294,35 +1139,24 @@ pub struct ArtistSearchResult {
     pub total: Option<i64>,
 }
 
-/// Search artists using FTS5 with filtering support.
+/// Search artists with filtering support.
 /// Returns artists along with optional total count for pagination.
 pub async fn search_artists(
     database: &Database,
     user_id: i64,
     query: &str,
+    text: Option<&TextSearch>,
     params: &SearchParams,
     limit: i64,
     offset: i64,
 ) -> crate::error::Result<ArtistSearchResult> {
     let trimmed_query = query.trim_matches('"');
-    let is_wildcard_input = trimmed_query.is_empty() || trimmed_query == "*";
-    let fts_query = if !is_wildcard_input {
-        build_fts_query(trimmed_query)
-    } else {
-        None
-    };
-    let postgres_ts_query = if !is_wildcard_input {
-        build_postgres_tsquery(trimmed_query)
-    } else {
-        None
-    };
-    let is_wildcard = is_wildcard_input || fts_query.is_none();
 
     let artist_has_starred_filter =
         params.starred_only.unwrap_or(false) || is_starred_sort(params.artist_sort.as_ref());
     let artist_has_rating_filter = params.min_rating.is_some() || params.max_rating.is_some();
 
-    // Filter conditions (reused across primary + count + fuzzy supplement).
+    // Filter conditions (reused by every query below).
     let mut artist_filter_conds: Vec<String> = Vec::new();
     if params.starred_only.unwrap_or(false) {
         artist_filter_conds.push("st.item_id IS NOT NULL".to_string());
@@ -1344,22 +1178,6 @@ pub async fn search_artists(
         artist_filter_conds.push(format!("a.name LIKE '%{}%' COLLATE NOCASE", escaped));
     }
 
-    // Preserve helper signatures expected by fuzzy_supplement_artists below.
-    let mut artist_joins = String::new();
-    let mut artist_join_user_ids: Vec<i64> = Vec::new();
-    if artist_has_rating_filter {
-        artist_joins.push_str(
-            " LEFT JOIN ratings r ON r.item_id = a.id AND r.item_type = 'artist' AND r.user_id = ?",
-        );
-        artist_join_user_ids.push(user_id);
-    }
-    if artist_has_starred_filter {
-        artist_joins.push_str(
-            " LEFT JOIN starred st ON st.item_id = a.id AND st.item_type = 'artist' AND st.user_id = ?",
-        );
-        artist_join_user_ids.push(user_id);
-    }
-
     let artist_order_clause = get_artist_order_clause(
         params.artist_sort.as_ref(),
         params.artist_sort_dir.as_ref(),
@@ -1369,7 +1187,10 @@ pub async fn search_artists(
 
     // Returns SQL+binds for the primary query (when `count_only` = false)
     // or its COUNT(*) equivalent.
-    let build_query = |count_only: bool| -> (String, Vec<Value>) {
+    let build_query = |text: Option<&TextMatch>,
+                       page: Option<(i64, i64)>|
+     -> (String, Vec<Value>) {
+        let count_only = page.is_none();
         let pg = is_postgres(database);
         let mut sql = String::new();
         let mut binds: Vec<Value> = Vec::new();
@@ -1407,7 +1228,7 @@ pub async fn search_artists(
             );
             push_bind(&mut sql, &mut binds, user_id, pg);
         }
-        if !pg && fts_query.is_some() {
+        if !pg && text.is_some() {
             sql.push_str(" INNER JOIN artists_fts fts ON a.id = fts.artist_id");
         }
 
@@ -1425,19 +1246,13 @@ pub async fn search_artists(
         push_bind(&mut sql, &mut binds, user_id, pg);
         sql.push(')');
 
-        // Full-text predicate.
-        if pg {
-            if let Some(ref ts) = postgres_ts_query {
-                binds.push(Value::from(ts.clone()));
-                let n = binds.len();
-                sql.push_str(&format!(
-                    " AND to_tsvector('simple', COALESCE(a.name, '') || ' ' || COALESCE(a.sort_name, '')) \
-                       @@ to_tsquery('simple', ${n})"
-                ));
+        if let Some(text) = text {
+            if pg {
+                text.push_postgres(&mut sql, &mut binds, Target::Artist, "a.id");
+            } else {
+                sql.push_str(" AND artists_fts MATCH ");
+                push_bind(&mut sql, &mut binds, text.fts5(), false);
             }
-        } else if let Some(ref fts) = fts_query {
-            sql.push_str(" AND artists_fts MATCH ");
-            push_bind(&mut sql, &mut binds, fts.clone(), false);
         }
 
         for condition in &artist_filter_conds {
@@ -1449,7 +1264,7 @@ pub async fn search_artists(
             }
         }
 
-        if !count_only {
+        if let Some((limit, offset)) = page {
             sql.push_str(" ORDER BY ");
             if params.artist_sort.as_deref() == Some("recommended") {
                 recommended::prioritize_name(&mut sql, &mut binds, pg, "a.name", trimmed_query);
@@ -1468,50 +1283,33 @@ pub async fn search_artists(
         (sql, binds)
     };
 
-    let (artists, total) = if is_wildcard || fts_query.is_some() {
-        let (sql, binds) = build_query(false);
-        let artists =
-            query_all_for_backend::<crate::db::models::Artist>(database, &sql, binds).await?;
+    let exact = text.map(TextSearch::exact);
+    let (sql, binds) = build_query(exact.as_ref(), Some((limit, offset)));
+    let mut artists =
+        query_all_for_backend::<crate::db::models::Artist>(database, &sql, binds).await?;
+    let (count_sql, count_binds) = build_query(exact.as_ref(), None);
+    let total = query_one_for_backend::<CountRow>(database, &count_sql, count_binds)
+        .await?
+        .map_or(0, |row| row.count);
 
-        let (count_sql, count_binds) = build_query(true);
-        let count_row =
-            query_one_for_backend::<CountRow>(database, &count_sql, count_binds).await?;
-        let total = Some(count_row.map(|r| r.count).unwrap_or(0));
-        (artists, total)
-    } else {
-        (vec![], Some(0))
-    };
-
-    // Fuzzy fallback (only when not wildcard, on first page).
     let original_len = artists.len();
-    let artists = if !is_wildcard && offset == 0 && (artists.len() as i64) < limit {
-        match fuzzy_supplement_artists(
-            database,
-            user_id,
-            trimmed_query,
-            &artists,
-            limit,
-            &artist_joins,
-            &artist_join_user_ids,
-            &artist_filter_conds,
-        )
-        .await
-        {
-            Ok(supplemented) => supplemented,
-            Err(_) => artists,
+    if let Some(text) = text.filter(|_| offset == 0 && (artists.len() as i64) < limit) {
+        if let Some(widened) = text.widened(database, artists.is_empty()).await? {
+            let (sql, binds) = build_query(Some(&widened), Some((limit + SIMILAR_CANDIDATES, 0)));
+            let candidates =
+                query_all_for_backend::<crate::db::models::Artist>(database, &sql, binds).await?;
+            text.append_closest(
+                &mut artists,
+                candidates,
+                limit,
+                |artist| &artist.id,
+                |artist| artist.name.clone(),
+            );
         }
-    } else {
-        artists
-    };
+    }
 
-    // Fuzzy supplements are appended on the first page; include them in the total.
-    let total = total.map(|t| {
-        if offset == 0 {
-            t + (artists.len() as i64 - original_len as i64)
-        } else {
-            t
-        }
-    });
+    // Similar matches are appended on the first page; include them in the total.
+    let total = Some(total + (artists.len() - original_len) as i64);
 
     Ok(ArtistSearchResult { artists, total })
 }
@@ -1522,29 +1320,18 @@ pub struct AlbumSearchResult {
     pub total: Option<i64>,
 }
 
-/// Search albums using FTS5 with filtering support.
+/// Search albums with filtering support.
 /// Returns albums along with optional total count for pagination.
 pub async fn search_albums(
     database: &Database,
     user_id: i64,
     query: &str,
+    text: Option<&TextSearch>,
     params: &SearchParams,
     limit: i64,
     offset: i64,
 ) -> crate::error::Result<AlbumSearchResult> {
     let trimmed_query = query.trim_matches('"');
-    let is_wildcard_input = trimmed_query.is_empty() || trimmed_query == "*";
-    let fts_query = if !is_wildcard_input {
-        build_fts_query(trimmed_query)
-    } else {
-        None
-    };
-    let postgres_ts_query = if !is_wildcard_input {
-        build_postgres_tsquery(trimmed_query)
-    } else {
-        None
-    };
-    let is_wildcard = is_wildcard_input || fts_query.is_none();
 
     let album_order_clause = get_album_order_clause(
         params.album_sort.as_ref(),
@@ -1560,7 +1347,10 @@ pub async fn search_albums(
     let pg = is_postgres(database);
 
     // Helper to build the primary or count query.
-    let build_query = |count_only: bool| -> (String, Vec<Value>) {
+    let build_query = |text: Option<&TextMatch>,
+                       page: Option<(i64, i64)>|
+     -> (String, Vec<Value>) {
+        let count_only = page.is_none();
         let mut sql = String::new();
         let mut binds: Vec<Value> = Vec::new();
 
@@ -1597,7 +1387,7 @@ pub async fn search_albums(
             );
             push_bind(&mut sql, &mut binds, user_id, pg);
         }
-        if !pg && fts_query.is_some() {
+        if !pg && text.is_some() {
             sql.push_str(" INNER JOIN albums_fts fts ON a.id = fts.album_id");
         }
 
@@ -1614,18 +1404,13 @@ pub async fn search_albums(
         push_bind(&mut sql, &mut binds, user_id, pg);
         sql.push(')');
 
-        if pg {
-            if let Some(ref ts) = postgres_ts_query {
-                binds.push(Value::from(ts.clone()));
-                let n = binds.len();
-                sql.push_str(&format!(
-                    " AND (to_tsvector('simple', COALESCE(a.name, '')) @@ to_tsquery('simple', ${n}) \
-                       OR to_tsvector('simple', COALESCE(ar.name, '')) @@ to_tsquery('simple', ${n}))"
-                ));
+        if let Some(text) = text {
+            if pg {
+                text.push_postgres(&mut sql, &mut binds, Target::Album, "a.id");
+            } else {
+                sql.push_str(" AND albums_fts MATCH ");
+                push_bind(&mut sql, &mut binds, text.fts5(), false);
             }
-        } else if let Some(ref fts) = fts_query {
-            sql.push_str(" AND albums_fts MATCH ");
-            push_bind(&mut sql, &mut binds, fts.clone(), false);
         }
 
         for condition in &album_filter_conds {
@@ -1637,7 +1422,7 @@ pub async fn search_albums(
             }
         }
 
-        if !count_only {
+        if let Some((limit, offset)) = page {
             sql.push_str(" ORDER BY ");
             if params.album_sort.as_deref() == Some("recommended") {
                 recommended::prioritize_name(&mut sql, &mut binds, pg, "a.name", trimmed_query);
@@ -1656,38 +1441,33 @@ pub async fn search_albums(
         (sql, binds)
     };
 
-    let (albums, total) = if is_wildcard || fts_query.is_some() {
-        let (sql, binds) = build_query(false);
-        let albums =
-            query_all_for_backend::<crate::db::models::Album>(database, &sql, binds).await?;
-
-        let (count_sql, count_binds) = build_query(true);
-        let count_row =
-            query_one_for_backend::<CountRow>(database, &count_sql, count_binds).await?;
-        let total = Some(count_row.map(|r| r.count).unwrap_or(0));
-        (albums, total)
-    } else {
-        (vec![], Some(0))
-    };
+    let exact = text.map(TextSearch::exact);
+    let (sql, binds) = build_query(exact.as_ref(), Some((limit, offset)));
+    let mut albums =
+        query_all_for_backend::<crate::db::models::Album>(database, &sql, binds).await?;
+    let (count_sql, count_binds) = build_query(exact.as_ref(), None);
+    let total = query_one_for_backend::<CountRow>(database, &count_sql, count_binds)
+        .await?
+        .map_or(0, |row| row.count);
 
     let original_len = albums.len();
-    let albums = if !is_wildcard && offset == 0 && (albums.len() as i64) < limit {
-        match fuzzy_supplement_albums(database, user_id, trimmed_query, &albums, limit).await {
-            Ok(supplemented) => supplemented,
-            Err(_) => albums,
+    if let Some(text) = text.filter(|_| offset == 0 && (albums.len() as i64) < limit) {
+        if let Some(widened) = text.widened(database, albums.is_empty()).await? {
+            let (sql, binds) = build_query(Some(&widened), Some((limit + SIMILAR_CANDIDATES, 0)));
+            let candidates =
+                query_all_for_backend::<crate::db::models::Album>(database, &sql, binds).await?;
+            text.append_closest(
+                &mut albums,
+                candidates,
+                limit,
+                |album| &album.id,
+                |album| format!("{} {}", album.name, album.artist_name),
+            );
         }
-    } else {
-        albums
-    };
+    }
 
-    // Fuzzy supplements are appended on the first page; include them in the total.
-    let total = total.map(|t| {
-        if offset == 0 {
-            t + (albums.len() as i64 - original_len as i64)
-        } else {
-            t
-        }
-    });
+    // Similar matches are appended on the first page; include them in the total.
+    let total = Some(total + (albums.len() - original_len) as i64);
 
     Ok(AlbumSearchResult { albums, total })
 }
@@ -1698,355 +1478,55 @@ pub struct SongSearchResult {
     pub total: Option<i64>,
 }
 
-/// Search songs using FTS5 with filtering and sorting support.
+/// Search songs with filtering and sorting support.
 /// Returns songs along with optional total count for pagination.
 pub async fn search_songs(
     database: &Database,
     user_id: i64,
     query: &str,
+    text: Option<&TextSearch>,
     params: &SearchParams,
     limit: i64,
     offset: i64,
 ) -> crate::error::Result<SongSearchResult> {
     let trimmed_query = query.trim_matches('"');
-    let is_wildcard_input = trimmed_query.is_empty() || trimmed_query == "*";
-    let fts_query = if !is_wildcard_input {
-        build_fts_query(trimmed_query)
-    } else {
-        None
-    };
-    let postgres_ts_query = if !is_wildcard_input {
-        build_postgres_tsquery(trimmed_query)
-    } else {
-        None
-    };
-    let is_wildcard = is_wildcard_input || fts_query.is_none();
 
     let mut filter_conds = build_song_filter_conditions(params, user_id);
     if params.song_sort.as_deref() == Some("recommended") {
         filter_conds.recommended_query = Some(trimmed_query.to_owned());
     }
-    let pg = is_postgres(database);
-    if pg && matches!(params.song_sort.as_deref(), Some("relevance")) {
-        return Err(crate::error::Error::InvalidRequest(
-            "relevance song sorting is not supported on PostgreSQL".to_string(),
-        ));
-    }
-    let song_order = if pg && !is_wildcard && params.song_sort.is_none() {
-        // PostgreSQL and SQLite use different full-text ranking functions.
-        // Use a stable documented fallback instead of hydrating every match
-        // and pretending the backends share a relevance score.
-        "s.title COLLATE NOCASE ASC, s.id ASC".to_string()
-    } else {
-        format!(
-            "{}, s.id ASC",
-            get_song_order_clause_for_search(
-                database.sea_backend(),
-                params.song_sort.as_ref(),
-                params.song_sort_dir.as_ref(),
-                !is_wildcard,
-            )
-        )
-    };
+    let song_order = song_search_order(database, params, text.is_some())?;
 
-    let (songs, total) = if is_wildcard {
-        let songs = search_songs_unified::<crate::db::models::Song>(
-            database,
-            user_id,
-            None,
-            None,
-            &filter_conds,
-            &song_order,
-            Some((limit, offset)),
-        )
-        .await?;
-        let count = count_songs_unified(database, user_id, None, None, &filter_conds).await?;
-        (songs, Some(count))
-    } else if pg {
-        let songs = search_songs_unified::<crate::db::models::Song>(
-            database,
-            user_id,
-            postgres_ts_query.as_deref(),
-            None,
-            &filter_conds,
-            &song_order,
-            Some((limit, offset)),
-        )
-        .await?;
-        let count = count_songs_unified(
-            database,
-            user_id,
-            postgres_ts_query.as_deref(),
-            None,
-            &filter_conds,
-        )
-        .await?;
-        (songs, Some(count))
-    } else if let Some(ref fts_q) = fts_query {
-        let songs = search_songs_unified::<crate::db::models::Song>(
-            database,
-            user_id,
-            None,
-            Some(fts_q.as_str()),
-            &filter_conds,
-            &song_order,
-            Some((limit, offset)),
-        )
-        .await?;
-        let count =
-            count_songs_unified(database, user_id, None, Some(fts_q.as_str()), &filter_conds)
-                .await?;
-        (songs, Some(count))
-    } else {
-        (vec![], Some(0))
-    };
+    let exact = text.map(TextSearch::exact);
+    let mut songs = search_songs_unified::<crate::db::models::Song>(
+        database,
+        user_id,
+        exact.as_ref(),
+        &filter_conds,
+        &song_order,
+        Some((limit, offset)),
+    )
+    .await?;
+    let total = count_songs_unified(database, user_id, exact.as_ref(), &filter_conds).await?;
 
     let original_len = songs.len();
-    let songs = if !is_wildcard && offset == 0 && (songs.len() as i64) < limit {
-        match fuzzy_supplement_songs(database, user_id, trimmed_query, &songs, limit).await {
-            Ok(supplemented) => supplemented,
-            Err(_) => songs,
-        }
-    } else {
-        songs
-    };
+    if let Some(text) = text.filter(|_| offset == 0) {
+        add_similar_songs(
+            database,
+            user_id,
+            text,
+            &filter_conds,
+            &song_order,
+            &mut songs,
+            limit,
+        )
+        .await?;
+    }
 
-    // Fuzzy supplements are appended on the first page; include them in the total.
-    let total = total.map(|t| {
-        if offset == 0 {
-            t + (songs.len() as i64 - original_len as i64)
-        } else {
-            t
-        }
-    });
+    // Similar matches are appended on the first page; include them in the total.
+    let total = Some(total + (songs.len() - original_len) as i64);
 
     Ok(SongSearchResult { songs, total })
-}
-
-/// Minimum fuzzy score threshold for including a LIKE-based fallback result.
-const FUZZY_THRESHOLD: f64 = 0.5;
-
-/// Supplement artist results with LIKE-based fuzzy matches.
-#[allow(clippy::too_many_arguments)]
-async fn fuzzy_supplement_artists(
-    database: &Database,
-    user_id: i64,
-    query: &str,
-    existing: &[crate::db::models::Artist],
-    limit: i64,
-    joins: &str,
-    join_user_ids: &[i64],
-    filter_conds: &[String],
-) -> crate::error::Result<Vec<crate::db::models::Artist>> {
-    let (like_clause, like_binds) = match build_like_conditions(query, &["a.name", "a.sort_name"]) {
-        Some(v) => v,
-        None => return Ok(existing.to_vec()),
-    };
-
-    let pg = is_postgres(database);
-    let enabled_condition = if pg {
-        "EXISTS (SELECT 1 FROM songs s_check JOIN music_folders mf_check ON s_check.music_folder_id = mf_check.id JOIN user_library_access ula_check ON ula_check.music_folder_id = mf_check.id WHERE s_check.artist_id = a.id AND mf_check.enabled AND ula_check.user_id = ?)"
-    } else {
-        "EXISTS (SELECT 1 FROM songs s_check JOIN music_folders mf_check ON s_check.music_folder_id = mf_check.id JOIN user_library_access ula_check ON ula_check.music_folder_id = mf_check.id WHERE s_check.artist_id = a.id AND mf_check.enabled = 1 AND ula_check.user_id = ?)"
-    };
-
-    let like_final = if pg {
-        sqlite_case_insensitive_sql_to_postgres(&like_clause)
-    } else {
-        like_clause.clone()
-    };
-    let filter_clauses: Vec<String> = if pg {
-        filter_conds
-            .iter()
-            .map(|c| sqlite_case_insensitive_sql_to_postgres(c))
-            .collect()
-    } else {
-        filter_conds.to_vec()
-    };
-
-    let mut all_conditions = vec![enabled_condition.to_string(), like_final];
-    all_conditions.extend(filter_clauses);
-    let where_clause = format!("WHERE {}", all_conditions.join(" AND "));
-
-    let sqlite_sql = format!("SELECT a.* FROM artists a {joins} {where_clause} LIMIT ?");
-    let sql = if pg {
-        sqlite_placeholders_to_postgres(&sqlite_sql)
-    } else {
-        sqlite_sql
-    };
-
-    let mut binds: Vec<Value> = Vec::new();
-    for uid in join_user_ids {
-        binds.push(Value::from(*uid));
-    }
-    binds.push(Value::from(user_id));
-    for val in &like_binds {
-        binds.push(Value::from(val.clone()));
-    }
-    binds.push(Value::from(limit * 3));
-
-    let candidates =
-        query_all_for_backend::<crate::db::models::Artist>(database, &sql, binds).await?;
-
-    merge_results(existing, candidates, query, limit, |a| &a.name, |a| &a.id)
-}
-
-/// Supplement album results with LIKE-based fuzzy matches.
-async fn fuzzy_supplement_albums(
-    database: &Database,
-    user_id: i64,
-    query: &str,
-    existing: &[crate::db::models::Album],
-    limit: i64,
-) -> crate::error::Result<Vec<crate::db::models::Album>> {
-    let (like_clause, like_binds) = match build_like_conditions(query, &["a.name", "ar.name"]) {
-        Some(v) => v,
-        None => return Ok(existing.to_vec()),
-    };
-
-    let pg = is_postgres(database);
-    let enabled_condition = if pg {
-        "EXISTS (SELECT 1 FROM songs s_check JOIN music_folders mf_check ON s_check.music_folder_id = mf_check.id JOIN user_library_access ula_check ON ula_check.music_folder_id = mf_check.id WHERE s_check.album_id = a.id AND mf_check.enabled AND ula_check.user_id = ?)"
-    } else {
-        "EXISTS (SELECT 1 FROM songs s_check JOIN music_folders mf_check ON s_check.music_folder_id = mf_check.id JOIN user_library_access ula_check ON ula_check.music_folder_id = mf_check.id WHERE s_check.album_id = a.id AND mf_check.enabled = 1 AND ula_check.user_id = ?)"
-    };
-    let like_final = if pg {
-        sqlite_case_insensitive_sql_to_postgres(&like_clause)
-    } else {
-        like_clause.clone()
-    };
-
-    let where_clause = format!("WHERE {} AND {}", enabled_condition, like_final);
-    let sqlite_sql = format!(
-        "SELECT a.*, ar.name as artist_name FROM albums a LEFT JOIN artists ar ON a.artist_id = ar.id {where_clause} LIMIT ?"
-    );
-    let sql = if pg {
-        sqlite_placeholders_to_postgres(&sqlite_sql)
-    } else {
-        sqlite_sql
-    };
-
-    let mut binds: Vec<Value> = Vec::new();
-    binds.push(Value::from(user_id));
-    for val in &like_binds {
-        binds.push(Value::from(val.clone()));
-    }
-    binds.push(Value::from(limit * 3));
-
-    let candidates =
-        query_all_for_backend::<crate::db::models::Album>(database, &sql, binds).await?;
-
-    merge_results(existing, candidates, query, limit, |a| &a.name, |a| &a.id)
-}
-
-/// Supplement song results with LIKE-based fuzzy matches.
-async fn fuzzy_supplement_songs(
-    database: &Database,
-    user_id: i64,
-    query: &str,
-    existing: &[crate::db::models::Song],
-    limit: i64,
-) -> crate::error::Result<Vec<crate::db::models::Song>> {
-    let (like_clause, like_binds) =
-        match build_like_conditions(query, &["s.title", "ar.name", "al.name"]) {
-            Some(v) => v,
-            None => return Ok(existing.to_vec()),
-        };
-
-    let pg = is_postgres(database);
-    let enabled_condition = if pg {
-        "EXISTS (SELECT 1 FROM music_folders mf_check JOIN user_library_access ula_check ON ula_check.music_folder_id = mf_check.id WHERE mf_check.id = s.music_folder_id AND mf_check.enabled AND ula_check.user_id = ?)"
-    } else {
-        "EXISTS (SELECT 1 FROM music_folders mf_check JOIN user_library_access ula_check ON ula_check.music_folder_id = mf_check.id WHERE mf_check.id = s.music_folder_id AND mf_check.enabled = 1 AND ula_check.user_id = ?)"
-    };
-    let like_final = if pg {
-        sqlite_case_insensitive_sql_to_postgres(&like_clause)
-    } else {
-        like_clause.clone()
-    };
-
-    let where_clause = format!("WHERE {} AND {}", enabled_condition, like_final);
-    let starred_null = if pg {
-        "NULL::TIMESTAMPTZ AS starred_at"
-    } else {
-        "NULL AS starred_at"
-    };
-    let play_count_null = if pg {
-        "NULL::BIGINT AS play_count"
-    } else {
-        "NULL AS play_count"
-    };
-    let last_played_null = if pg {
-        "NULL::TIMESTAMPTZ AS last_played"
-    } else {
-        "NULL AS last_played"
-    };
-
-    let sqlite_sql = format!(
-        "SELECT s.*, ar.name as artist_name, al.name as album_name, {play_count_null}, {last_played_null}, {starred_null}
-         FROM songs s
-         LEFT JOIN artists ar ON s.artist_id = ar.id
-         LEFT JOIN albums al ON s.album_id = al.id
-         {where_clause}
-         LIMIT ?"
-    );
-    let sql = if pg {
-        sqlite_placeholders_to_postgres(&sqlite_sql)
-    } else {
-        sqlite_sql
-    };
-
-    let mut binds: Vec<Value> = Vec::new();
-    binds.push(Value::from(user_id));
-    for val in &like_binds {
-        binds.push(Value::from(val.clone()));
-    }
-    binds.push(Value::from(limit * 3));
-
-    let mut candidates =
-        query_all_for_backend::<crate::db::models::Song>(database, &sql, binds).await?;
-    crate::db::repo::song_likes::attach_song_likes(database, user_id, &mut candidates).await?;
-    crate::db::repo::listening::attach_song_listening_time(database, user_id, &mut candidates)
-        .await?;
-
-    merge_results(existing, candidates, query, limit, |s| &s.title, |s| &s.id)
-}
-
-/// Merge FTS results with LIKE-based fuzzy candidates, deduplicating and ranking by fuzzy score.
-fn merge_results<T: Clone>(
-    existing: &[T],
-    candidates: Vec<T>,
-    query: &str,
-    limit: i64,
-    get_name: impl Fn(&T) -> &str,
-    get_id: impl Fn(&T) -> &str,
-) -> crate::error::Result<Vec<T>> {
-    use std::collections::HashSet;
-
-    let existing_ids: HashSet<&str> = existing.iter().map(&get_id).collect();
-
-    // Score and filter new candidates
-    let mut scored: Vec<(T, f64)> = candidates
-        .into_iter()
-        .filter(|item| !existing_ids.contains(get_id(item)))
-        .filter_map(|item| {
-            let score = fuzzy_score(get_name(&item), query);
-            if score >= FUZZY_THRESHOLD {
-                Some((item, score))
-            } else {
-                None
-            }
-        })
-        .collect();
-
-    scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-
-    // Append fuzzy results after FTS results (FTS results are more relevant)
-    let mut result: Vec<T> = existing.to_vec();
-    let remaining = (limit as usize).saturating_sub(result.len());
-    result.extend(scored.into_iter().take(remaining).map(|(item, _)| item));
-
-    Ok(result)
 }
 
 #[cfg(test)]

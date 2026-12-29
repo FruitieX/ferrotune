@@ -11,6 +11,15 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
+use testcontainers_modules::{
+    postgres::Postgres,
+    testcontainers::{ContainerRequest, ImageExt},
+};
+
+/// The PostgreSQL that tests start. The image's default tag is an old release.
+pub fn postgres() -> ContainerRequest<Postgres> {
+    Postgres::default().with_tag("19-alpine")
+}
 
 const TEST_DATABASE_GUARD_ENV: &str = "FERROTUNE_TEST_DATABASE_GUARD";
 

@@ -337,9 +337,21 @@ async fn create_postgres_pool(database_url: &str) -> crate::error::Result<PgPool
     POSTGRES_MIGRATOR
         .run(&pool)
         .await
-        .map_err(|e| crate::error::Error::Migration(e.to_string()))?;
+        .map_err(postgres_migration_error)?;
 
     Ok(pool)
+}
+
+fn postgres_migration_error(error: sqlx::migrate::MigrateError) -> crate::error::Error {
+    let mut message = error.to_string();
+    if message.contains("extension \"pg_trgm\"") || message.contains("extension \"unaccent\"") {
+        message.push_str(
+            ". Ferrotune needs the pg_trgm and unaccent extensions, which ship with PostgreSQL. \
+             Install your distribution's postgresql-contrib package if they are missing, and let \
+             Ferrotune's role own the database or enable them once as a superuser",
+        );
+    }
+    crate::error::Error::Migration(message)
 }
 
 async fn ensure_postgres_database_exists(database_url: &str) -> crate::error::Result<()> {

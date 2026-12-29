@@ -1870,6 +1870,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "ts-rs",
+ "unicode-normalization",
  "urlencoding",
  "uuid",
  "which",

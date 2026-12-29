@@ -58,8 +58,8 @@ HTTP 200
 [Asserts]
 jsonpath "$.searchResult" exists
 
-# Fuzzy supplement results are included in songTotal.
-# "ong" does not prefix-match any FTS token, but fuzzy LIKE falls back to
+# Similar matches are included in songTotal.
+# "ong" does not prefix-match any FTS token, but the similar matches add
 # songs such as "First Song", "Second Song" and "Third Song".
 GET {{base_url}}/api/search?query=ong&songCount=2
 Authorization: Basic {{auth_basic}}
@@ -68,8 +68,8 @@ HTTP 200
 jsonpath "$.searchResult.song" count == 2
 jsonpath "$.searchResult.songTotal" == 2
 
-# Fuzzy supplement results are included in artistTotal.
-# "rtist" does not prefix-match "artist", but fuzzy LIKE falls back to artists.
+# Similar matches are included in artistTotal.
+# "rtist" does not prefix-match "artist", but the similar matches add artists.
 GET {{base_url}}/api/search?query=rtist&artistCount=2
 Authorization: Basic {{auth_basic}}
 HTTP 200
@@ -77,14 +77,30 @@ HTTP 200
 jsonpath "$.searchResult.artist" count == 2
 jsonpath "$.searchResult.artistTotal" == 2
 
-# Fuzzy supplement results are included in albumTotal.
-# "lbum" does not prefix-match "album", but fuzzy LIKE falls back to albums.
+# Similar matches are included in albumTotal.
+# "lbum" does not prefix-match "album", but the similar matches add albums.
 GET {{base_url}}/api/search?query=lbum&albumCount=2
 Authorization: Basic {{auth_basic}}
 HTTP 200
 [Asserts]
 jsonpath "$.searchResult.album" count == 2
 jsonpath "$.searchResult.albumTotal" == 2
+
+# A misspelled word finds the closest words of the library, also combined with
+# words of other fields.
+GET {{base_url}}/api/search?query=frist%20album&songCount=5
+Authorization: Basic {{auth_basic}}
+HTTP 200
+[Asserts]
+jsonpath "$.searchResult.song[0].title" == "First Song"
+jsonpath "$.searchResult.songTotal" == 1
+
+# Filters apply to similar matches
+GET {{base_url}}/api/search?query=frist&songCount=5&minYear=3000
+Authorization: Basic {{auth_basic}}
+HTTP 200
+[Asserts]
+jsonpath "$.searchResult.songTotal" == 0
 
 # Unauthenticated request should fail
 GET {{base_url}}/api/search?query=test

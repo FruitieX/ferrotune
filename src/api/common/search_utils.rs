@@ -7,7 +7,7 @@ use crate::api::common::browse::song_to_response_with_stats;
 use crate::api::common::models::{AlbumResponse, ArtistResponse, SongPlayStats, SongResponse};
 use crate::api::common::search::{
     search_albums, search_artists, search_songs, AlbumSearchResult, ArtistSearchResult,
-    SearchParams, SongSearchResult,
+    SearchParams, SongSearchResult, TextSearch,
 };
 use crate::api::common::starring::{get_ratings_map, get_starred_map};
 use crate::api::common::utils::{format_datetime_iso, format_datetime_iso_ms};
@@ -170,11 +170,15 @@ pub async fn execute_search(
     song_offset: i64,
     inline_size: Option<ThumbnailSize>,
 ) -> Result<SearchResults> {
+    let text = TextSearch::new(database, query).await?;
+    let text = text.as_ref();
+
     // Search artists
     let artist_result = search_artists(
         database,
         user_id,
         query,
+        text,
         params,
         artist_count,
         artist_offset,
@@ -185,14 +189,30 @@ pub async fn execute_search(
         post_process_artists(database, user_id, artist_result, inline_size).await?;
 
     // Search albums
-    let album_result =
-        search_albums(database, user_id, query, params, album_count, album_offset).await?;
+    let album_result = search_albums(
+        database,
+        user_id,
+        query,
+        text,
+        params,
+        album_count,
+        album_offset,
+    )
+    .await?;
     let album_total = album_result.total;
     let album_responses = post_process_albums(database, user_id, album_result, inline_size).await?;
 
     // Search songs
-    let song_result =
-        search_songs(database, user_id, query, params, song_count, song_offset).await?;
+    let song_result = search_songs(
+        database,
+        user_id,
+        query,
+        text,
+        params,
+        song_count,
+        song_offset,
+    )
+    .await?;
     let song_total = song_result.total;
     let song_responses = post_process_songs(database, user_id, song_result, inline_size).await?;
 

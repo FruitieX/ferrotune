@@ -10,7 +10,7 @@ use common::{fixtures_dir, TestDatabaseConfig, TestServer, TestServerConfig};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
-use testcontainers_modules::{postgres::Postgres, testcontainers::runners::SyncRunner};
+use testcontainers_modules::testcontainers::runners::SyncRunner;
 
 /// Front-matter configuration parsed from a hurl file.
 #[derive(Debug, Default)]
@@ -196,7 +196,7 @@ fn run_hurl_test_inner(path: &Path, content: &str) -> datatest_stable::Result<()
         );
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .map_err(|e| format!("Failed to start PostgreSQL container: {}", e))?;
     let host = container

@@ -18,7 +18,7 @@
 - **Cover art processing** with extraction, resizing, caching, thumbnails, and inline artwork responses
 - **Streaming, downloads, and transcoding** with seekable playback, Opus/Ogg conversion, bitrate limits, ReplayGain, and cache reuse
 - **Artist, album, song, genre, and filesystem browsing** with server-side pagination
-- **Full-library search** across artists, albums, and songs
+- **Full-library search** across artists, albums, and songs. It ignores accents and punctuation, combines words from the title, artist and album, and finds close matches when a word is misspelled
 - **Server-side sorting and filtering** so large views and playback queues stay consistent
 - **Curated album and song lists** for discovery, recently added music, frequent plays, recent plays, favorites, years, and genres
 - **Rediscover on web and Android** adds On this day, Forgotten albums, Hidden gems, Deep cuts, Heavy rotation, Rediscover a genre, Finish an album and Never played. Reorder or hide them in Home settings. Sections appear when they have matches.

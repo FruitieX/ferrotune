@@ -1,3 +1,5 @@
+mod common;
+
 use ferrotune::{
     api::common::{search::SearchParams, search_utils::execute_search},
     config::{DatabaseBackend, DatabaseConfig},
@@ -6,7 +8,7 @@ use ferrotune::{
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
-use testcontainers_modules::{postgres::Postgres, testcontainers::runners::SyncRunner};
+use testcontainers_modules::testcontainers::runners::SyncRunner;
 
 fn docker_available() -> bool {
     Command::new("docker")
@@ -343,7 +345,7 @@ fn test_postgres_create_pool_runs_migrations_and_repository_smoke() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -382,7 +384,7 @@ fn test_postgres_create_pool_creates_missing_database_then_runs_migrations_and_r
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container

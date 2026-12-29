@@ -104,6 +104,17 @@ FERROTUNE_DATABASE_URL="postgres://ferrotune:ferrotune@localhost:5432/ferrotune"
   ferrotune serve
 ```
 
+Ferrotune needs PostgreSQL 14 or newer. Search uses the `pg_trgm` and `unaccent`
+extensions, which ship with PostgreSQL and which Ferrotune enables itself when its
+role owns the database. Official Docker images include them; some Linux
+distributions package them separately as `postgresql-contrib`. If the role doesn't
+own the database, enable them once as a superuser:
+
+```sql
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+CREATE EXTENSION IF NOT EXISTS unaccent;
+```
+
 PostgreSQL with an explicit CORS allowlist:
 
 ```bash

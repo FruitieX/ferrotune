@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
-use testcontainers_modules::{postgres::Postgres, testcontainers::runners::SyncRunner};
+use testcontainers_modules::testcontainers::runners::SyncRunner;
 
 fn docker_available() -> bool {
     Command::new("docker")
@@ -133,7 +133,7 @@ fn test_postgres_song_matching_smoke() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
@@ -179,7 +179,7 @@ fn test_postgres_song_matching_smoke_via_api_scan() {
         return;
     }
 
-    let container = Postgres::default()
+    let container = common::postgres()
         .start()
         .expect("postgres container should start");
     let host = container
