@@ -26,7 +26,7 @@ isolatedTest(
     await expect(page.getByText("No matching findings.")).toBeVisible();
     await page.getByLabel("Filter findings").fill("Test Album");
     await expect(
-      page.getByRole("heading", { name: /First Song/ }).first(),
+      page.getByText("Test Album · Disc 1 is missing track 2", { exact: true }),
     ).toBeVisible();
     await expect(
       page.getByRole("button", { name: /^Scan / }).first(),
