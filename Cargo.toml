@@ -93,7 +93,7 @@ blake3 = "=1.8.9"
 
 # Error handling
 anyhow = "=1.0.106"
-thiserror = "=2.0.27"
+thiserror = "=2.0.32"
 
 # CLI
 clap = { version = "=4.6.10", features = ["derive", "env"] }
